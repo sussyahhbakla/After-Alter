@@ -4,6 +4,12 @@
 
 use std::path::Path;
 
+#[cfg(target_os = "linux")]
+#[path = "testing_in_wine.rs"]
+mod in_wine;
+#[cfg(target_os = "linux")]
+pub use in_wine::InWine;
+
 /// A PiPL as macOS stores it.
 pub fn pipl_props(props: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
     let mut b = Vec::new();
@@ -214,10 +220,24 @@ pub fn effect_pipl_windows(match_name: &str, name: &str, version: u32) -> Vec<u8
 /// and a PiPL if it is not empty. To load it Windows wants the libraries `needs`, each with a
 /// function called `needed`.
 pub fn library(exports: &str, needs: &[&str], pipl: &[u8]) -> Vec<u8> {
+    library_with(vec![0x31, 0xc0, 0xc3, 0xcc], exports, needs, pipl)
+}
+
+/// [`library`] whose function reads from address 0, and so takes its process down.
+pub fn crashing_library(exports: &str, pipl: &[u8]) -> Vec<u8> {
+    library_with(vec![0x31, 0xc0, 0x8b, 0x00, 0xc3], exports, &[], pipl)
+}
+
+/// [`library`] whose function never returns.
+pub fn hanging_library(exports: &str, pipl: &[u8]) -> Vec<u8> {
+    library_with(vec![0xf3, 0x90, 0xeb, 0xfc], exports, &[], pipl)
+}
+
+fn library_with(code: Vec<u8>, exports: &str, needs: &[&str], pipl: &[u8]) -> Vec<u8> {
     const AT: u32 = 0x1000;
     const HEADERS: usize = 0x200;
     // All is in one section, which begins with the code.
-    let mut s: Vec<u8> = vec![0x31, 0xc0, 0xc3, 0xcc];
+    let mut s = code;
     fn put(s: &mut Vec<u8>, data: &[u8]) -> u32 {
         s.resize(s.len().next_multiple_of(8), 0);
         s.extend(data);

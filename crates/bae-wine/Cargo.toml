@@ -1,0 +1,20 @@
+[package]
+name = "bae-wine"
+description = "Wine on Linux: which one there is, BAE's own folder of Windows in it, and what a program of Windows is started with (After Effects' plug-ins and their installers)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# BAE's data folder, which has the prefix.
+bae-platform.workspace = true
+tracing.workspace = true
+
+[target.'cfg(target_os = "linux")'.dev-dependencies]
+tempfile.workspace = true
+
+[lints]
+workspace = true

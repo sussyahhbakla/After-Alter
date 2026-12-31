@@ -24,6 +24,8 @@ pub const GAVE_UP: &str = "It crashed each time BAE read its effects. BAE tries 
 pub const SILENT: &str = "It did not answer when BAE read its effects: it may be waiting for its licence, or for a part of the system that hangs. BAE tries it again the next time it starts, after all the others.";
 pub const LACKS: &str = "It did not start. It asked for parts of After Effects that BAE does not have yet: {suites}. BAE tries it again when the plug-in or BAE is updated.";
 pub const RUNNER: &str = "BAE's own program that runs plug-ins (bae-aex-runner) did not start. An antivirus program may have removed or blocked it: allow it there, unpack BAE again and restart it.";
+pub const NO_WINE: &str = "Plug-ins for After Effects run with Wine, which is not installed. Install it (in a terminal: sudo pacman -S wine), then click Search Again in Preferences > Plug-in & Script Folders, or restart BAE.";
+pub const WINE: &str = "Wine did not run BAE's own program that runs plug-ins (bae-aex-runner.exe): {says}. Update or reinstall Wine, then click Search Again in Preferences > Plug-in & Script Folders, or restart BAE.";
 pub const RUNTIME: &str = "This computer does not have Microsoft's libraries it needs: {files}. Install \"Microsoft Visual C++ Redistributable\" (x64) from Microsoft's website, then click Search Again in Preferences > Plug-in & Script Folders, or restart BAE.";
 pub const FILES: &str = "These files it needs are missing: {files}. If you copied the plug-in, copy the files that were next to it too, or install it with its installer. Then click Search Again in Preferences > Plug-in & Script Folders, or restart BAE.";
 pub const OUTDATED: &str = "A library it needs is there, but too old. Install the newest \"Microsoft Visual C++ Redistributable\" (x64) and update Windows, then restart BAE.";
@@ -81,8 +83,17 @@ impl PluginFailures {
             return None;
         }
         let mut text = tr(INTRO).to_owned();
+        // Those with one reason together: on Linux without Wine that is all of them.
+        let mut reasons: Vec<(String, Vec<&str>)> = Vec::new();
         for notice in failed.iter().take(LISTED) {
-            text += &format!("\n\n{}\n{}", notice.plugin, reason(&notice.detail));
+            let why = reason(&notice.detail);
+            match reasons.iter_mut().find(|(known, _)| *known == why) {
+                Some((_, plugins)) => plugins.push(&notice.plugin),
+                None => reasons.push((why, vec![&notice.plugin])),
+            }
+        }
+        for (why, plugins) in reasons {
+            text += &format!("\n\n{}\n{why}", plugins.join("\n"));
         }
         if failed.len() > LISTED {
             let more = (failed.len() - LISTED).to_string();
@@ -104,6 +115,8 @@ pub fn reason(detail: &str) -> String {
         Some(NotLoaded::Silent) => tr(SILENT).to_owned(),
         Some(NotLoaded::Lacks(suites)) => tr(LACKS).replace("{suites}", suites),
         Some(NotLoaded::Runner) => tr(RUNNER).to_owned(),
+        Some(NotLoaded::NoWine) => tr(NO_WINE).to_owned(),
+        Some(NotLoaded::Wine(what)) => says(WINE, what),
         Some(NotLoaded::Runtime(files)) => tr(RUNTIME).replace("{files}", files),
         Some(NotLoaded::Files(files)) => tr(FILES).replace("{files}", files),
         Some(NotLoaded::Outdated) => tr(OUTDATED).to_owned(),
@@ -187,6 +200,33 @@ mod tests {
             "{shown}"
         );
         assert!(!shown.contains("GLOBAL_SETUP"), "{shown}");
+    }
+
+    /// Without Wine none of them runs: what to do is said once.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn plug_ins_without_wine_have_one_reason() {
+        let mut failures = PluginFailures::default();
+        let without = |name: &str, why: &str| {
+            let why = format!("/plug-ins/{name}: cannot start the plug-in runner: {why}");
+            failed(name, &why)
+        };
+        let none = "Wine is not installed";
+        failures.collect(&mut vec![
+            without("Glow.aex", none),
+            without("Broken.aex", "Wine did not run it (could not load kernel32.dll)"),
+            without("Warp.aex", none),
+        ]);
+        assert_eq!(failures.notice().0, "3 plug-ins could not be loaded");
+        let shown = failures.take_alert().unwrap().message;
+        let of_all = "\n\nGlow.aex\nWarp.aex\nPlug-ins for After Effects run with Wine";
+        assert!(shown.contains(of_all), "{shown}");
+        assert_eq!(shown.matches("sudo pacman -S wine").count(), 1, "{shown}");
+        // Where it is there and does not work, its own words are said.
+        assert!(shown.contains("(could not load kernel32.dll)"), "{shown}");
+        // A BAE that lacks its own program is another matter.
+        let missing = "cannot start the plug-in runner: it is not there";
+        assert_eq!(reason(missing), RUNNER);
     }
 
     /// What to do is said with the cause.

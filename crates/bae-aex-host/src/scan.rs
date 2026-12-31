@@ -1,7 +1,7 @@
 //! Finding installed AE effect plug-ins (spec §4.1): the folders AE loads
 //! from, walked the way AE walks them, read without running anything.
 //!
-//! * macOS: `.plugin` and `.bundle` bundles; Windows: `.aex` files.
+//! * macOS: `.plugin` and `.bundle` bundles; Windows, and Linux with Wine: `.aex` files.
 //! * macOS: aliases to one of these or to a folder are followed. (Windows' shortcuts
 //!   are not: After Effects passes over them, as its guide for plug-ins says; not tried.)
 //! * Folders whose name is in parentheses or begins with `~` are skipped (AE's
@@ -20,8 +20,8 @@ use crate::binary::{made_by_adobe, read_plugin, registers_itself};
 use crate::pipl::{CodeArch, PluginDescriptor, PluginKind};
 use bae_model::ColdSort;
 
-/// The architecture BAE runs on.
-pub const ARCH: CodeArch = if cfg!(windows) {
+/// The architecture BAE's plug-ins run on: on Linux that of Wine.
+pub const ARCH: CodeArch = if cfg!(any(windows, target_os = "linux")) {
     CodeArch::WindowsX64
 } else if cfg!(target_arch = "aarch64") {
     CodeArch::MacArm64
@@ -125,6 +125,10 @@ fn scripts_by_version(settings: &Path) -> Vec<PathBuf> {
 /// The folder of plug-ins for all of Adobe's programs (MediaCore); on macOS then the
 /// user's own.
 pub fn common_folders() -> Vec<PathBuf> {
+    #[cfg(target_os = "linux")]
+    if cfg!(target_os = "linux") {
+        return crate::wine::common_folders();
+    }
     if cfg!(windows) {
         // (Installers of plug-ins put them where most have it, wherever this one is.)
         let usual = program_files().join(COMMON);
@@ -151,6 +155,11 @@ impl AfterEffects {
     /// What of its folder holds the program, its plug-ins and its presets.
     fn program(&self) -> PathBuf {
         let inner = self.app.join(INNER);
+        // (That is Windows' in Wine, or what installers of plug-ins made there for it.)
+        #[cfg(target_os = "linux")]
+        if let Some(inner) = crate::wine::inside(&self.app, "Support Files") {
+            return inner;
+        }
         // (A copy may have them right in its folder.)
         let copied = cfg!(windows) && !inner.is_dir() && self.app.join(PROGRAM).is_file();
         if copied { self.app.clone() } else { inner }
@@ -158,6 +167,10 @@ impl AfterEffects {
 
     /// Its own plug-ins, and those installed for it alone.
     fn plug_ins(&self) -> PathBuf {
+        #[cfg(target_os = "linux")]
+        if let Some(folder) = crate::wine::inside(&self.program(), "Plug-ins") {
+            return folder;
+        }
         self.program().join("Plug-ins")
     }
 
@@ -260,6 +273,12 @@ fn newest_of(installed: Vec<AfterEffects>) -> Option<PathBuf> {
 /// starts one from.
 fn installed_ae() -> Vec<AfterEffects> {
     let mut found = ae_in(&applications());
+    #[cfg(target_os = "linux")]
+    found.extend(
+        crate::wine::applications()
+            .iter()
+            .flat_map(|apps| ae_in(apps)),
+    );
     found.extend(registry::installed_ae());
     for app in registry::started().filter_map(|command| app_of(&command)) {
         if !found.iter().any(|ae| same(&ae.app, &app)) {
@@ -495,7 +514,7 @@ fn is_plugin(path: &Path) -> bool {
         .and_then(|e| e.to_str())
         .map(str::to_ascii_lowercase);
     match ext.as_deref() {
-        Some("aex") => cfg!(windows),
+        Some("aex") => cfg!(any(windows, target_os = "linux")),
         Some("plugin" | "bundle") => cfg!(target_os = "macos") && path.is_dir(),
         _ => false,
     }
@@ -959,9 +978,8 @@ mod folder_tests {
     use super::*;
 
     /// A plug-in file of this system, empty.
-    #[cfg(any(windows, target_os = "macos"))]
     fn put(path: PathBuf) -> PathBuf {
-        if cfg!(windows) {
+        if !cfg!(target_os = "macos") {
             let path = path.with_extension("aex");
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(&path, "").unwrap();
@@ -975,7 +993,6 @@ mod folder_tests {
 
     /// What AE 26.2.1 loaded of a plug-in put in folders of these names, and in folders in
     /// each other.
-    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn folders_are_passed_over_as_after_effects_does() {
         let root = tempfile::tempdir().unwrap();
@@ -1091,8 +1108,27 @@ mod folder_tests {
         assert!(found.shut[0].why.starts_with(SHUT), "{:?}", found.shut);
     }
 
+    /// What installers leave in a folder of Wine's is found however they write its name, and
+    /// though After Effects itself is not there.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn plug_ins_installed_in_wine_are_found() {
+        let disk = tempfile::tempdir().unwrap();
+        let apps = disk.path().join("Program Files/Adobe");
+        let new = apps.join("Adobe After Effects 2025/support files/PLUG-INS");
+        let old = apps.join("Adobe After Effects CC 2019/Support Files/Plug-ins");
+        let (glow, blur) = (new.join("Vendor/Glow.AEX"), old.join("Blur.aex"));
+        for file in [&glow, &blur] {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "").unwrap();
+        }
+        std::fs::create_dir_all(apps.join("Common/Plug-ins")).unwrap();
+        let folders: Vec<_> = ae_in(&apps).iter().map(AfterEffects::plug_ins).collect();
+        assert_eq!(folders, [old, new]);
+        assert_eq!(files_in(&folders, &[]).files, [blur, glow]);
+    }
+
     /// Of an older After Effects, what was installed for it alone; nothing twice.
-    #[cfg(any(windows, target_os = "macos"))]
     #[test]
     fn an_older_after_effects_adds_what_only_it_has() {
         let root = tempfile::tempdir().unwrap();
@@ -1263,7 +1299,7 @@ mod cineware_tests {
     }
 }
 
-#[cfg(all(test, any(windows, target_os = "macos")))]
+#[cfg(test)]
 mod adobe_tests {
     use super::*;
     use crate::testing;
@@ -1272,7 +1308,7 @@ mod adobe_tests {
     /// which Adobe made or somebody else.
     fn put(path: &Path, match_name: &str, by_adobe: bool) {
         let name = testing::pascal_bytes(match_name);
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         {
             let pipl = testing::pipl_props_windows(&[
                 (b"kind", b"TKFe".to_vec()),
@@ -1307,9 +1343,9 @@ mod adobe_tests {
     fn a_name_like_adobes_does_not_hide_an_effect() {
         let root = tempfile::tempdir().unwrap();
         let ae = root.path().join("Adobe After Effects 2026");
-        let plug_ins = match cfg!(windows) {
-            true => ae.join("Support Files").join("Plug-ins"),
-            false => ae.join("Plug-ins"),
+        let plug_ins = match cfg!(target_os = "macos") {
+            true => ae.join("Plug-ins"),
+            false => ae.join("Support Files").join("Plug-ins"),
         };
         put(&plug_ins.join("Checkout"), "ADBE Checkout", false);
         put(&plug_ins.join("Somebody/Shadow"), "ADBE Shadow", false);
