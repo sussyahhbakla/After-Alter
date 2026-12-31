@@ -436,7 +436,7 @@ fn comps_missing_fonts(stage: &Stage) -> HashSet<PrimPath> {
     let missing = |doc: &bae_model::TextDocument| {
         std::iter::once(&doc.style)
             .chain(doc.runs.iter().map(|r| &r.style))
-            .any(|s| catalog.lookup(&s.font).is_none())
+            .any(|s| catalog.lookup(&s.font).is_none() && !crate::fonts_used::nobody_lacks(&s.font))
     };
     let mut out = HashSet::new();
     for comp in query::comps(stage) {

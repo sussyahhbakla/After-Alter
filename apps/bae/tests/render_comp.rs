@@ -193,11 +193,21 @@ fn a_font_that_is_not_there_is_said() {
     };
     let said = String::from_utf8(render(&[]).stderr).unwrap();
     assert!(said.contains("NobodyHasThis-Bold"), "{said}");
-    let report: serde_json::Value = serde_json::from_slice(&render(&["--json"]).stdout).unwrap();
+    let mut report: serde_json::Value =
+        serde_json::from_slice(&render(&["--json"]).stdout).unwrap();
+    let warnings = report["warnings"].as_array().unwrap();
+    assert_eq!(warnings.len(), 1, "{warnings:?}");
+    // On Linux it is known which one is drawn instead.
+    let missing = report["missing_fonts"][0].as_object_mut().unwrap();
+    let drawn = missing.remove("drawn_with");
+    if cfg!(target_os = "linux") {
+        let drawn = drawn.as_ref().and_then(|drawn| drawn.as_str()).unwrap();
+        assert!(said.contains(&format!("({drawn})")), "{drawn}: {said}");
+    } else {
+        assert_eq!(drawn, None);
+    }
     assert_eq!(
         report["missing_fonts"],
         json!([{"font": "NobodyHasThis-Bold", "layers": [layer]}])
     );
-    let warnings = report["warnings"].as_array().unwrap();
-    assert_eq!(warnings.len(), 1, "{warnings:?}");
 }

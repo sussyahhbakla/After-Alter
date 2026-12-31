@@ -307,6 +307,9 @@ impl AppModule for McpCliModule {
             if let Some(projects) = &projects {
                 server = server.with_script_host(projects.clone());
             }
+            // (It may be asked for frames for days.)
+            #[cfg(target_os = "linux")]
+            crate::shell::watch_fonts();
             let served = bae_agent::run_stdio(server);
             let stage = &workspace.lock().project.stage;
             if projects.is_some_and(|p| p.unsaved(stage)) {

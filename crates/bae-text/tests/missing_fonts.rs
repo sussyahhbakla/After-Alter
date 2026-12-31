@@ -27,7 +27,10 @@ const RULES: &str = r#"<?xml version="1.0"?>
   </alias>
   <alias><family>sans-serif</family><prefer><family>Own Sans</family></prefer></alias>
   <alias><family>serif</family><prefer><family>Own Serif</family></prefer></alias>
-  <alias><family>monospace</family><prefer><family>Own Mono</family></prefer></alias>
+  <alias>
+    <family>monospace</family>
+    <prefer><family>Own Bitmaps</family><family>Own Mono</family></prefer>
+  </alias>
 </fontconfig>
 "#;
 
@@ -50,6 +53,8 @@ fn the_rules_of_the_system_count() {
         ("Liberation Sans", "LiberationSans", 400),
         // The first by its name.
         ("Another Sans", "AnotherSans-Regular", 400),
+        // Without outlines.
+        ("Own Bitmaps", "OwnBitmaps", 400),
     ] {
         let font = Made {
             family,
@@ -57,6 +62,8 @@ fn the_rules_of_the_system_count() {
             weight,
             italic: false,
             size: [600, 700],
+            signs: "\u{2764}",
+            empty: postscript_name == "OwnBitmaps",
             ..Made::default()
         };
         std::fs::write(dir.join(format!("{postscript_name}.ttf")), font.file()).unwrap();
@@ -85,7 +92,7 @@ fn the_rules_of_the_system_count() {
     }
 
     // A font that is installed meanwhile is drawn itself, and its stand-in again when it is gone.
-    let mut drawn = || {
+    let mut drawn = |text: &str, font: &str| {
         let (done, is_done) = std::sync::mpsc::channel();
         let version = bae_text::fonts_version();
         bae_text::reload_system_fonts(move || done.send(()).unwrap());
@@ -95,7 +102,8 @@ fn the_rules_of_the_system_count() {
             version,
             "texts are laid out again"
         );
-        let layout = layout_text(&mut fonts, &TextDocument::new("Text", "ArialMT", 40.));
+        // (The first one after that: nothing it is laid out with is of the fonts before.)
+        let layout = layout_text(&mut fonts, &TextDocument::new(text, font, 40.));
         (name(&layout.runs[0]), layout.font != FontMatch::Missing)
     };
     let folder = dir.join("own");
@@ -111,10 +119,20 @@ fn the_rules_of_the_system_count() {
     };
     std::fs::write(folder.join("ARIAL.TTF"), arial.file()).unwrap();
     assert_eq!(bae_text::fonts_stamp(), stamp, "not in use yet");
-    assert_eq!(drawn(), ("ArialMT".to_owned(), true));
+    let mut arial = || drawn("Text", "ArialMT");
+    assert_eq!(arial(), ("ArialMT".to_owned(), true));
     assert_ne!(bae_text::fonts_stamp(), stamp);
     std::fs::remove_dir_all(&folder).unwrap();
-    assert_eq!(drawn(), ("LiberationSans".to_owned(), false));
+    assert_eq!(arial(), ("LiberationSans".to_owned(), false));
     assert_eq!(bae_text::fonts_stamp(), stamp);
+
+    // So is one of emoji, whose pictures go before the sign that the font has.
+    let mut heart = || drawn("\u{2764}\u{fe0f}", "OwnSans-Regular").0;
+    assert_eq!(heart(), "OwnSans-Regular");
+    let emoji = dir.join("emoji.ttf");
+    std::fs::write(&emoji, include_bytes!("fonts/emoji.ttf")).unwrap();
+    assert_eq!(heart(), "BAEFixtureEmoji");
+    std::fs::remove_file(&emoji).unwrap();
+    assert_eq!(heart(), "OwnSans-Regular");
     std::fs::remove_dir_all(&dir).unwrap();
 }
