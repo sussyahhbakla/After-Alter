@@ -130,4 +130,6 @@ Some effects accept very large numbers. With them, a single frame can take many 
 
 With such a value the graphics driver can give up. BetterEffects then reconnects to the card and says: "The graphics card stopped responding. BAE reconnected to it; your project is unchanged and cached frames were dropped." Your work is still there. Make the last value smaller.
 
-If the driver does not come back, BetterEffects closes. It keeps a copy of what was not saved and offers it at the next start. If this happens often, update the graphics driver: see [Graphics drivers](linux.md#graphics-drivers).
+If the card does not come back, BetterEffects goes on with another one and says which. If the computer has no other card, the processor draws, provided that the package `vulkan-swrast` is installed. Then everything is much slower: save your project and start BetterEffects again, or restart the computer if that does not help.
+
+If nothing else can draw, or the card is lost again and again, BetterEffects closes. It keeps a copy of what was not saved and offers it at the next start. If this happens often, update the graphics driver: see [Graphics drivers](linux.md#graphics-drivers).

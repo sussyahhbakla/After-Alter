@@ -30,7 +30,7 @@ sudo pacman -Syu
 
 Save your work and close BetterEffects. Then install the new file in the same way, over the old version. Your settings, plug-ins, presets and projects stay as they are.
 
-BetterEffects does not look for new versions by itself, and the CachyOS updates do not include it. `Help > About BAE...` shows which version you have. If a new version causes trouble, install the file of the old one again in the same way.
+BetterEffects does not look for new versions by itself, and the CachyOS updates do not include it. `Help > About BAE...` shows which version you have; the file you downloaded has the same number in its name. If a new version causes trouble, install the file of the old one again in the same way.
 
 ### Remove it
 
@@ -121,7 +121,7 @@ BetterEffects for Linux is new. It has not been tested yet with a real graphics 
 
 You can also open these folders from BetterEffects:
 
-- Plug-ins and scripts: `Edit > Preferences > Plug-in & Script Folders...`, **Open Folder**
+- Plug-ins and scripts: `Edit > Preferences > Plug-in & Script Folders...`, **Open Folder** beside the folder
 - Preferences: `Edit > Preferences > Startup & Repair...`, **Show Preferences in Folder**
 - Logs: `Help > Reveal Logging File`
 
@@ -129,7 +129,7 @@ You can also open these folders from BetterEffects:
 
 BetterEffects uses all fonts that are installed on the computer.
 
-**Your own fonts.** Copy the files (`.ttf`, `.otf`, `.ttc`) into the folder `~/.local/share/fonts`. Make this folder if it is not there. Or double-click the file in the file manager and click **Install...**. If a new font does not appear in BetterEffects, restart BetterEffects.
+**Your own fonts.** Copy the files (`.ttf`, `.otf`, `.ttc`) into the folder `~/.local/share/fonts`. Make this folder if it is not there. Or double-click the file in the file manager and click **Install...**. BetterEffects notices new fonts by itself after a few seconds. Only if one does not appear, restart BetterEffects.
 
 **Windows fonts.** Arial, Times New Roman, Calibri and others belong to Microsoft and do not come with Linux.
 
