@@ -55,6 +55,15 @@ and reported (`port/aex-pause/foundation-report.md`); B1 to B3 had run for six m
 - Then: `check.py`, `check.py lint` (new: formatter and linter over everything), `check.py full`, `tools/linux/package.sh`, `port/first_version.js` (six people try the finished package), repairs,
   release (`port/release-notes.md`). Last: an environment of the repository's own with `port/setup.sh` as its set-up script.
 
+## State at 21:40 UTC
+
+- The joined program (branch `rehearsal`) is `0aefb865` now: with the repairs of `session` (package finished, its checkout removed), `leaving` (eb1e17b7), `media` (6e9c87d7) and `window` (2ed64c64, one refinement still to come). It is
+  being built. `fonts` comes next, as soon as everything there is committed.
+- Render queue and movie files on 7b979849: all 117 tests passed.
+- **The owner's download page is the branch `download`** (GitHub does not let a session like this one make releases: HTTP 403). `tools/linux/hand_over.sh FOLDER NOTES` puts a package there (tried with made-up packages and a local
+  repository). README, manual and CLAUDE.md of the joined program say so. The text for the first version: `/home/user/port/release-notes.md`.
+- Decisions for the repairs of `gpu` and `footage` are at the end of their task sheets.
+
 ## State at 21:12 UTC
 
 - The joined program (branch `rehearsal`, now `7b979849`) **builds**; its window steps (18 of 18), the lost graphics card (8 of 8, new area step "lost card" in `check.py`) and the ways to end it (45 of 47) are right. The two

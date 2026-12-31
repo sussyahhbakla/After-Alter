@@ -13,3 +13,8 @@ The manual (`docs/user/en`) says in several places how to get around these fault
 
 Start only after `media`, `footage`, `session` and `window` are merged: they change `render_queue.rs`, `import.rs`, `render_output.rs`, `actions.rs`, `pages.rs`.
 Files you own: the ones the entries name.
+
+Seen by other packages and left to this one (31 December):
+- "Resolve Fonts" is drawn over the box "Crash Repair Options" when a project with missing fonts was open at a crash. The question about the crash comes first (`leaving`).
+- On native Wayland (not the default) a floating panel can hide the question at a log-out (`leaving`).
+- The folders in which the user located footage are remembered for every project, and nothing in the program shows them. A small list with **Remove** in the Preferences, page Import; then the sentence about the file `footage-folders.json` in `docs/user/en/linux.md` goes (`footage`).

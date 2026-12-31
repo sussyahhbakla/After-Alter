@@ -4,7 +4,12 @@ Begin only when `leaving`, `session` and `footage` are on `cachyos`. The finding
 
 What the owner must get: whatever ends the program (a crash, KDE's "Terminate", a log-out, the desktop gone, the power), the work since the last save is in a copy, the next start or the next opening of that project offers it, and what is opened from it can go on as the project it was.
 
-In this order:
+**`leaving` has done (31 December, 21:32 UTC): items 1, 2 and 8, and of item 7 the points 1, 6 and 7. Left are items 3, 4, 5, the rest of 6, and point 3 of item 7.** What it saw besides and did not repair belongs here, too:
+- a crash also leaves a copy of a project that was not changed, and the next start offers it;
+- Save into the empty folder of a share that is not mounted is not prevented, and a folder of the user's own choice for the copies that is such an empty mount point is written to;
+- a `.bae` given at the start is read before there is a window: a large one, or one on a slow share, shows nothing for that long.
+
+In this order (without what is done):
 1. `[3]` (with `threads-and-children [0]`): the copy has to be on a disk within 4 s after SIGABRT and 8 s after SIGTERM, also where the project's folder does not answer. Write the one on this computer first, or both at once, and take the local one away when the other is there. Every error but "not found" ends the search for a free name at once. An untitled project whose copies go into a folder of the user's own choice has the same second place. Whoever is killed between the two: the report of the crash already names the one that is there. (`doubt: start-and-end`, verdict 2, says how: a shorter wait alone is wrong, because `rx.try_recv()` in `emergency.rs` returns without any copy while the project has not been read yet. Build the job first, then write.)
 2. `[2]`: a copy on a disk or share that is not mounted yet at the start is not forgotten: it is handed on without looking, looked for on the thread `bae-left-copies`, kept in `away`, offered when its project is opened or its folder is back. `kept` and `opened` treat `away` like `before`. `[10]`: one share that does not answer holds up only its own copies. `[11]`: a copy beside a project makes only the last folder, never the project's own (an empty mount point).
 3. `[4]`: a save that hangs (20 s) no longer blocks auto-save, a save to another folder, Quit, Open and the log-out. What the user is asked then: "The folder of the project does not answer", with Save As, Don't Save, Cancel.
