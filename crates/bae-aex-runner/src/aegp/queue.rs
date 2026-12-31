@@ -134,11 +134,11 @@ unsafe extern "C" fn set_state(state: ae::AEGP_RenderQueueState) -> E {
 
 unsafe extern "C" fn state(out: *mut ae::AEGP_RenderQueueState) -> E {
     let rendering = if draws() {
+        // While a plug-in sets itself up there is no frame yet: AE (26.2.1) answers that the
+        // queue stands still.
         // SAFETY: this command owns the running frame. No script or queue
         // mutation is allowed while the host waits for that frame.
-        unsafe { super::frame_now() }
-            .map(|frame| frame.queue_rendering)
-            .ok_or_else(locked)
+        Ok(unsafe { super::frame_now() }.is_some_and(|frame| frame.queue_rendering))
     } else {
         run::<bool>("return j(!!all.rendering);")
     };
@@ -174,6 +174,26 @@ fn frame_reads_queue_state_but_cannot_change_it() {
             });
         }
     }
+}
+
+/// A plug-in that is refused this while it sets itself up may give up its number at BAE, and with
+/// it all it does when a control changes.
+#[test]
+fn the_queue_stands_still_while_a_plug_in_sets_itself_up() {
+    super::streams::tests::with_frame(|_| {
+        // SAFETY: the test's own command, which nothing else refers to.
+        let call = unsafe { crate::host::running() }.unwrap();
+        let frame = call.frame.take();
+        let mut value = ae::AEGP_RenderQueueState_RENDERING as ae::AEGP_RenderQueueState;
+        // SAFETY: a valid place for the answer.
+        let answer = unsafe { state(&mut value) };
+        call.frame = frame;
+        assert_eq!(answer, ok());
+        assert_eq!(
+            value,
+            ae::AEGP_RenderQueueState_STOPPED as ae::AEGP_RenderQueueState
+        );
+    });
 }
 
 // ---------------------------------------------------------------- its items

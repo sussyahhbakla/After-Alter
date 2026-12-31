@@ -1,0 +1,105 @@
+[package]
+name = "bae-aex-samples"
+description = "The test plug-ins of bae-aex-runner (its examples) without all its tests need: built for Windows on Linux, to run in Wine (tools/linux/build_runner.sh --samples)."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+autoexamples = false
+
+[features]
+# Without it nothing is built here: the runner has them, too.
+samples = []
+
+[dependencies]
+after-effects-sys.workspace = true
+
+[target.'cfg(unix)'.dependencies]
+libc.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Gdi",
+    "Win32_System_LibraryLoader",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[[example]]
+name = "takes_memory"
+path = "../bae-aex-runner/examples/takes_memory.rs"
+crate-type = ["cdylib"]
+required-features = ["samples"]
+
+[[example]]
+name = "asks_first"
+path = "../bae-aex-runner/examples/asks_first.rs"
+crate-type = ["cdylib"]
+required-features = ["samples"]
+
+[[example]]
+name = "looks"
+path = "../bae-aex-runner/examples/looks.rs"
+crate-type = ["cdylib"]
+required-features = ["samples"]
+
+[[example]]
+name = "sleeps"
+path = "../bae-aex-runner/examples/sleeps.rs"
+crate-type = ["cdylib"]
+required-features = ["samples"]
+
+[[example]]
+name = "wants_scene"
+path = "../bae-aex-runner/examples/wants_scene.rs"
+crate-type = ["cdylib"]
+required-features = ["samples"]
+
+[[example]]
+name = "asks_for_suites"
+path = "../bae-aex-runner/examples/asks_for_suites.rs"
+crate-type = ["cdylib"]
+required-features = ["samples"]
+
+[[example]]
+name = "opens_windows"
+path = "../bae-aex-runner/examples/opens_windows.rs"
+crate-type = ["cdylib"]
+required-features = ["samples"]
+
+[[example]]
+name = "offers_suite"
+path = "../bae-aex-runner/examples/offers_suite.rs"
+crate-type = ["cdylib"]
+required-features = ["samples"]
+
+[[example]]
+name = "ends_at_start"
+path = "../bae-aex-runner/examples/ends_at_start.rs"
+crate-type = ["cdylib"]
+required-features = ["samples"]
+
+[[example]]
+name = "talks"
+path = "../bae-aex-runner/examples/talks.rs"
+crate-type = ["cdylib"]
+required-features = ["samples"]
+
+[[example]]
+name = "examiner"
+path = "../bae-aex-runner/examples/examiner/lib.rs"
+crate-type = ["cdylib"]
+required-features = ["samples"]
+
+[[example]]
+name = "stays"
+path = "../bae-aex-runner/examples/stays.rs"
+crate-type = ["cdylib"]
+required-features = ["samples"]
+
+[lints]
+workspace = true
