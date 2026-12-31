@@ -415,6 +415,7 @@ const ZH: &[(&str, &str)] = &[
     ),
     ("Auto-save works again.", "自动保存已恢复。"),
     (crate::autosave::SILENT, "项目所在的文件夹没有响应。"),
+    (crate::autosave::COPIES_SILENT, "存放副本的文件夹没有响应。"),
     (
         crate::autosave::ON_THIS_COMPUTER,
         "{error}自动保存已把副本存到这台电脑：{path}",
@@ -449,7 +450,7 @@ const ZH: &[(&str, &str)] = &[
     ),
     (
         crate::autosave::COPY_NOT_THERE,
-        "上次没保存的修改在一份副本里，但它所在的磁盘或网络盘现在没有连接：\n\n{path}\n\n请先把它连接好，再打开这个项目，或者重新启动 BAE，那时 BAE 会问要不要打开这份副本。",
+        "上次没保存的修改在一份副本里，但现在找不到副本所在的文件夹：\n\n{path}\n\n如果它在移动硬盘或网络盘上，请先把盘连接好，再打开这个项目，或者重新启动 BAE，那时 BAE 会问要不要打开这份副本。",
     ),
     (
         crate::emergency::NOT_KEPT,
@@ -1093,6 +1094,7 @@ mod tests {
                 crate::autosave::FAILED_AGAIN,
                 crate::autosave::WORKS_AGAIN,
                 crate::autosave::SILENT,
+                crate::autosave::COPIES_SILENT,
                 crate::autosave::ON_THIS_COMPUTER,
                 crate::autosave::LEFT_COPY,
                 crate::autosave::UNSAVED_COPY,

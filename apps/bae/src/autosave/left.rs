@@ -306,7 +306,7 @@ pub(super) fn look_at(
         let looks = move || {
             let is = match made(&copy) {
                 Some(when) => Is::There(when),
-                None if copy.parent().is_some_and(holds_something) => Is::Removed,
+                None if copy.parent().is_some_and(has_lost_it) => Is::Removed,
                 None => Is::Away,
             };
             let _ = tx.send((i, is));
@@ -337,8 +337,11 @@ pub(super) fn look_at(
         .collect()
 }
 
-fn holds_something(folder: &Path) -> bool {
-    std::fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_some())
+/// Whether what is not in `folder` was removed. (One that is empty may wait for its disk, but not the
+/// one BAE makes beside a project.)
+fn has_lost_it(folder: &Path) -> bool {
+    let is_ours = folder.ends_with(bae_host::copies::FOLDER);
+    std::fs::read_dir(folder).is_ok_and(|mut entries| is_ours || entries.next().is_some())
 }
 
 /// When the copy was made; `None`: it is not there.
