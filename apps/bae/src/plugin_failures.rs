@@ -24,6 +24,8 @@ pub const GAVE_UP: &str = "It crashed each time BAE read its effects. BAE tries 
 pub const SILENT: &str = "It did not answer when BAE read its effects: it may be waiting for its licence, or for a part of the system that hangs. BAE tries it again the next time it starts, after all the others.";
 pub const LACKS: &str = "It did not start. It asked for parts of After Effects that BAE does not have yet: {suites}. BAE tries it again when the plug-in or BAE is updated.";
 pub const RUNNER: &str = "BAE's own program that runs plug-ins (bae-aex-runner) did not start. An antivirus program may have removed or blocked it: allow it there, unpack BAE again and restart it.";
+pub const NO_WINE: &str = "Plug-ins for After Effects run with Wine, which is not installed. Install it (in a terminal: sudo pacman -S wine), then click Search Again in Preferences > Plug-in & Script Folders, or restart BAE.";
+pub const WINE: &str = "Wine did not run BAE's own program that runs plug-ins (bae-aex-runner.exe): {says}. Update or reinstall Wine, then click Search Again in Preferences > Plug-in & Script Folders, or restart BAE.";
 pub const RUNTIME: &str = "This computer does not have Microsoft's libraries it needs: {files}. Install \"Microsoft Visual C++ Redistributable\" (x64) from Microsoft's website, then click Search Again in Preferences > Plug-in & Script Folders, or restart BAE.";
 pub const FILES: &str = "These files it needs are missing: {files}. If you copied the plug-in, copy the files that were next to it too, or install it with its installer. Then click Search Again in Preferences > Plug-in & Script Folders, or restart BAE.";
 pub const OUTDATED: &str = "A library it needs is there, but too old. Install the newest \"Microsoft Visual C++ Redistributable\" (x64) and update Windows, then restart BAE.";
@@ -104,6 +106,8 @@ pub fn reason(detail: &str) -> String {
         Some(NotLoaded::Silent) => tr(SILENT).to_owned(),
         Some(NotLoaded::Lacks(suites)) => tr(LACKS).replace("{suites}", suites),
         Some(NotLoaded::Runner) => tr(RUNNER).to_owned(),
+        Some(NotLoaded::NoWine) => tr(NO_WINE).to_owned(),
+        Some(NotLoaded::Wine(what)) => says(WINE, what),
         Some(NotLoaded::Runtime(files)) => tr(RUNTIME).replace("{files}", files),
         Some(NotLoaded::Files(files)) => tr(FILES).replace("{files}", files),
         Some(NotLoaded::Outdated) => tr(OUTDATED).to_owned(),

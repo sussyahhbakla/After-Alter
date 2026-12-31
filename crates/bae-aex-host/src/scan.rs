@@ -1,7 +1,7 @@
 //! Finding installed AE effect plug-ins (spec §4.1): the folders AE loads
 //! from, walked the way AE walks them, read without running anything.
 //!
-//! * macOS: `.plugin` and `.bundle` bundles; Windows: `.aex` files.
+//! * macOS: `.plugin` and `.bundle` bundles; Windows, and Linux with Wine: `.aex` files.
 //! * macOS: aliases to one of these or to a folder are followed. (Windows' shortcuts
 //!   are not: After Effects passes over them, as its guide for plug-ins says; not tried.)
 //! * Folders whose name is in parentheses or begins with `~` are skipped (AE's
@@ -20,8 +20,8 @@ use crate::binary::{made_by_adobe, read_plugin, registers_itself};
 use crate::pipl::{CodeArch, PluginDescriptor, PluginKind};
 use bae_model::ColdSort;
 
-/// The architecture BAE runs on.
-pub const ARCH: CodeArch = if cfg!(windows) {
+/// The architecture BAE's plug-ins run on: on Linux that of Wine.
+pub const ARCH: CodeArch = if cfg!(any(windows, target_os = "linux")) {
     CodeArch::WindowsX64
 } else if cfg!(target_arch = "aarch64") {
     CodeArch::MacArm64
@@ -125,6 +125,10 @@ fn scripts_by_version(settings: &Path) -> Vec<PathBuf> {
 /// The folder of plug-ins for all of Adobe's programs (MediaCore); on macOS then the
 /// user's own.
 pub fn common_folders() -> Vec<PathBuf> {
+    #[cfg(target_os = "linux")]
+    if cfg!(target_os = "linux") {
+        return crate::wine::common_folders();
+    }
     if cfg!(windows) {
         // (Installers of plug-ins put them where most have it, wherever this one is.)
         let usual = program_files().join(COMMON);
@@ -151,6 +155,11 @@ impl AfterEffects {
     /// What of its folder holds the program, its plug-ins and its presets.
     fn program(&self) -> PathBuf {
         let inner = self.app.join(INNER);
+        // (That is Windows' in Wine, or what installers of plug-ins made there for it.)
+        #[cfg(target_os = "linux")]
+        if let Some(inner) = crate::wine::inside(&self.app, "Support Files") {
+            return inner;
+        }
         // (A copy may have them right in its folder.)
         let copied = cfg!(windows) && !inner.is_dir() && self.app.join(PROGRAM).is_file();
         if copied { self.app.clone() } else { inner }
@@ -260,6 +269,8 @@ fn newest_of(installed: Vec<AfterEffects>) -> Option<PathBuf> {
 /// starts one from.
 fn installed_ae() -> Vec<AfterEffects> {
     let mut found = ae_in(&applications());
+    #[cfg(target_os = "linux")]
+    found.extend(crate::wine::applications().iter().flat_map(|apps| ae_in(apps)));
     found.extend(registry::installed_ae());
     for app in registry::started().filter_map(|command| app_of(&command)) {
         if !found.iter().any(|ae| same(&ae.app, &app)) {
@@ -495,7 +506,7 @@ fn is_plugin(path: &Path) -> bool {
         .and_then(|e| e.to_str())
         .map(str::to_ascii_lowercase);
     match ext.as_deref() {
-        Some("aex") => cfg!(windows),
+        Some("aex") => cfg!(any(windows, target_os = "linux")),
         Some("plugin" | "bundle") => cfg!(target_os = "macos") && path.is_dir(),
         _ => false,
     }

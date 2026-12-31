@@ -168,6 +168,9 @@ fn ends_with_bae() {
     };
     /// What it has to set itself down in.
     const TIME: std::time::Duration = std::time::Duration::from_secs(10);
+    if bae_aex_runner::wine::ends_with_input(TIME, end) {
+        return;
+    }
     let bae = std::env::var(bae_aex_host::ipc::ENDS_WITH_ENV);
     let Some(bae) = bae.ok().and_then(|bae| bae.parse().ok()) else {
         return;
@@ -1130,7 +1133,9 @@ fn serve() -> u8 {
     let mut turn = general::turn();
     if let (Ok(output), Ok(mut input)) = (output.try_clone(), input.try_clone()) {
         turn.through(output, move || {
-            serde_json::from_slice(&read_message(&mut input).ok()?).ok()
+            let mut answer = serde_json::from_slice(&read_message(&mut input).ok()?).ok()?;
+            bae_aex_runner::wine::receive(&mut answer);
+            Some(answer)
         });
     }
     drop(turn);
@@ -1146,6 +1151,7 @@ fn serve() -> u8 {
                 return 1;
             }
         };
+        bae_aex_runner::wine::receive(&mut request);
         match &mut request {
             Request::Render { comp, .. } | Request::Bounds { comp, .. } => {
                 state.layers = bae_aex_runner::host::receive_list(comp);

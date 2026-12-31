@@ -84,6 +84,7 @@ pub mod layers;
 pub mod memory;
 pub mod model;
 pub mod params;
+pub mod paths;
 pub mod pipl;
 pub mod pixel;
 pub mod process;
@@ -101,6 +102,8 @@ pub mod time;
 pub mod turns;
 pub mod ui;
 pub mod windows;
+#[cfg(target_os = "linux")]
+pub mod wine;
 
 /// Plug-ins render on the GPU when this is `1` (until that is measured
 /// faster than the CPU).
