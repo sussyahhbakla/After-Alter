@@ -540,16 +540,7 @@ fn check(
     look: &mut FolderLook,
 ) -> Snapshot {
     let has_decoder = bae_media::component::installed();
-    let assets = match &inputs.project {
-        Some(path) => match bae_render::AssetFiles::for_location(path, vec![]) {
-            Ok(assets) => assets,
-            Err(e) => {
-                tracing::warn!("footage status: {e}");
-                bae_render::AssetFiles::beside(path)
-            }
-        },
-        None => bae_render::AssetFiles::new(None),
-    };
+    let assets = bae_render::AssetFiles::open(inputs.project.as_deref());
     let pending = Mutex::new(inputs.files.iter());
     let elsewhere = Mutex::new(Vec::new());
     let scanned = Mutex::new(std::collections::HashSet::new());

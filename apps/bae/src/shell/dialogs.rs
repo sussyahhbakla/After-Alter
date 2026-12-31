@@ -353,6 +353,16 @@ impl bae_ui::files::FilePicker for NativePicker {
         super::win_import::pick(request, self.parent.as_deref().and_then(hwnd))
     }
 
+    #[cfg(target_os = "linux")]
+    fn import(&self, request: &bae_ui::files::OpenRequest) -> bae_ui::files::ImportSelection {
+        super::import_options::selection(self.open(&super::import_options::with_filters(request)))
+    }
+
+    #[cfg(target_os = "linux")]
+    fn asks_how(&self) -> bool {
+        false
+    }
+
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     fn pick_folder(&self, title: &str) -> Option<PathBuf> {
         let _away = in_a_window();

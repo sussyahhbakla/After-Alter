@@ -2100,14 +2100,13 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
             }
         }
         // File.fs and Folder.fs are also available to scripts without a
-        // desktop, e.g. a preset with an absolute path.
+        // desktop, e.g. a preset with an absolute path. (There are two systems
+        // for scripts. Linux is the one whose paths are as its own, as `$.os` says.)
         "application" if args["op"] == "knownFolder" && args["args"]["name"] == "fs" => {
             Ok(json!(if cfg!(windows) {
                 "Windows"
-            } else if cfg!(target_os = "macos") {
-                "Macintosh"
             } else {
-                "Unix"
+                "Macintosh"
             }))
         }
         "application" => {
@@ -2967,7 +2966,9 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
         // is selected.
         "applyPreset" => {
             let file = string(args, "path")?;
-            let bytes = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
+            let there = bae_model::asset::on_disk(file.as_ref());
+            let bytes = std::fs::read(there.unwrap_or_else(|| (&file).into()))
+                .map_err(|e| format!("{file}: {e}"))?;
             let preset = bae_motion::preset::read_preset(&bytes, s.env.effects)
                 .map_err(|e| format!("{file}: {e}"))?;
             for effect in &preset.effects {

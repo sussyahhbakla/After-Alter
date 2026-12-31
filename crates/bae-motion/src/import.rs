@@ -11,9 +11,10 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use bae_model::art_layer::ArtLayer;
-use bae_model::asset::AssetFile;
+use bae_model::asset::{AssetFile, attrs, is_same_elsewhere};
 use bae_model::{
     Command, CommandError, LayerKind, PrimPath, PrimType, PrimView, Time, Transaction, Value,
+    file_key,
 };
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -514,18 +515,30 @@ impl Command for ReloadFiles {
 
     fn run(&self, tx: &mut Transaction<'_>, p: Self::Params) -> Result<(), CommandError> {
         for ReloadItem { item, file } in p.items {
+            let was = recorded_elsewhere(tx.stage().prim(&item).as_ref(), &file.path);
             ReplaceFile.run(
                 tx,
                 ReplaceFileParams {
-                    item,
+                    item: item.clone(),
                     file,
                     keep_name: true,
                     keep_interpretation: true,
                 },
             )?;
+            if let Some(was) = was {
+                set(tx, &item, attrs::ORIGINAL, was)?;
+            }
         }
         Ok(())
     }
+}
+
+/// Where the project has the file of `item`, if that is a path of another computer which leads
+/// to `now` on this one: read again, the file goes on being recorded there.
+pub(crate) fn recorded_elsewhere(item: Option<&PrimView<'_>>, now: &str) -> Option<Value> {
+    let was = item?.value(attrs::ORIGINAL)?;
+    let path = was.as_str().filter(|path| *path != now)?;
+    is_same_elsewhere(path, Path::new(now)).then(|| was.clone())
 }
 
 /// File ▸ Replace Footage ▸ File… (Cmd/Ctrl+H): a footage or placeholder item
@@ -580,7 +593,7 @@ impl Command for ReplaceFile {
             .map_err(|e| fail(format!("cannot use {}: {e}", p.file.path)))?;
         if p.keep_name
             && let Some(old) = AssetFile::from_prim(&view)
-            && old.file_name() == file.file_name()
+            && file_key(old.file_name()) == file_key(file.file_name())
         {
             // Not the copy in the project (`.baez`): that is of the file as it
             // was. The next save takes this one in.

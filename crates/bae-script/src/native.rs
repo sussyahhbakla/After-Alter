@@ -356,6 +356,8 @@ fn new_engine(bridge: Bridge, interrupt: Arc<AtomicBool>) -> Result<Engine, Stri
     let channel = matches!(&bridge, Bridge::Channel { .. });
     let mut e = Engine::new();
     e.vm.interrupt = interrupt;
+    e.vm.find_script = |path| bae_model::asset::on_disk(path).filter(|p| p.is_file());
+    e.vm.read_script = crate::script_file::read_file;
     // (More than the report of a run takes.)
     e.vm.output_most = 1 << 20;
     e.vm.heap.always = COLLECT_ALWAYS.load(std::sync::atomic::Ordering::Relaxed);
