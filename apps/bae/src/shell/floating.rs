@@ -138,6 +138,11 @@ pub(super) fn look_at(
             info.outer_rect = egui_winit::outer_rect_in_points(window, unit);
         }
     }
+    // One on another virtual desktop is nowhere, as one that is minimized.
+    #[cfg(target_os = "linux")]
+    if info.outer_rect.is_some() && super::x11::is_elsewhere(window) {
+        info.outer_rect = None;
+    }
     #[cfg(target_os = "linux")]
     if let (Some(_), Some(frame)) = (info.outer_rect, super::x11::frame(window)) {
         let unit = unit.unwrap_or_else(|| egui_winit::pixels_per_point(ctx, window));
@@ -612,6 +617,8 @@ impl Floats {
     /// in front.
     pub fn at(&self, ctx: &egui::Context, pos: egui::Pos2) -> Option<(ViewportId, egui::Pos2)> {
         let there = self.windows.iter().filter_map(|(id, f)| {
+            // (It is minimized, or on another virtual desktop.)
+            f.info.outer_rect?;
             let own = egui_winit::pixels_per_point(ctx, &f.window);
             let unit = self.unit.unwrap_or(own);
             let inner = egui_winit::inner_rect_in_points(&f.window, unit)?;

@@ -14,10 +14,11 @@ use winit::dpi::PhysicalPosition;
 use winit::raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
 use winit::window::Window;
 use x11rb::connection::{Connection as _, RequestConnection as _};
-use x11rb::errors::ReplyError;
+use x11rb::cookie::Cookie;
+use x11rb::errors::{ConnectionError, ReplyError};
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt as _, EventMask,
-    KeyButMask, PropMode, StackMode, Window as Number,
+    GetPropertyReply, KeyButMask, PropMode, StackMode, Window as Number,
 };
 use x11rb::reexports::x11rb_protocol::{parse_display::parse_display, xauth::get_auth};
 use x11rb::rust_connection::{DefaultStream, PollMode, RustConnection, Stream};
@@ -46,6 +47,12 @@ x11rb::atom_manager! {
         _NET_WM_STATE_MAXIMIZED_HORZ,
         _NET_WM_STATE_MAXIMIZED_VERT,
         _NET_WM_STATE_SKIP_TASKBAR,
+        // Of the desktop as a whole and where a window is on it.
+        _NET_CURRENT_DESKTOP,
+        _NET_MOVERESIZE_WINDOW,
+        _NET_SUPPORTED,
+        _NET_WM_DESKTOP,
+        _NET_WORKAREA,
     }
 }
 
@@ -226,6 +233,23 @@ pub(super) fn belong(window: &Window, owner: &Window) {
     });
 }
 
+/// Whether `window` is on a virtual desktop that is not shown.
+pub(super) fn is_elsewhere(window: &Window) -> bool {
+    const ON_ALL: u32 = u32::MAX;
+    let Some(window) = number(window) else {
+        return false;
+    };
+    let desktops = ask(|server| {
+        let own = server.numbers(window, server.atoms._NET_WM_DESKTOP, 0, 1)?;
+        let shown = server.numbers(server.root, server.atoms._NET_CURRENT_DESKTOP, 0, 1)?;
+        Ok((first(&own.reply()?), first(&shown.reply()?)))
+    });
+    let Some((Some(own), Some(shown))) = desktops else {
+        return false;
+    };
+    own != shown && own != ON_ALL
+}
+
 /// Has `window`, which belongs to `owner` ([`belong`]), lie behind that one, until [`lay_over`].
 pub(super) fn lay_behind(window: &Window, owner: &Window) {
     let (Some(window), Some(owner)) = (number(window), number(owner)) else {
@@ -361,6 +385,18 @@ impl Server {
         self.set(window, self.atoms._NET_WM_STATE, AtomEnum::ATOM, states)
     }
 
+    /// Asks for a property that is a list of numbers.
+    fn numbers(
+        &self,
+        window: Number,
+        property: Atom,
+        from: u32,
+        count: u32,
+    ) -> Result<Cookie<'_, RustConnection<InTime>, GetPropertyReply>, ConnectionError> {
+        let numbers = AtomEnum::CARDINAL;
+        (self.connection).get_property(false, window, property, numbers, from, count)
+    }
+
     /// Asks the window manager to have `window` lie on that `side` of `other`.
     fn restack(&self, window: Number, side: StackMode, other: Number) -> Result<(), ReplyError> {
         // (As if the user asked: Openbox does not heed the program's own wish.)
@@ -373,6 +409,10 @@ impl Server {
             .send_event(false, self.root, manager, message)?)
         .check()
     }
+}
+
+fn first(numbers: &GetPropertyReply) -> Option<u32> {
+    numbers.value32()?.next()
 }
 
 /// What `question` gets as an answer.
