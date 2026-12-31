@@ -17,6 +17,8 @@ BAE 里所有线程共用一个设备，后台预览、预热、导出随时在�
 
 第四处：还是 `configure_surface`。它要等设备上所有的活做完，而且等完时只要别的线程又提交过，就算配置失败，这个窗口在下次配置成功以前没有画面可画。播放时后台一直在提交，边播放边改窗口大小就会接连失败很多次，界面停住半秒以上（拖窗口 30 秒停 8 次，最长 688 毫秒）。
 
+第五处：`src/resource.rs` 的 `StagingBuffer::new`。`write_buffer`、`write_texture` 先要一块处理器能写的内存；要不到时上游当成设备丢了，整个设备作废。别的缓冲和贴图要不到内存只是报错。
+
 ## 改了什么
 
 第一个提交是 crates.io 上 30.0.2 的原样拷贝（只去掉了 `Cargo.lock`），后面的提交是补丁：
@@ -30,6 +32,8 @@ BAE 里所有线程共用一个设备，后台预览、预热、导出随时在�
 
 - `src/present.rs` 的 `FRAME_TIMEOUT_MS`：Windows 上从 1000 改成 50 毫秒，其他平台不变。这是窗口画之前最多等显卡多久，等的时候界面线程什么都做不了。Windows 上等不到就先去处理输入再来（`vendor/wgpu-hal/BAE-PATCH.md` 的“DX12：显卡落后时不再往后排画面”）。50 毫秒比 24 Hz 的屏幕刷新一次还长一点，显卡跟得上时不会白等。
 
+- `StagingBuffer::new`：没有内存时用 `handle_hal_error_with_nonfatal_oom`，这一次写入报“显存不够”，设备照常能用；映射失败时把刚建的缓冲删掉。
+
 `git log -p -- vendor/wgpu-core` 能看到原样拷贝和每个补丁。
 
 ## 验证
@@ -40,4 +44,4 @@ BAE 里所有线程共用一个设备，后台预览、预热、导出随时在�
 
 ## 升级 wgpu 时
 
-看上游 `wgpu-core/src/device/resource.rs` 的 `configure_surface` 出错返回之前是不是已经会执行 `user_callbacks`，`device/queue.rs` 的 `submit` 是不是在处理命令缓冲区之前就锁住 `pending_writes`，`Device::poll` 是不是等完显卡才拿 `snatchable_lock`（2026-12-23 的 trunk 还没有），改窗口大小（trunk 已挪到 `instance.rs` 的 `Surface::configure`）时 Metal 是不是不再等显卡（2026-12-23 的 trunk：别的线程提交已经不算失败，但仍然等整个设备）。四处都改好了就删掉这份拷贝；否则把没改的补丁带到新版本的拷贝上。三个测试都留着。
+看上游 `wgpu-core/src/device/resource.rs` 的 `configure_surface` 出错返回之前是不是已经会执行 `user_callbacks`，`device/queue.rs` 的 `submit` 是不是在处理命令缓冲区之前就锁住 `pending_writes`，`Device::poll` 是不是等完显卡才拿 `snatchable_lock`（2026-12-23 的 trunk 还没有），改窗口大小（trunk 已挪到 `instance.rs` 的 `Surface::configure`）时 Metal 是不是不再等显卡（2026-12-23 的 trunk：别的线程提交已经不算失败，但仍然等整个设备）。`StagingBuffer::new` 要不到内存时是不是不再丢设备。五处都改好了就删掉这份拷贝；否则把没改的补丁带到新版本的拷贝上。三个测试都留着。
