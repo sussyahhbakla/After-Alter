@@ -56,7 +56,7 @@ pub(super) fn chinese(collection: &mut Collection) -> Option<FamilyId> {
     named(collection, CHINESE)
 }
 
-/// As many of the fonts in [`SIGNS`] as it takes to have all of [`NEEDED`].
+/// As many of the fonts in [`SIGNS`] as it takes to have all of [`NEEDED`], and the one with emoji.
 pub(super) fn signs(
     collection: &mut Collection,
     cache: &mut SourceCache,
@@ -86,6 +86,12 @@ pub(super) fn signs(
     if found.is_empty() {
         found.extend(slots.next().map(|slot| (slot, None)));
     }
+    let families: Vec<_> = collection.generic_families(GenericFamily::Emoji).collect();
+    let emoji = families.into_iter().find(|id| {
+        let name = collection.family_name(*id).unwrap_or("").to_lowercase();
+        name.contains("moji") || name.contains("joypixels")
+    });
+    found.push((super::EMOJI, emoji));
     found
 }
 

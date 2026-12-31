@@ -590,6 +590,10 @@ pub fn apply_appearance(prims: &mut [egui::ClippedPrimitive]) {
             && mesh.texture_id == egui::TextureId::default()
         {
             for v in &mut mesh.vertices {
+                // (Emoji have their own colors in every skin.)
+                if v.color == egui::epaint::text::pictures::WHITE {
+                    continue;
+                }
                 // Glyphs sample the font atlas; shapes use its white texel.
                 let text = accessible && v.uv != egui::epaint::WHITE_UV;
                 if let Some((from, was_text, to)) = last
@@ -898,6 +902,8 @@ fn find_system_ui_fonts_uncached() -> Found {
     Found { ui: out, plain }
 }
 
+/// (On Linux.)
+const EMOJI: &str = "ui-emoji";
 const BOLD_TEXT: &str = "ui-text-bold";
 const BOLD_CJK: &str = "ui-cjk-bold";
 /// The egui family of [`bold`].
@@ -962,6 +968,10 @@ pub fn ui_font_definitions() -> FontDefinitions {
     let mut names = Vec::new();
     let mut bold = Vec::new();
     for font in system_ui_fonts() {
+        // Its pictures are no outlines.
+        if font.name == EMOJI && egui::epaint::text::pictures::known().is_none() {
+            continue;
+        }
         let mut data = FontData::from_static(font.data);
         data.index = font.index;
         if let Some(w) = font.weight {

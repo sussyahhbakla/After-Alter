@@ -512,6 +512,76 @@ fn invisible_characters_draw_nothing_when_a_font_maps_them() {
     );
 }
 
+/// Emoji in the names of layers and files are the pictures of the system's font, as high as a line and
+/// in their own colours whatever those of the text are; what is a sign for others stays one.
+#[cfg(target_os = "linux")]
+#[test]
+fn emoji_are_pictures() {
+    use egui::Color32;
+    use egui::epaint::text::{Fonts, LayoutJob, TextOptions, pictures};
+    use egui::epaint::{Mesh, TessellationOptions, Tessellator, TextShape};
+
+    let _app = assemble();
+    let definitions = bae_ui::theme::ui_font_definitions();
+    if !definitions.font_data.contains_key("ui-emoji") {
+        eprintln!("skipped: no font with emoji here");
+        return;
+    }
+    let mut fonts = Fonts::new(TextOptions::default(), definitions);
+    let mut lay_out = |text: &str, color: Color32| {
+        let font = egui::FontId::proportional(13.0);
+        let job = LayoutJob::simple_singleline(text.to_owned(), font, color);
+        let galley = fonts.with_pixels_per_point(2.0).layout_job(job);
+        (galley, fonts.image())
+    };
+    for (text, wanted) in [
+        ("a\u{1f600}b", &[false, true, false][..]),
+        ("\u{2764}", &[false]),
+        ("\u{2764}\u{fe0f}", &[true]),
+        ("\u{1f44d}\u{1f3fd}", &[true]),
+        ("\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}", &[true]),
+        ("\u{1f1e9}\u{1f1ea}", &[true]),
+        ("1\u{fe0f}\u{20e3}", &[true]),
+        ("12 #", &[false; 3]),
+    ] {
+        let (galley, _) = lay_out(text, Color32::WHITE);
+        let glyphs = galley.rows[0].glyphs.iter().map(|g| g.uv_rect);
+        let drawn: Vec<bool> = glyphs
+            .filter(|g| !g.is_nothing())
+            .map(|g| g.is_picture)
+            .collect();
+        assert_eq!(drawn, wanted, "{text}");
+    }
+
+    let red = Color32::from_rgb(200, 0, 0);
+    let (galley, image) = lay_out("a\u{1f600}", red);
+    let smiley = galley.rows[0].glyphs[1].uv_rect;
+    assert!((11.0..18.0).contains(&smiley.size.y), "{smiley:?}");
+    let [left, top] = smiley.min.map(usize::from);
+    let [right, bottom] = smiley.max.map(usize::from);
+    let pixels = (top..bottom).flat_map(|y| (left..right).map(move |x| (x, y)));
+    let yellow = pixels.filter(|at| {
+        let [r, g, b, a] = image[*at].to_array();
+        a == 255 && r > 200 && g > 150 && b < 120
+    });
+    // (The rest are its eyes, its teeth, its edge and what is around it.)
+    let share = yellow.count() as f32 / ((right - left) * (bottom - top)) as f32;
+    assert!(share > 0.25, "{share} of the smiley are yellow");
+
+    // Drawn, also where a widget has another colour for its text while the mouse is on it.
+    for (all, letter) in [(None, red), (Some(Color32::BLUE), Color32::BLUE)] {
+        let mut shape = TextShape::new(egui::Pos2::ZERO, galley.clone(), red);
+        shape.override_text_color = all;
+        let size = [image.width(), image.height()];
+        let mut mesh = Mesh::default();
+        Tessellator::new(2.0, TessellationOptions::default(), size, Vec::new())
+            .tessellate_text(&shape, &mut mesh);
+        let colors: Vec<Color32> = mesh.vertices.iter().map(|v| v.color).collect();
+        assert_eq!(colors[..4], [letter; 4]);
+        assert_eq!(colors[4..], [pictures::WHITE; 4]);
+    }
+}
+
 /// Default-ignorable characters that must not draw.
 const INVISIBLE_SAMPLE: [char; 6] = [
     '\u{FE0F}',
