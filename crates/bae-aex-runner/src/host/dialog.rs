@@ -337,7 +337,7 @@ impl Module {
                 });
             self.forget(instance);
             return Ok(DialogResult {
-                message: said?,
+                message: crate::wine::lines(said?),
                 ..Default::default()
             });
         }

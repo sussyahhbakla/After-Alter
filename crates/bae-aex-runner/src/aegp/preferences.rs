@@ -47,8 +47,10 @@ static KEPT: Mutex<Kept> = Mutex::new(Kept {
     said: false,
 });
 
-static FILE: LazyLock<Option<PathBuf>> =
-    LazyLock::new(|| std::env::var_os(bae_aex_host::ipc::PREFERENCES_ENV).map(PathBuf::from));
+static FILE: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
+    let file = std::env::var(bae_aex_host::ipc::PREFERENCES_ENV).ok()?;
+    Some(crate::wine::here(file).into())
+});
 
 /// Bytes as text and back: each is the character of its number.
 fn text(bytes: &[u8]) -> String {

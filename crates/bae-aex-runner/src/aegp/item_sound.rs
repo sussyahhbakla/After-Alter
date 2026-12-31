@@ -60,7 +60,7 @@ unsafe fn rendered(
         "(function () {{ var o = {}; return o && o.__sound ? String(o.__sound({start}, {count}, \
          {rate}, {})) : ''; }})()",
         idle::comp_expr(id),
-        idle::quoted(&file.to_string_lossy())
+        idle::file(&file.to_string_lossy())
     );
     let said = idle::run(&source);
     let bytes = std::fs::read(&file).unwrap_or_default();

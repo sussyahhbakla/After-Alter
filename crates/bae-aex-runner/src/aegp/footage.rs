@@ -121,9 +121,11 @@ fn facts(item: Item, proxy: bool) -> Result<Facts, E> {
     };
     Ok(Facts {
         footage: Footage {
-            file: (f.first().and_then(Json::as_str))
-                .unwrap_or_default()
-                .to_owned(),
+            file: crate::wine::here(
+                (f.first().and_then(Json::as_str))
+                    .unwrap_or_default()
+                    .to_owned(),
+            ),
             color: color(1),
             rates: [number(2), number(3)],
             // (AlphaMode.STRAIGHT, IGNORE, PREMULTIPLIED.)
@@ -670,7 +672,7 @@ unsafe extern "C" fn add(h: Handle, into: Item, out: *mut Item) -> E {
     let make = match &kept {
         Kept::File { path, sequence } => format!(
             "var o = new ImportOptions(new File({})); {} var i = app.project.importFile(o);",
-            idle::quoted(path),
+            idle::file(path),
             match sequence {
                 Some(by_name) => format!("o.sequence = true; o.forceAlphabetical = {by_name};"),
                 None => String::new(),
@@ -721,7 +723,7 @@ unsafe extern "C" fn add(h: Handle, into: Item, out: *mut Item) -> E {
 unsafe extern "C" fn set_proxy(h: Handle, item: Item) -> E {
     match of(h) {
         Some(Kept::File { path, .. }) => {
-            let body = format!("i.setProxy(new File({}));", idle::quoted(&path));
+            let body = format!("i.setProxy(new File({}));", idle::file(&path));
             let e = done(change(item, false, &body));
             if e == ok() {
                 // SAFETY: the plug-in's handle, which AE takes over.
@@ -741,7 +743,7 @@ unsafe extern "C" fn set_proxy(h: Handle, item: Item) -> E {
 unsafe extern "C" fn replace(h: Handle, item: Item) -> E {
     let body = match of(h) {
         Some(Kept::File { path, sequence }) => {
-            let file = format!("new File({})", idle::quoted(&path));
+            let file = format!("new File({})", idle::file(&path));
             match sequence {
                 Some(by_name) => format!("i.replaceWithSequence({file}, {by_name});"),
                 None => format!("i.replace({file});"),

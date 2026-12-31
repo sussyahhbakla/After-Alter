@@ -100,6 +100,11 @@ pub(super) fn quoted(text: &str) -> String {
     Json::String(text.to_owned()).to_string()
 }
 
+/// The file `path` in a script, by the name it has for BAE.
+pub(super) fn file(path: &str) -> String {
+    quoted(&crate::wine::there(path))
+}
+
 /// ExtendScript declaring `j(value)`: numbers, booleans, strings and
 /// arrays of them as JSON. Scripts in BAE, as in AE, are ES3: no `JSON`.
 pub(super) const TO_JSON: &str = r#"function j(v) {
