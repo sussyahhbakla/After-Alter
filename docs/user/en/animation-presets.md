@@ -4,12 +4,12 @@ An animation preset keeps effects, settings, keyframes and expressions in a file
 
 ## Find a preset
 
-Presets are in the Effects & Presets panel (`Ctrl+5`), in the first group "* Animation Presets". `Animation > Browse Presets...` opens the panel at this place.
+Presets are in the Effects & Presets panel (`Ctrl+5`), in the first group, **\* Animation Presets**. `Animation > Browse Presets...` opens the panel at this place.
 
 | Folder | What is in it |
 | --- | --- |
 | Backgrounds, Text, Transitions and others | [Presets that come with BetterEffects](#presets-that-come-with-bettereffects) |
-| Entrances and Exits, Endless Motion, Text Motion | Presets from the Plug-in Market that are there from the start, see [Plug-ins](plug-ins.md#what-comes-with-bettereffects) |
+| Entrances and Exits, Endless Motion, Text Motion | Presets from the Plug-in Market that are there from the start: see [Plug-ins](plug-ins.md#what-comes-with-bettereffects) |
 | User Presets | Your own |
 | Folders that you added | See [Add presets](#add-presets) |
 
@@ -19,17 +19,17 @@ Type into the search field to find a preset by its name, or by the name of its f
 
 ## Use a preset
 
-1. Move the current time to the moment where the animation is to begin.
+1. Move the current time to where the animation should begin.
 2. Select one or more layers.
 3. Double-click the preset. Or drag it onto a layer.
 
-The first keyframe is placed at the current time. One `Ctrl+Z` takes the whole preset back.
+The first keyframe is placed at the current time. The presets in Entrances and Exits, Endless Motion and Text Motion have no keyframes: they begin and end with the layer, wherever the current time is. One `Ctrl+Z` removes the whole preset again.
 
-- **No layer selected?** Then the preset makes a new layer. It is a text layer if the preset animates text, otherwise a solid.
-- **An effect is selected on the layer?** If the preset has the same effect, it replaces the selected one. So you can use a preset twice without getting everything double. If you want both, deselect the effect first.
-- **The preset is somewhere else on your disk?** Choose `Animation > Apply Animation Preset...` and pick the file. Or drag the `.ffx` file from the file manager onto the layer.
-- **The same one again?** `Ctrl+Alt+Shift+F` uses the last preset again. `Animation > Recent Animation Presets` has the last 20.
-- **Only for one effect?** In the panel menu of the Effect Controls panel, turn on **Show Animation Presets**. Every effect then has a menu "Animation Presets" with the presets made for it.
+- **If no layer is selected,** the preset makes a new one: a text layer if the preset animates text, otherwise a solid.
+- **If an effect is selected on the layer** and the preset contains the same effect, the preset replaces it. So you can apply a preset again without doubling its effects. To keep both, deselect the effect first.
+- **If the preset is somewhere else on your disk,** choose `Animation > Apply Animation Preset...` and pick the file. Or drag the `.ffx` file from the file manager onto the layer.
+- **To use the same preset again,** press `Ctrl+Alt+Shift+F`. `Animation > Recent Animation Presets` has the last 20.
+- **To see only the presets for one effect,** turn on **Show Animation Presets** in the panel menu of the Effect Controls panel. Every effect then has a menu **Animation Presets** with the presets made for it.
 
 If BetterEffects cannot use a part of the preset, a message lists it. The rest is applied.
 
@@ -37,8 +37,9 @@ If BetterEffects cannot use a part of the preset, a message lists it. The rest i
 
 Presets that you download, or bring from another computer, are files that end in `.ffx`.
 
-- Put them into the folder `Adobe/After Effects 2026/User Presets` in your documents folder. This is where After Effects keeps yours on Windows. The folder of any version works, and you can copy the whole folder from the other computer.
-- Or keep them where you like, and add that folder: `Edit > Preferences > Plug-in & Script Folders...`, **Add Folder...**.
+- **The easiest way:** keep them in a folder of your own and add it with `Edit > Preferences > Plug-in & Script Folders...`, **Add Folder...**.
+- **Or put them into the folder** where BetterEffects saves your own presets: see [Where things are](linux.md#where-things-are).
+- **To bring all your presets from Windows,** copy the folder `Adobe/After Effects 2026/User Presets` to the same place in your documents folder here. Make the folders if they are missing. The folder of any version works.
 
 They appear in the Effects & Presets panel by themselves. If not, choose **Refresh List** in the panel menu.
 
@@ -48,7 +49,7 @@ The presets that come with After Effects are files, too. On Windows they are in 
 
 1. On one layer, select what you want to keep: effects, properties, keyframes or groups. You can do this in the Timeline or in the Effect Controls panel.
 2. Choose `Animation > Save Animation Preset...`.
-3. Give it a name and save. Stay in the folder that is shown, then the preset appears under User Presets.
+3. Give it a name and save. If you stay in the folder that is shown, the preset appears under **User Presets**.
 
 You can also drag what you selected onto the list in the Effects & Presets panel.
 
@@ -61,7 +62,7 @@ To rename or delete a preset, select it, choose **Show in Folder** in the panel 
 
 ## Presets that come with BetterEffects
 
-These are simple presets, good to begin with. Change them afterwards in the Effect Controls panel.
+These are simple presets, good to start with. Change them afterwards in the Effect Controls panel.
 
 | Folder | Preset | What it does |
 | --- | --- | --- |
@@ -70,7 +71,7 @@ These are simple presets, good to begin with. Change them afterwards in the Effe
 | Adobe Express/Out | Soft Focus Exit | From sharp to blurred in 0.4 seconds |
 | Backgrounds | Slow Cloud Field | Clouds that move slowly for 5 seconds |
 | Behaviors | Exposure Lift | From darker to normal in 0.75 seconds |
-| Image - Creative | Faded Silver | Takes most of the color away |
+| Image - Creative | Faded Silver | Removes most of the color |
 | Image - Special Effects | Fine Grain | A little noise |
 | Image - Utilities | Midtone Lift | Makes the middle tones a little brighter |
 | Legacy | Soft Monochrome | Almost black and white |

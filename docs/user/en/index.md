@@ -1,51 +1,55 @@
 # BetterEffects
 
-This is the manual of BetterEffects. With this program you make moving titles, logos, effects and short films. It works like After Effects: menus, panels, effects and keys are where you know them, and it opens your After Effects projects.
+This is the manual of BetterEffects, a program for animated titles, logos, effects and short films. It works like After Effects: the menus, panels, effects and shortcuts are where you expect them, and it opens your After Effects projects. Most tutorials for After Effects work here, too.
 
-You need no internet to read these pages. `Help > BAE Help...` (`F1`) opens them. BAE is the short name of BetterEffects, and the name of its window.
+You can read these pages without the internet: press `F1`, or choose `Help > BAE Help...`. BAE is short for BetterEffects. You see that name on the window and in messages.
 
-## Begin here
+## How to read this manual
 
-1. [BetterEffects on Linux](linux.md): how to install it, which graphics driver it needs, where your files are, which keys KDE keeps for itself, and what does not work yet.
-2. [Your first project](first-project.md): a sunrise of ten seconds, from the empty window to the finished movie. You need to know nothing before.
-3. [Projects and settings from After Effects](after-effects.md): open your `.aep` files, save them again, and take over your preferences, shortcuts and workspaces.
+- `File > Save As > Save As...` means: open the menu `File`, then `Save As`, and choose `Save As...`.
+- `Ctrl+Alt+S` is a shortcut: hold `Ctrl` and `Alt`, then press `S`.
+- `Enter` is the large key beside the letters. `Numpad Enter` and `Num 0` are on the number pad at the right.
+- On many laptops you have to hold `Fn` to get `F1` to `F12`, `Home` and `End`.
+- The shortcut of a panel opens it. If the panel is already in front, the same shortcut closes it: press it once more.
+- Buttons, settings and choices are **bold**. What you type and the names of files look like `this`. What the program says is in "quotation marks".
+- All names are those of the English interface. If BetterEffects is in another language, change it in `Edit > Preferences > Appearance...` at **Language / 语言**.
+- To find a word on a page, press `Ctrl+F` in the browser.
+
+## Start here
+
+1. [BetterEffects on Linux](linux.md): how to install it, which graphics driver it needs, where your files are, which shortcuts KDE keeps for itself, and what does not work yet.
+2. [Your first project](first-project.md): a ten-second sunrise, from an empty window to a finished movie. You do not need to know anything beforehand.
+3. [Projects and settings from After Effects](after-effects.md): open your `.aep` files, save them again, and bring your preferences, shortcuts and workspaces along.
 
 ## Learn by doing
 
-- [A logo that comes alive](tutorial-logo.md): a line that draws itself, ready-made movements, a first expression, a movie with a transparent background.
-- [Change somebody's After Effects project](tutorial-opener.md): other words, another color, another photo, a new ending. Then you give it back.
+- [A logo that comes alive](tutorial-logo.md): a line that draws itself, ready-made animations, a first expression, a movie with a transparent background.
+- [Change somebody's After Effects project](tutorial-opener.md): new words, a new color, a new photo, a new ending. Then you give it back.
 
 ## While you work
 
+- [Project files](project-files.md): how to save, where the automatic copies are, how to give a project to somebody, and how to go back to an earlier state.
 - [Keyboard shortcuts](shortcuts.md): the useful ones, by what you want to do, and how to change them.
-- [Preview](preview.md): why the first time is slow, and how to make it quick.
-- [Proxies](proxies.md): small stand-ins for heavy movies.
+- [Preview](preview.md): why it plays slowly the first time, and how to speed it up.
 - [Formats](formats.md): which files you can open, and what to choose when you export.
-- [Project files](project-files.md): saving, automatic copies, giving a project to somebody, going back to an earlier state.
+- [Proxies](proxies.md): small stand-ins for heavy movies.
 
 ## Look it up
 
 - [Effects](effect-reference.md): what each effect does, and how close it is to After Effects.
-- [Expressions](expression-reference.md): small formulas that move things, with examples to copy.
+- [Expressions](expression-reference.md): small formulas that animate things, with examples to copy.
 
 ## More tools
 
-- [Animation presets](animation-presets.md): movements and looks that are ready to use, and how to keep your own.
-- [Essential Graphics](essential-graphics.md): one composition, used many times, each time with another text or color.
+- [Animation presets](animation-presets.md): ready-made animations and looks, and how to save your own.
+- [Essential Graphics](essential-graphics.md): one composition, used many times, each time with different text or colors.
 - [Drawings from Illustrator and Inkscape](illustrator.md): logos and icons that stay sharp.
 - [Scripts](scripting.md): run the scripts you know from After Effects.
 - [Plug-ins](plug-ins.md): what is there from the start, what else there is, and how to install it.
-- [Working together](working-together.md): several people in one project, and versions to which you can go back.
+- [Working together](working-together.md): several people in one project, and versions you can go back to.
 
 ## When something goes wrong
 
-BetterEffects closed, and your work was not saved? It is most likely still there: see [It closed before you saved](trouble.md#it-closed-before-you-saved).
+If BetterEffects closed before you saved, your work is most likely still there: see [It closed before you saved](trouble.md#it-closed-before-you-saved).
 
 For everything else, see [When something goes wrong](trouble.md).
-
-## How this manual writes things
-
-- `File > Save As > Save As...` is a way through the menus: open `File`, then `Save As`, then choose `Save As...`.
-- `Ctrl+Alt+S` are keys. Hold the first ones and press the last one.
-- `Enter` is the big key. `Numpad Enter` and `Num 0` are keys of the number pad at the right of the keyboard.
-- The names are those of the English interface. If your window speaks another language, change it in `Edit > Preferences > Appearance...` at `Language / 语言`.

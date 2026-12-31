@@ -1,6 +1,6 @@
 # Plug-ins
 
-This page is about additions to BetterEffects: effects, presets, templates and small tools from the Plug-in Market, the folders BetterEffects looks into, and the Quick Search window. It also says what happens to plug-ins that you know from After Effects.
+This page is about additions to BetterEffects: effects, presets, templates and small tools from the Plug-in Market, and the folders where BetterEffects looks for them. It also says what happens to plug-ins that you know from After Effects.
 
 ## Plug-ins made for After Effects
 
@@ -10,7 +10,7 @@ A project that uses them opens all the same. An effect whose plug-in is missing 
 
 What you can do instead:
 
-- Look through the `Effect` menu first. The effects that come with After Effects are part of BetterEffects, also those whose names begin with "CC". See [Effects](effect-reference.md).
+- Look through the `Effect` menu first. Nearly all effects that come with After Effects are part of BetterEffects, also those whose names begin with "CC": see [Effects](effect-reference.md).
 - Look into the Plug-in Market, below.
 - Render the layer with its plug-in in After Effects as a movie with transparency, and use that movie here.
 
@@ -28,7 +28,7 @@ When you open the market, it gets the newest list from the internet. Without the
 
 Click **Install**.
 
-- Effects, presets and templates carry no program code. They can only draw. They cannot read your files or connect to anything.
+- Effects, presets and templates contain no program code. They can only draw. They cannot read your files or connect to anything.
 - A plug-in with a script asks you first. The window lists what the script could do. Click **Allow and Install** if you agree. BetterEffects lets it do nothing else.
 
 ### Where to find it afterwards
@@ -36,7 +36,7 @@ Click **Install**.
 | Kind | Where it is | Button in the market |
 | --- | --- | --- |
 | Effect | `Effect` menu and Effects & Presets panel, in the category of the effect | **Add to Layer** |
-| Animation presets | Effects & Presets panel, "* Animation Presets", in a folder with the name of the plug-in | **Add to Layer** |
+| Animation presets | Effects & Presets panel, **\* Animation Presets**, in a folder with the name of the plug-in | **Add to Layer** |
 | Script tool | `Animation > Script Tools` | **Run** |
 | Project template | `File > New > From Template` | **New Project from It** |
 
@@ -61,11 +61,11 @@ These plug-ins are there from the start. In the market they are marked "Comes wi
 
 | Animation presets | What is in it |
 | --- | --- |
-| Entrances and Exits | 15 presets that bring a layer in or take it out: Fade In, Rise In, Drop In, From the Left, From the Right, Pop In, Settle In, Swing In, Bounce In, Focus In, Fade Out, Sink Out, Fly Out to the Right, Shrink Out, Blur Out |
+| Entrances and Exits | 15 presets that bring a layer in or make it leave: Fade In, Rise In, Drop In, From the Left, From the Right, Pop In, Settle In, Swing In, Bounce In, Focus In, Fade Out, Sink Out, Fly Out to the Right, Shrink Out, Blur Out |
 | Endless Motion | 9 presets that keep a layer moving: Float, Pulse, Sway, Flicker, Blink, Spin, Jitter, Orbit, Heartbeat |
 | Text Motion | 10 presets for text layers: Typewriter, Letters Rise, Letters Drop, Letters Pop, Letters Focus, Letters Turn In, Letters at Random, Words Rise, Letters Gather, Wave |
 
-These presets have no keyframes that you would have to move. Trim the layer, and the entrance still begins where the layer begins. Two sliders in the Effect Controls panel set how long it takes and how strong it is. How to use presets: [Animation presets](animation-presets.md).
+These presets have no keyframes that you would have to move. Trim the layer, and the entrance still begins where the layer begins. In the Effect Controls panel, the slider **Duration 时长** sets how long it takes. Most of these presets have a second slider, **Amount 数量**, for how strong it is. The Chinese words mean the same as the English ones. How to use presets: see [Animation presets](animation-presets.md).
 
 ### More in the market
 
@@ -76,13 +76,13 @@ These presets have no keyframes that you would have to move. Trim the layer, and
 | Quick Fade | Fades the selected layers in, out, or both, in half a second |
 | Snap to Pixels | Puts layers on whole pixels, so that text and lines are sharp |
 | Stagger Layers | Starts the selected layers one after the other |
-| Lower Thirds | Project template with three name tags, 1920 x 1080. The colors are on the layer "Colors" |
+| Lower Thirds | Project template with three name tags, 1920 × 1080. The colors are on the layer `Colors` |
 
 ### Update, turn off, remove
 
 Click **Installed** in the market.
 
-- **Check Now** looks for new versions. Then click **Update** at a plug-in, or **Update All**. If a new version may change how your projects look, the market says so.
+- **Check Now** looks for new versions. Then click **Update** beside a plug-in, or **Update All**. If a new version may change how your projects look, the market says so.
 - **Go Back to** brings back the version you had before.
 - The switch **Enabled** turns a plug-in off and on.
 - **Remove...** deletes it. Projects that use it keep all settings. Install the plug-in again, and they look as before. What comes with BetterEffects can be turned off, but not removed.
@@ -95,60 +95,32 @@ Not every plug-in is in the market. If you know its page on GitHub, paste the ad
 
 Nobody has checked such a plug-in. Install it only if you trust the person who made it, and save your project before you use it for the first time.
 
-A plug-in that you got as a `.baeplugin` file: click **Install from File...**, or drag the file onto the window.
+If you got a plug-in as a `.baeplugin` file, click **Install from File...**, or drag the file onto the window.
 
 ## Folders for plug-ins and scripts
 
 `Edit > Preferences > Plug-in & Script Folders...` shows the folders BetterEffects looks into, and how much it found in each of them.
 
-- **Add Folder...** adds one of your own, for example a folder with scripts on another disk. It counts after you click OK. Animation presets in it appear in the Effects & Presets panel, too.
+- **Add Folder...** adds one of your own, for example a folder with scripts on another disk. It takes effect when you click **OK**. Animation presets in it appear in the Effects & Presets panel, too.
 - **Open Folder** shows the selected folder in the file manager.
-- **Search Again** looks for new files. Click it after you put something into a folder, then you need not restart.
-- **Remove** takes a folder of yours off the list. The folder itself stays.
+- **Search Again** looks for new files. Click it after you put something into a folder. Then you do not need to restart.
+- **Remove** removes a folder of yours from the list. The folder itself stays.
 
-To switch off a script or a preset without deleting it, move it into a folder whose name is in parentheses, for example `(off)`.
+To turn off a script or a preset without deleting it, move it into a folder whose name is in parentheses, for example `(off)`.
 
-Where these folders are: see [BetterEffects on Linux](linux.md#where-things-are). How to install scripts: [Scripts](scripting.md#install-a-script).
+Where these folders are: see [BetterEffects on Linux](linux.md#where-things-are). How to install scripts: see [Scripts](scripting.md#install-a-script).
 
 ## Extension panels
 
-Some additions to After Effects are panels with a window of their own, for example Bodymovin. See [BetterEffects on Linux](linux.md#extension-panels).
+Some additions to After Effects are panels with a window of their own, for example Bodymovin. Whether they work here: see [BetterEffects on Linux](linux.md#extension-panels).
 
 ## Quick Search
 
-Quick Search does what FX Console does in After Effects. It is built in.
+Quick Search is a small search field for effects and presets that opens beside the pointer, like the plug-in FX Console for After Effects. It is built in: see [Find an effect by its name](effect-reference.md#find-an-effect-by-its-name).
 
-1. Select a layer.
-2. Press `Ctrl+Space`. A small window opens beside the pointer.
-3. Type a part of the name of an effect or a preset. Small typing errors do not matter.
-4. Choose with the arrow keys and press `Enter`.
+## From a terminal
 
-The effect goes onto all selected layers. One `Ctrl+Z` takes it back. `Esc` closes the window.
-
-| Key | What it does |
-| --- | --- |
-| `Enter` | Adds the effect to all selected layers |
-| `Ctrl+Enter` | Adds it on a new layer |
-| `Ctrl+Alt+Enter` | Adds it on a new adjustment layer |
-| `↑`, `↓`, `Page Up`, `Page Down` | Move in the list |
-| `Tab` | Goes to the next group: effects, presets |
-| `1` to `9`, before you type anything | Adds the effect that you put on this key |
-
-Begin with `e:` to search effects only, with `p:` for presets only.
-
-Right-click a line in the list to make it a favorite, to put it on a number key (**Create Shortcut**), or to hide it for good (**Blacklist**).
-
-The buttons in the window:
-
-- The camera (**Keep Frame in Gallery**) keeps a picture of the current frame. **Frame Gallery** shows these pictures, for comparing. Both are also in the `Composition` menu.
-- **Save Picture...** copies the current frame, or saves it as PNG or JPG.
-- **Settings** has the key that opens the window, light or dark colors, the number keys, the favorites, other names for effects, and the hidden ones.
-
-If the key does nothing, another program may use it. Choose another one in **Settings**. To switch Quick Search off, turn off "Built-in Quick Search" in `Edit > Preferences > Previews...`.
-
-`Edit > Quick Apply...` (`Ctrl+Enter`) is After Effects' own search. It works the same way and finds the commands of the menus, too.
-
-## On the command line
+You do not need this: the Plug-in Market window can do all of it.
 
 | Command | What it does |
 | --- | --- |

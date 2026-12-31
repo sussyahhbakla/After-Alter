@@ -4,15 +4,17 @@ BetterEffects uses the shortcuts of After Effects on Windows. What you know from
 
 This page lists the useful ones by what you want to do. The menus show the shortcut of a command at its right side. You can give a command another shortcut: see [Change a shortcut](#change-a-shortcut).
 
+On this page: [How the keys are written](#how-the-keys-are-written), [Learn these first](#learn-these-first), [Preview and time](#preview-and-time), [Timeline](#timeline), [Layers](#layers), [Show properties](#show-properties), [Keyframes](#keyframes), [Masks and shapes](#masks-and-shapes), [Effects and presets](#effects-and-presets), [Composition panel](#composition-panel), [3D](#3d), [Tools](#tools), [Paint](#paint), [Text](#text), [Panels and workspaces](#panels-and-workspaces), [Project and files](#project-and-files), [Render Queue](#render-queue), [Change a shortcut](#change-a-shortcut), [Shortcuts that do nothing here](#shortcuts-that-do-nothing-here).
+
 <!-- picture: the Keyboard Shortcuts window, with the drawn keyboard above and the list of commands below -->
 
 ## How the keys are written
 
 - `Num 0`, `Num *` and `Num .` are keys of the number pad. Keep NumLock on.
-- `Enter` is the big key. `Numpad Enter` is the one of the number pad. As in After Effects, they do different things.
-- A key goes to the panel with the blue frame. That is the panel you clicked last. Some keys work in one panel only; this page says in which.
-- While you type in a text field, letters are just letters. Click an empty place in a panel, then the shortcuts work again.
-- Does your keyboard have no `[`, `]` or `;`? Press the key that is in its place on an American keyboard: `[` and `]` are the two keys to the right of `P`, and `;` is the key to the right of `L`.
+- `Enter` is the large key beside the letters. `Numpad Enter` is the one on the number pad. As in After Effects, they do different things.
+- A shortcut goes to the panel with the blue frame. That is the panel you clicked last. Some shortcuts work in one panel only. This page says in which.
+- While you type in a text field, letters are just letters. Click an empty place in another panel, and the shortcuts work again.
+- If your keyboard has no `[`, `]` or `;`, press the key that is in its place on an American keyboard: `[` and `]` are the two keys to the right of `P`, and `;` is the key to the right of `L`.
 
 The desktop keeps a few shortcuts for itself, so they never reach BetterEffects. On Linux: see [BetterEffects on Linux](linux.md#shortcuts-that-kde-uses).
 
@@ -26,7 +28,7 @@ The desktop keeps a few shortcuts for itself, so they never reach BetterEffects.
 | See only Position, Scale or Rotation of a layer | `P`, `S`, `R` |
 | See only Opacity | `T` |
 | See only what has keyframes | `U` |
-| Make a movement start and stop softly (Easy Ease) | `F9` |
+| Make an animation start and stop softly (Easy Ease) | `F9` |
 | Duplicate | `Ctrl+D` |
 | Undo, redo | `Ctrl+Z`, `Ctrl+Shift+Z` |
 | Save | `Ctrl+S` |
@@ -42,8 +44,8 @@ The desktop keeps a few shortcuts for itself, so they never reach BetterEffects.
 | Hear only the sound, from the current time | `Num .` |
 | Hear only the sound of the work area | `Alt+Num .` |
 | Stop | `Esc` |
-| One frame back, one frame on | `Page Up`, `Page Down` or `Ctrl+←`, `Ctrl+→` |
-| Ten frames back, ten frames on | `Shift+Page Up`, `Shift+Page Down` or `Ctrl+Shift+←`, `Ctrl+Shift+→` |
+| One frame back, one frame forward | `Page Up`, `Page Down` or `Ctrl+←`, `Ctrl+→` |
+| Ten frames back, ten frames forward | `Shift+Page Up`, `Shift+Page Down` or `Ctrl+Shift+←`, `Ctrl+Shift+→` |
 | Start and end of the composition | `Home`, `End` |
 | Start and end of the work area | `Shift+Home`, `Shift+End` |
 | In point and out point of the selected layer | `I`, `O` |
@@ -56,7 +58,7 @@ The desktop keeps a few shortcuts for itself, so they never reach BetterEffects.
 | Save the finished preview as a file | `Ctrl+Num 0` |
 | Cache Frames When Idle, on or off | `Alt+Shift+I` |
 
-`Space`, `Num 0` and `Shift+Num 0` each have settings of their own in the Preview panel. More about it: [Preview](preview.md).
+`Space`, `Num 0` and `Shift+Num 0` each have settings of their own in the Preview panel: see [Preview](preview.md#settings-in-the-preview-panel).
 
 ## Timeline
 
@@ -67,11 +69,11 @@ The desktop keeps a few shortcuts for itself, so they never reach BetterEffects.
 | See the whole composition, and back | `Shift+;` |
 | Scroll to the current time | `D` |
 | Scroll the selected layer to the top | `X` |
-| Add a marker to the selected layer. No layer selected: to the composition | `Num *` |
+| Add a marker to the selected layer, or to the composition if no layer is selected | `Num *` |
 | Add a marker and open its settings | `Alt+Num *` |
 | Set composition marker 0 to 9 at the current time (Timeline panel) | `Shift+0` to `Shift+9` |
 | Go to composition marker 0 to 9 (Timeline panel) | `0` to `9` |
-| Select a layer by its number | `Num 1` to `Num 9`; for layer 12 type `Num 1`, `Num 2` quickly |
+| Select a layer by its number | `Num 1` to `Num 9`. For layer 12, type `Num 1`, `Num 2` quickly |
 | Select the layer above, below | `Ctrl+↑`, `Ctrl+↓` |
 | Add the layer above, below to the selection | `Ctrl+Shift+↑`, `Ctrl+Shift+↓` |
 | Select all, select nothing | `Ctrl+A`, `F2` |
@@ -109,12 +111,12 @@ The desktop keeps a few shortcuts for itself, so they never reach BetterEffects.
 | Lock the layer, unlock all layers | `Ctrl+L`, `Ctrl+Shift+L` |
 | Show or hide the layer (its Video switch) | `Ctrl+Alt+Shift+V` |
 | Time-Reverse Layer | `Ctrl+Alt+R` |
-| Enable Time Remapping | `Ctrl+Alt+T` |
+| Enable Time Remapping | `Ctrl+Alt+T` or `Ctrl+Alt+X`. The desktop may keep the first one: see [Shortcuts that KDE uses](linux.md#shortcuts-that-kde-uses) |
 | Auto-Orient | `Ctrl+Alt+O` |
 | Fit to Comp: both, width, height | `Ctrl+Alt+F`, `Ctrl+Alt+Shift+H`, `Ctrl+Alt+Shift+G` |
 | Center the layer in the picture | `Ctrl+Home` |
 | Center the anchor point in the layer | `Ctrl+Alt+Home` |
-| Move by one pixel of the screen, by ten | `←`, `→`, `↑`, `↓`; with Shift: `Shift+←` |
+| Move by one pixel of the screen, by ten | `←`, `→`, `↑`, `↓`; with `Shift`: `Shift+←` |
 | Rotate by one degree, by ten | `Num +`, `Num -`; `Shift+Num +`, `Shift+Num -` |
 | Scale by one percent, by ten | `Ctrl+Num +`, `Ctrl+Num -`; `Ctrl+Shift+Num +`, `Ctrl+Shift+Num -` |
 | Opacity by one percent, by ten | `Ctrl+Alt+Num +`, `Ctrl+Alt+Num -`; `Ctrl+Alt+Shift+Num +`, `Ctrl+Alt+Shift+Num -` |
@@ -141,9 +143,9 @@ With several layers selected, `[` puts all of them at the same time. `Shift+[` a
 | Everything with keyframes | `U` |
 
 - Press the same key again, and the layer closes.
-- No layer selected? Then the key works on all layers.
-- With Shift you add to what is open, or take it away: `P`, then `Shift+S`, shows Position and Scale. This works with every letter of the table.
-- With Alt and Shift you set a keyframe at the current time: `Alt+Shift+P` for Position. Press it again to remove that keyframe. This works with `P`, `S`, `R`, `T`, `A`, `M`, `F` and `L`.
+- If no layer is selected, the key works on all layers.
+- With `Shift` you add a property to what is open, or remove it: `P`, then `Shift+S`, shows Position and Scale. This works with every letter of the table.
+- With `Alt+Shift` you set a keyframe at the current time: `Alt+Shift+P` for Position. Press it again to remove that keyframe. This works with `P`, `S`, `R`, `T`, `A`, `M`, `F` and `L`.
 
 Press a letter twice, quickly, to see something else:
 
@@ -183,7 +185,7 @@ Press a letter twice, quickly, to see something else:
 | Mask Shape, Mask Feather | `Ctrl+Shift+M`, `Ctrl+Shift+F` |
 | Invert the mask | `Ctrl+Shift+I` |
 | Free Transform Points of a selected path | `Ctrl+T` |
-| Next, previous mask (Composition panel) | `` Alt+` ``, `` Alt+Shift+` `` |
+| Next, previous mask (Composition panel) | `` Alt+` ``, `` Alt+Shift+` ``. The desktop may keep them: see [Shortcuts that KDE uses](linux.md#shortcuts-that-kde-uses) |
 | Delete the mask, or its selected points (Composition panel) | `Alt+Delete` or `Alt+Backspace` |
 | Group and ungroup shapes | `Ctrl+G`, `Ctrl+Shift+G` |
 
@@ -198,9 +200,7 @@ Press a letter twice, quickly, to see something else:
 | Quick Apply: find an effect, a preset or a menu command by its name | `Ctrl+Enter` |
 | Quick Search: a small search field beside the pointer | `Ctrl+Space` |
 
-**Quick Apply** is the fastest way to an effect. Select a layer, press `Ctrl+Enter`, type a part of the name, press `Enter`. Small typing errors do not matter. Press `Ctrl+Enter` instead of `Enter`, and the effect gets a new layer; with Alt as well, an adjustment layer. Begin with `e:` to see effects only, with `p:` for presets, with `m:` for menu commands.
-
-**Quick Search** can put nine favorites on the keys `1` to `9`, and it can save the current frame as a picture. Its Settings button is in the same window. If you do not want it, turn off "Built-in Quick Search" in `Edit > Preferences > Previews...`.
+How the last two work: see [Find an effect by its name](effect-reference.md#find-an-effect-by-its-name).
 
 ## Composition panel
 
@@ -213,7 +213,7 @@ These work while the Composition panel has the blue frame:
 | Fit the picture into the panel | `Shift+/` |
 | Fit, but never larger than 100 percent | `Alt+/` |
 | Show red, green, blue or alpha alone, and back | `Alt+1`, `Alt+2`, `Alt+3`, `Alt+4` |
-| Take snapshot 1 to 4 | `Shift+F5` to `Shift+F8` |
+| Keep a picture of the frame as snapshot 1 to 4 | `Shift+F5` to `Shift+F8` |
 | Show that snapshot while you hold the key | `F5` to `F8` |
 | Title/Action Safe | `'` |
 | Proportional Grid | `Alt+'` |
@@ -245,7 +245,7 @@ These work everywhere:
 | Cube Tool; press again for Sphere, Plane, Torus, Cylinder, Cone Tool | `Shift+D` |
 
 - `F10`, `F11` and `F12` can hold any view. Choose the view, then `View > Assign 3D View Shortcut > A`, `B` or `C`.
-- In the Timeline panel, `1` to `6` go to composition markers instead. To turn off the 3D use of these keys everywhere, open `Edit > Preferences > 3D...` and turn off "1/2/3 for Navigation, 4/5/6 for Transform Gizmos".
+- In the Timeline panel, `1` to `6` go to composition markers instead. To turn off the 3D use of these keys everywhere, choose `Edit > Preferences > 3D...` and turn off **1/2/3 for Navigation, 4/5/6 for Transform Gizmos**.
 
 ## Tools
 
@@ -275,7 +275,7 @@ While you use the Brush, Clone Stamp or Eraser Tool:
 | --- | --- |
 | Colors black and white again, swap the two colors | `D`, `X` |
 | Opacity 10 to 90 percent, 100 percent | `Num 1` to `Num 9`, `Num .` |
-| One frame back, one frame on | `1`, `2` |
+| One frame back, one frame forward | `1`, `2` |
 | Clone preset 1 to 5 (Clone Stamp Tool) | `3` to `7` |
 
 ## Text
@@ -284,8 +284,8 @@ While the cursor is in a text layer:
 
 | What you want | Shortcut |
 | --- | --- |
-| Finish | `Numpad Enter` or `Ctrl+Enter` |
-| Give up the changes | `Esc` |
+| Finish | `Ctrl+Enter` or `Numpad Enter` |
+| Throw away what you typed | `Esc` |
 | Align left, center, right | `Ctrl+Shift+L`, `Ctrl+Shift+C`, `Ctrl+Shift+R` |
 | Letters closer together, farther apart | `Alt+←`, `Alt+→` |
 | Lines closer together, farther apart | `Alt+↑`, `Alt+↓` |
@@ -294,15 +294,15 @@ While the cursor is in a text layer:
 | All Caps, Small Caps | `Ctrl+Shift+K`, `Ctrl+Alt+Shift+K` |
 | Superscript, subscript | `Ctrl+Shift+=`, `Ctrl+Alt+Shift+=` |
 
-- Select the letters first. Only `Alt+←` and `Alt+→` also work without a selection: they change the space at the cursor.
-- With Ctrl the steps of the arrow keys are larger, for example `Ctrl+Alt+←`.
+- Select the letters first. Without a selection, `Alt+←` and `Alt+→` change the space at the cursor, and the three shortcuts for aligning change the whole text. The others then do nothing.
+- With `Ctrl`, the arrow keys take larger steps, for example `Ctrl+Alt+←`.
 
 ## Panels and workspaces
 
 | What you want | Shortcut |
 | --- | --- |
 | Fill the window with the panel under the pointer, and back | `` ` `` |
-| Close the panel in front. Composition and Timeline panel: close this composition | `Ctrl+W` |
+| Close the panel in front. Composition and Timeline panel: close this composition. Project panel: close the project | `Ctrl+W` |
 | Next, previous tab in the frame | `Alt+Shift+.`, `Alt+Shift+,` |
 | Project | `Ctrl+0` |
 | Tools | `Ctrl+1` |
@@ -319,8 +319,8 @@ While the cursor is in a text layer:
 | Workspaces Default, Review, Learn | `Shift+F10`, `Shift+F11`, `Shift+F12` |
 | Maximize the window | `Ctrl+\` |
 
-- The key of a panel opens it. When the panel is already in front, the key closes it.
-- `Shift+F10`, `Shift+F11` and `Shift+F12` can open your own workspaces, too. Go to the workspace first. Then open the `Window` menu: the entry that begins with "Assign Shortcut to" and has the name of the workspace in it gives it one of the three keys.
+- The shortcut of a panel opens it. If the panel is already in front, the same shortcut closes it.
+- `Shift+F10`, `Shift+F11` and `Shift+F12` can open your own workspaces, too. Go to the workspace first. Then open the `Window` menu: the entry that begins with "Assign Shortcut to" and has the name of the workspace in it gives it one of the three.
 
 ## Project and files
 
@@ -364,22 +364,24 @@ While the cursor is in a text layer:
 
 ## Change a shortcut
 
-1. Open `Edit > Keyboard Shortcuts`.
+1. Choose `Edit > Keyboard Shortcuts`.
 2. Type a part of the command's name into the search field.
-3. Click in the Shortcut column of the command, and press the new keys.
-4. Click OK.
+3. Click in the **Shortcut** column of the command, and press the new shortcut.
+4. Click **OK**.
 
-- If another command already has these keys, the window tells you which one. That command loses them.
-- A command can have several shortcuts. Click in its Shortcut column again to add one. The × beside a shortcut removes it.
-- "Commands:" chooses between Application and one panel. While a panel has the blue frame, its own shortcuts win over those of the application.
-- "Preset:" holds whole sets of shortcuts. Your changes go into the set Custom. The set Default stays as it is, so you can always go back. "Save As..." keeps your set under a name of its own.
-- Cancel forgets everything you changed since you opened the window.
+Good to know:
 
-Did you change your shortcuts in After Effects? BetterEffects can take them over: see [Projects and settings from After Effects](after-effects.md).
+- If another command already has this shortcut, the window tells you which one. That command loses it.
+- A command can have several shortcuts. Click in its **Shortcut** column again to add one. The × beside a shortcut removes it.
+- **Commands:** chooses between **Application** and one panel. While a panel has the blue frame, its own shortcuts win over those of the application.
+- **Preset:** holds whole sets of shortcuts. Your changes go into the set `Custom.txt`. The set `Default.txt` stays as it is, so you can always go back. **Save As...** keeps your set under a name of its own.
+- **Cancel** forgets everything you changed since you opened the window.
+
+If you changed your shortcuts in After Effects, BetterEffects can import them: see [Bring your settings over](after-effects.md#bring-your-settings-over).
 
 ## Shortcuts that do nothing here
 
-These are in the list of commands, but have no function in BetterEffects:
+These shortcuts of After Effects do nothing in BetterEffects:
 
 - `Ctrl+Alt+Shift+O` (Bridge) and `Ctrl+Alt+M` (Media Encoder). Both are programs of Adobe.
 - `Num /` (Mercury Transmit).
