@@ -2151,7 +2151,10 @@ fn h264_video(
     dialog::group_box(ui, GroupTitle::Text(tr("Encoding Settings")), |ui| {
         dialog::enabled_ui(ui, false, |ui| {
             option_row(ui, 140.0, tr("Performance:"), |ui| {
-                let mode = if format == ExportFormat::Hevc {
+                // (On Linux the graphics card has no part in it.)
+                let mode = if cfg!(target_os = "linux") {
+                    tr("Software Encoding")
+                } else if format == ExportFormat::Hevc {
                     tr("Auto")
                 } else {
                     tr("Hardware Encoding")
@@ -2603,6 +2606,7 @@ pub(crate) const STRINGS: &[&str] = &[
     "Encoding Settings",
     "Performance:",
     "Hardware Encoding",
+    "Software Encoding",
     "Profile:",
     "Level:",
     "HDR Graphics White (Nits):",
