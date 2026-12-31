@@ -29,6 +29,8 @@ mod cep_views;
 #[cfg(any(target_os = "macos", windows))]
 mod dialog_area;
 mod dialogs;
+#[cfg(target_os = "linux")]
+mod file_dialog;
 mod floating;
 #[cfg(any(target_os = "macos", windows))]
 mod font_changes;
@@ -3243,10 +3245,7 @@ impl Shell {
                 self.import_skin();
             } else if request == crate::ae_import::CHOOSE_FOLDER {
                 let _away = dialogs::in_a_window();
-                let mut dialog = rfd::FileDialog::new();
-                if let Some(view) = &self.view {
-                    dialog = dialog.set_parent(&*view.window);
-                }
+                let dialog = dialogs::files(self.view.as_ref().map(|v| &v.window));
                 if let Some(folder) = dialog.pick_folder() {
                     self.workspace.add_ae_folder(&folder);
                 }
@@ -3260,10 +3259,7 @@ impl Shell {
                         .map(|p| crate::document::project_path(&p))
                 } else {
                     let _away = dialogs::in_a_window();
-                    let mut dialog = rfd::FileDialog::new();
-                    if let Some(view) = &self.view {
-                        dialog = dialog.set_parent(&*view.window);
-                    }
+                    let mut dialog = dialogs::files(self.view.as_ref().map(|v| &v.window));
                     if matches!(
                         key,
                         "disk.media_cache_database_folder" | "disk.media_cache_folder"
@@ -3314,10 +3310,7 @@ impl Shell {
             }
             ADD => {
                 let _away = dialogs::in_a_window();
-                let mut dialog = rfd::FileDialog::new();
-                if let Some(view) = &self.view {
-                    dialog = dialog.set_parent(&*view.window);
-                }
+                let dialog = dialogs::files(self.view.as_ref().map(|v| &v.window));
                 dialog.pick_folder().map(|f| folders::with(draft, &f))
             }
             _ => return false,
@@ -3335,10 +3328,8 @@ impl Shell {
     /// custom skin (selected in the dialog, kept on OK).
     fn import_skin(&mut self) {
         let _away = dialogs::in_a_window();
-        let mut dialog = rfd::FileDialog::new().add_filter(tr("BAE Skin"), &["toml"]);
-        if let Some(view) = &self.view {
-            dialog = dialog.set_parent(&*view.window);
-        }
+        let dialog = dialogs::files(self.view.as_ref().map(|v| &v.window));
+        let dialog = dialog.add_filter(tr("BAE Skin"), &["toml"]);
         let Some(path) = dialog.pick_file() else {
             return;
         };
@@ -3358,14 +3349,13 @@ impl Shell {
         let Some((name, text)) = self.workspace.skin_to_export() else {
             return;
         };
-        let _away = dialogs::in_a_window();
-        let mut dialog = rfd::FileDialog::new()
-            .add_filter(tr("BAE Skin"), &["toml"])
-            .set_file_name(format!("{name}.toml"));
-        if let Some(view) = &self.view {
-            dialog = dialog.set_parent(&*view.window);
-        }
-        if let Some(path) = dialog.save_file()
+        let request = bae_ui::files::SaveRequest {
+            title: tr("Save As").to_owned(),
+            filters: vec![(tr("BAE Skin").to_owned(), vec!["toml".to_owned()])],
+            file_name: format!("{name}.toml"),
+            ..Default::default()
+        };
+        if let Some(path) = bae_ui::files::SharedFilePicker::save(self.app.resources(), &request)
             && let Err(error) = std::fs::write(&path, text)
         {
             let text =
@@ -3496,7 +3486,10 @@ impl Shell {
         {
             market.read_again();
         }
-        if self.plugin_failures.collect(&mut notices) {
+        self.plugin_failures.collect(&mut notices);
+        // (They are told of once, so not while Home or a dialog covers it.)
+        let covered = self.workspace.modal_open(self.app.resources());
+        if !covered && self.plugin_failures.take_news() {
             let (text, action) = self.plugin_failures.notice();
             self.set_notice(text);
             if let Some(view) = &mut self.view {
@@ -4856,6 +4849,10 @@ impl Shell {
                 .get::<bae_ui_motion::SharedSession>()
                 .is_some_and(|session| session.lock().fullscreen_preview());
             let menu = self.menu.as_ref().filter(|_| !preview);
+            // (The window's close button may bring a question while a menu is open.)
+            if workspace.has_alerts() {
+                self.menu_bar.close();
+            }
             (menu.map(|menu| (menu, &mut self.menu_bar)), None)
         };
         let opening = self.reading.as_ref().map(|job| job.path.as_path());
@@ -5921,7 +5918,7 @@ fn screenshot(
 }
 
 /// The system's double-click interval, seconds (Windows: Mouse settings,
-/// 500 ms by default; macOS: Double-click speed). 0.5 s elsewhere.
+/// 500 ms by default; macOS: Double-click speed; KDE's). 0.5 s elsewhere.
 fn double_click_time() -> f64 {
     #[cfg(windows)]
     {
@@ -5940,6 +5937,10 @@ fn double_click_time() -> f64 {
         if s > 0.0 {
             return s;
         }
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(s) = bae_ui::clicks::kde_interval() {
+        return s;
     }
     0.5
 }
@@ -6072,6 +6073,11 @@ fn with_exe_icon(attributes: winit::window::WindowAttributes) -> winit::window::
 }
 
 impl ApplicationHandler<UserEvent> for Shell {
+    #[cfg(target_os = "linux")]
+    fn new_events(&mut self, _event_loop: &ActiveEventLoop, _cause: winit::event::StartCause) {
+        file_dialog::events_come(self.view.as_ref().map(|v| &*v.window));
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.view.is_some() {
             return;
@@ -6140,8 +6146,14 @@ impl ApplicationHandler<UserEvent> for Shell {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        #[cfg(target_os = "linux")]
+        if file_dialog::is_of_meanwhile(&event) {
+            return;
+        }
         if matches!(event, WindowEvent::Focused(true)) {
             pointer_size::read();
+            #[cfg(target_os = "linux")]
+            dialogs::keyboard_in(self.floats.borrow_mut().by_window(id).map(|f| &f.window));
         }
         if let WindowEvent::Focused(front) = event
             && let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>()
