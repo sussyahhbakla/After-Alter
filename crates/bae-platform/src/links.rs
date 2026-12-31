@@ -1,5 +1,5 @@
-//! Where BAE is on the web. Every address the program opens is made from these, and the
-//! front page (README.md) has the same ones (`the_front_page_has_the_same_links`).
+//! Where BAE is on the web. Every address the program opens is made from these, and
+//! BetterEffects' page (README.en.md) has the same ones (`the_front_page_has_the_same_links`).
 
 /// The project: its code, issues and releases. (GitHub leads the addresses that 0.2.6 and older
 /// versions have here, as long as no new repository takes the name in them.)
@@ -71,18 +71,13 @@ pub fn docs(path: &str) -> String {
 mod tests {
     use super::*;
 
+    /// (README.md is the page of this copy. The group of users is only on the Chinese page of
+    /// BetterEffects, which is not here.)
     #[test]
     fn the_front_page_has_the_same_links() {
-        let page = include_str!("../../../README.md");
-        for link in [
-            REPOSITORY,
-            SITE,
-            VIDEO,
-            QQ_GROUP,
-            QQ_GROUP_NAME,
-            JOIN_QQ_GROUP,
-        ] {
-            assert!(page.contains(link), "README.md has no {link}");
+        let page = include_str!("../../../README.en.md");
+        for link in [REPOSITORY, SITE, VIDEO] {
+            assert!(page.contains(link), "README.en.md has no {link}");
         }
         assert!(LICENSE.starts_with(REPOSITORY));
     }
