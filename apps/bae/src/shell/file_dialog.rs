@@ -590,8 +590,10 @@ struct Open {
     server: Option<Server>,
     /// What each of BAE's windows takes part in, to be told again.
     protocols: Vec<(u32, Vec<u32>)>,
-    /// The dialog's window, once it is there.
-    dialog: Cell<Option<u32>>,
+    /// The windows there were before the dialog.
+    before: Vec<u32>,
+    /// The dialog's process and its window, once that is there.
+    dialog: Cell<Option<(u32, u32)>>,
     /// The window that had the keyboard when it was looked last.
     active: Cell<u32>,
 }
@@ -622,6 +624,7 @@ impl Open {
             }
         }
         Open {
+            before: server.iter().flat_map(Server::all_windows).collect(),
             server,
             protocols,
             dialog: Cell::default(),
@@ -629,29 +632,30 @@ impl Open {
         }
     }
 
-    /// Whether the dialog is there by now: a window of `process`, or another's that belongs to
-    /// BAE's. (Nobody knows without the server: then it is taken to be.) It stays in front of BAE
-    /// for as long as this is asked.
+    /// Whether the dialog of `process` is there by now. (Nobody knows without the server: then it
+    /// is taken to be.) It stays in front of BAE for as long as this is asked.
     fn look_after(&self, process: u32) -> bool {
         let Some(server) = &self.server else {
             return true;
         };
-        if let Some(dialog) = self.dialog.get() {
+        if let Some((_, dialog)) = self.dialog.get().filter(|(whose, _)| *whose == process) {
             self.keep_in_front(server, dialog);
             return true;
         }
-        let all = server.numbers(server.root, server.atoms._NET_CLIENT_LIST);
-        let mut others = all.into_iter().filter(|window| !server.is_baes(*window));
-        let dialog = others.find(|window| {
-            server.numbers(*window, server.atoms._NET_WM_PID) == [process]
-                || server.numbers(*window, AtomEnum::WM_TRANSIENT_FOR.into())
-                    == [server.owner.window]
-        });
+        let dialog = the_dialog(
+            &server.all_windows(),
+            &self.before,
+            |window| server.numbers(window, server.atoms._NET_WM_PID) == [process],
+            |window| {
+                let owner = server.numbers(window, AtomEnum::WM_TRANSIENT_FOR.into());
+                owner == [server.owner.window] && !server.is_baes(window)
+            },
+        );
         if let Some(dialog) = dialog {
             server.tie(dialog);
             server.center(dialog);
+            self.dialog.set(Some((process, dialog)));
         }
-        self.dialog.set(dialog);
         dialog.is_some()
     }
 
@@ -666,6 +670,22 @@ impl Open {
             server.activate(dialog);
         }
     }
+}
+
+/// Which of the windows there are `now` is the dialog: one `of_its_process`, or one of another that
+/// belongs to BAE's and came after those there were `before`. (A plug-in's window does, too.)
+fn the_dialog(
+    now: &[u32],
+    before: &[u32],
+    of_its_process: impl Fn(u32) -> bool,
+    is_baes_own: impl Fn(u32) -> bool,
+) -> Option<u32> {
+    let own = now.iter().find(|window| of_its_process(**window));
+    let new = || {
+        let mut new = now.iter().filter(|window| !before.contains(window));
+        new.find(|window| is_baes_own(**window))
+    };
+    own.or_else(new).copied()
 }
 
 impl Drop for Open {
@@ -694,9 +714,13 @@ impl Server {
         })
     }
 
+    fn all_windows(&self) -> Vec<u32> {
+        self.numbers(self.root, self.atoms._NET_CLIENT_LIST)
+    }
+
     /// BAE's windows, the floating ones too.
     fn windows(&self) -> impl Iterator<Item = u32> {
-        let all = self.numbers(self.root, self.atoms._NET_CLIENT_LIST);
+        let all = self.all_windows();
         all.into_iter().filter(|window| self.is_baes(*window))
     }
 
@@ -1184,6 +1208,24 @@ mod tests {
         ] {
             assert_eq!(folder_of(&films.join(chosen), wanted), next, "{chosen}");
         }
+    }
+
+    /// Whose window it is counts first, and then only a new one: a plug-in's may be there already
+    /// and belong to BAE's as well.
+    #[test]
+    fn a_window_that_was_there_before_is_not_the_dialog() {
+        let (plug_ins, dialogs, wrapped) = (7, 8, 9);
+        let find = |now: &[u32], of_its_process: &[u32]| {
+            let is_baes_own = |window| [plug_ins, dialogs, wrapped].contains(&window);
+            let of_its_process = |window| of_its_process.contains(&window);
+            the_dialog(now, &[1, plug_ins], of_its_process, is_baes_own)
+        };
+        assert_eq!(find(&[1, plug_ins], &[]), None);
+        assert_eq!(find(&[1, plug_ins, 3], &[]), None);
+        assert_eq!(find(&[1, plug_ins, 3, dialogs], &[dialogs]), Some(dialogs));
+        // One that `kdialog` leaves to another process.
+        assert_eq!(find(&[1, plug_ins, wrapped], &[]), Some(wrapped));
+        assert_eq!(find(&[1, wrapped, dialogs], &[dialogs]), Some(dialogs));
     }
 
     #[test]
