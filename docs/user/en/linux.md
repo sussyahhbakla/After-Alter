@@ -251,6 +251,8 @@ BAE_DISPLAY=wayland bae
 
 If something is not saved when you log out, restart or shut down, BetterEffects asks what to do with it, as it does when you close the window. **Cancel** stops the log-out, and everything stays open.
 
+With **Window System:** set to **Wayland**, KDE does not let a program bring its own window to the front. If BetterEffects is minimized or on another virtual desktop when you log out, KDE marks it in the taskbar and waits. Click it there to see the question.
+
 BetterEffects can also be closed without a question: you click **Log Out Anyway** in KDE, you end it in the system monitor, or the desktop itself crashes. Then it quickly makes a copy of your work, and offers it at the next start: see [It closed before you saved](trouble.md#it-closed-before-you-saved).
 
 KDE Plasma asks its programs before it ends. Other desktops may not: save your work there before you log out.
