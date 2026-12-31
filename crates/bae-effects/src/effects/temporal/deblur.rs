@@ -1,8 +1,8 @@
 //! Camera-Shake Deblur: a frame that a jolt of the camera smeared gets the detail of the
 //! sharp frames beside it. Whether it is smeared, which frames mend it, where they lie on it
 //! and where they can be trusted is all found on the GPU (`deblur.wgsl`): nothing waits for an
-//! answer. A sharp frame costs a look at one more picture of the layer (what was found in it
-//! is kept) and a copy.
+//! answer. A sharp frame costs a look at two pictures of the layer, itself and the newest of
+//! the others (what was found in the rest is kept), and a copy.
 
 use std::{hash::BuildHasher, sync::Arc};
 

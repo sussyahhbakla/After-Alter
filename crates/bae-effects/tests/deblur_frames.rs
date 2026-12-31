@@ -174,9 +174,17 @@ impl Shown {
     }
 }
 
+/// Enough for all frames of a clip.
+const KEPT: u64 = 256 << 20;
+
 fn renderer() -> Option<Renderer> {
+    keeping(0)
+}
+
+/// One that keeps up to `bytes` of what was drawn.
+fn keeping(bytes: u64) -> Option<Renderer> {
     let config = RendererConfig {
-        frame_cache_bytes: 0,
+        frame_cache_bytes: bytes,
         ..RendererConfig::default()
     };
     let mut renderer = Renderer::with_config(context()?, config);
@@ -190,13 +198,15 @@ fn renderer() -> Option<Renderer> {
 /// Whichever frame is drawn first, and whatever was kept of the others.
 #[test]
 fn a_frame_is_the_same_in_any_order() {
-    let Some(mut forth) = renderer() else { return };
+    let Some(mut forth) = keeping(KEPT) else {
+        return;
+    };
     let full = RenderRequest::full();
     let (plain, clip) = (shown("shaken", None), shown("shaken", Some(vec![])));
     let frames: Vec<_> = (0..FRAMES)
         .map(|t| clip.draw(&mut forth, t, full))
         .collect();
-    let mut back = renderer().unwrap();
+    let mut back = keeping(KEPT).unwrap();
     for t in (0..FRAMES).rev() {
         assert!(
             clip.draw(&mut back, t, full).data == frames[t].data,
@@ -209,6 +219,22 @@ fn a_frame_is_the_same_in_any_order() {
         let again = clip.draw(&mut forth, t, full);
         assert!(again.data == frames[t].data, "once more, {t}");
     }
+}
+
+/// Going on by a frame, the one that is new is measured, and the one that is drawn (as the
+/// effect's input it has another key than beside a frame).
+#[test]
+fn what_was_measured_is_kept() {
+    let Some(mut r) = keeping(KEPT) else { return };
+    let clip = shown("shaken", Some(vec![]));
+    let mut found = |t: usize| {
+        let before = r.frame_cache().stats();
+        clip.draw(&mut r, t, RenderRequest::full());
+        let after = r.frame_cache().stats();
+        [after.hits - before.hits, after.misses - before.misses]
+    };
+    let counts = [2, 3, 4, 5].map(&mut found);
+    assert_eq!(counts, [[0, 5], [2, 3], [3, 2], [3, 2]]);
 }
 
 /// The smeared frame against the one that is not, in the finished picture.
