@@ -120,6 +120,22 @@ fn unpack(path: &Path, output: &Path) -> io::Result<()> {
     }
 }
 
+/// Puts the folder `staged` in the place of `output`. What was there could not be used, or it
+/// would not have been downloaded: it goes with the folder `staged` is in.
+fn replace(output: &Path, staged: &Path) -> io::Result<()> {
+    let old = staged.with_file_name("old");
+    // (A link is moved, not what it leads to.)
+    let had = output.symlink_metadata().is_ok();
+    if had {
+        fs::rename(output, &old)?;
+    }
+    fs::rename(staged, output).inspect_err(|_| {
+        if had {
+            _ = fs::rename(&old, output);
+        }
+    })
+}
+
 /// The size of the download.
 pub const DOWNLOAD: u64 = LENGTH;
 
@@ -162,10 +178,7 @@ pub fn install(progress: &Progress) -> io::Result<()> {
     // Used, or not what it should be: the next time begins anew.
     fs::remove_file(&archive)?;
     unpacked?;
-    if output.is_dir() && output.read_dir()?.next().is_none() {
-        fs::remove_dir(&output)?
-    }
-    fs::rename(staged, output)?;
+    replace(&output, &staged)?;
     if !super::installed() {
         return Err(io::Error::other(
             "Cannot load the installed decoder libraries",
@@ -185,6 +198,29 @@ mod tests {
         let output = temp.path().join("ffmpeg");
         assert!(unpack(&file, &output).is_err());
         assert!(!output.exists());
+    }
+    #[test]
+    fn libraries_that_cannot_be_used_are_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let output = dir.path().join("ffmpeg");
+        let library = output.join("lib/libavutil.so.60");
+        let put = |text: &str| {
+            let tmp = tempfile::tempdir_in(dir.path()).unwrap();
+            let staged = tmp.path().join("ffmpeg");
+            fs::create_dir_all(staged.join("lib")).unwrap();
+            fs::write(staged.join("lib/libavutil.so.60"), text).unwrap();
+            replace(&output, &staged)
+        };
+        for text in ["the first", "in the place of something broken"] {
+            put(text).unwrap();
+            assert_eq!(fs::read_to_string(&library).unwrap(), text);
+            // Nothing of the old ones is left.
+            assert_eq!(dir.path().read_dir().unwrap().count(), 1);
+        }
+        // Nothing to put there: what was there stays.
+        let tmp = tempfile::tempdir_in(dir.path()).unwrap();
+        assert!(replace(&output, &tmp.path().join("ffmpeg")).is_err());
+        assert!(library.is_file());
     }
     #[test]
     #[ignore = "downloads the component into BAE_HOME"]

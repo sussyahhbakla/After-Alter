@@ -768,6 +768,8 @@ struct Segments {
     encoders: bae_media::MediaEncoders,
     /// The first file's settings.
     settings: bae_media::EncodeSettings,
+    /// Set by Stop.
+    stop: Option<Arc<AtomicBool>>,
     /// Number of the next file (AE starts at 2: `name (2).mov`).
     next: u32,
 }
@@ -803,8 +805,22 @@ impl Segments {
             path: first.with_file_name(name),
             ..self.settings.clone()
         };
-        Some(self.encoders.create(&settings).map_err(media_error))
+        let next = started(self.encoders.create(&settings), self.stop.as_ref());
+        Some(next)
     }
+}
+
+/// A new encoder, told of Stop.
+#[cfg(feature = "media")]
+fn started(
+    encoder: Result<Box<dyn bae_media::Encoder>, bae_media::MediaError>,
+    stop: Option<&Arc<AtomicBool>>,
+) -> Result<Box<dyn bae_media::Encoder>, RenderError> {
+    let mut encoder = encoder.map_err(media_error)?;
+    if let Some(stop) = stop {
+        encoder.stop_with(stop.clone());
+    }
+    Ok(encoder)
 }
 
 /// `later` written after `earlier` (the files of a segmented movie).
@@ -1209,7 +1225,8 @@ impl ExportFormat {
             Self::H264 | Self::Hevc | Self::QuickTimeH264 | Self::QuickTimeHevc
         );
         let rgb = self == Self::QuickTimeAnimation;
-        if !(rgb || self.is_prores() || system && cfg!(any(windows, target_vendor = "apple"))) {
+        let tagged = cfg!(any(windows, target_vendor = "apple", target_os = "linux"));
+        if !(rgb || self.is_prores() || system && tagged) {
             return None;
         }
         let gamut = space.gamut()?;
@@ -2207,6 +2224,7 @@ impl Sink {
         size: [u32; 2],
         first: i64,
         float_work: bool,
+        cancel: Option<&Arc<AtomicBool>>,
     ) -> Result<Sink, RenderError> {
         let settings = job.settings;
         #[cfg(feature = "media")]
@@ -2314,7 +2332,7 @@ impl Sink {
                     &builtin
                 }
             };
-            let encoder = encoders.create(&encode).map_err(media_error)?;
+            let encoder = started(encoders.create(&encode), cancel)?;
             let no_constant_bit_rate =
                 encode.constant_bit_rate && !encoder.settings().constant_bit_rate;
             let format = encoder
@@ -2327,6 +2345,7 @@ impl Sink {
                     limit,
                     encoders: encoders.clone(),
                     settings: encode.clone(),
+                    stop: cancel.cloned(),
                     next: 2,
                 });
             Ok(Sink::Encoder {
@@ -2343,7 +2362,7 @@ impl Sink {
         }
         #[cfg(not(feature = "media"))]
         {
-            let _ = (evaluator, size, first, float_work);
+            let _ = (evaluator, size, first, float_work, cancel);
             settings.validate(job.rate, job.request)?;
             Ok(Sink::Png {
                 pattern: settings.path.clone(),
@@ -3478,6 +3497,7 @@ fn export_continuous(
                         .start_number
                         .unwrap_or_else(|| frame.unwrap_or_default()),
                     float_work,
+                    cancel,
                 )?);
             }
             let pending = Pending {
@@ -3740,6 +3760,13 @@ mod ahead_tests {
             format.embedded_space(&working, false, name, None, None)
         };
         assert!(tags(ExportFormat::ProRes, "Rec.2100 PQ").is_some());
+        for format in [ExportFormat::Hevc, ExportFormat::QuickTimeH264] {
+            for space in ["Rec.2100 PQ", "Rec.2020 Gamma 2.4", "Rec.709 Gamma 2.4"] {
+                assert!(tags(format, space).is_some(), "{format:?}, {space}");
+            }
+            let wide = tags(format, "image P3").is_some();
+            assert_eq!(wide, !cfg!(windows), "{format:?}");
+        }
         assert!(tags(ExportFormat::QuickTimeAnimation, "image P3").is_some());
         assert!(tags(ExportFormat::ProRes, "Adobe RGB (1998)").is_none());
         assert!(tags(ExportFormat::Wav, "Rec.709 Gamma 2.4").is_none());

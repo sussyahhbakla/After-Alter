@@ -16,7 +16,8 @@
 - Windows 10 21H2 及以上 / Windows 11（x64）：安装 Visual Studio Build Tools 的「使用 C++ 的桌面开发」（MSVC 和 Windows SDK）。
 - Linux（x86_64，带 Vulkan 的显卡驱动；X11 和 Wayland 都行）：Debian、Ubuntu 上 `sudo apt install libasound2-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev pkg-config`。
   - 文件窗口走 xdg-desktop-portal，各家桌面都自带，不用 GTK。
-  - 读视频用按需下载的解码组件，和 Windows 是同一批 FFmpeg 8.1；系统里本来就是 FFmpeg 8 的不用下。导出 H.264、HEVC、ProRes 用系统的 `ffmpeg`，没装时开始渲染就会说明怎么装（`BAE_FFMPEG` 可以指定别的）。
+  - 读视频的 FFmpeg 库（8 或 9）按这个顺序找，用第一套完整的：`BAE_FFMPEG` 指定的、按需下载的解码组件（和 Windows 是同一批 FFmpeg 8.1）、程序旁边的 `ffmpeg/lib`（安装包自带）、系统里的。要支持新的大版本，先跑 `BAE_FFMPEG_INCLUDE=<它的头文件夹> cargo test -p bae-media --lib -- --ignored the_structures_are`，通过了再加进 `component/ffi.rs` 的 `MAJORS`。导出 H.264、HEVC、ProRes、M4A、MP3 用系统的 `ffmpeg`，没装时开始渲染就会说明怎么装（`BAE_FFMPEG` 可以指定别的）。
+  - HEIC、AVIF 照片用系统的 libheif，第一次打开这种照片时才加载，编译时不需要。声音走 PipeWire 或 PulseAudio，两个都没有时才用 ALSA。
 
 ## 常用命令
 
@@ -44,6 +45,7 @@ cargo xtask bench                        # 性能基准入口（criterion）
 - Linux 包在最老的那台 GitHub Ubuntu（现在是 22.04）上编，换新系统编的包在老系统上打不开。`tools/linux/start_check.sh <包> <文件夹>` 照用户的做法装一遍、开窗口、开菜单、退出，不用屏幕和显卡；GitHub 上每次出 Linux 包都在三个版本的 Ubuntu 上各跑一遍（`.github/workflows/linux.yml`）。
 - CachyOS、Arch 用的包（`sudo pacman -U <文件>` 安装）：`tools/linux/package.sh`，一条命令编译、打包、检查，结果在 `<target 目录>/package/`；配方在 `packaging/arch/`。在 Ubuntu 上也能跑，要装什么写在脚本开头。旁边的 `.debug` 文件要留着，看崩溃报告时用得上；每次构建各有一个，再次打包不会删掉以前的。
 - Linux 上读写视频的测试平时不跑（要先装解码组件和 `ffmpeg`）：`BAE_HOME=<文件夹> cargo test -p bae-media --lib -- --ignored the_component_is_downloaded`，再用同一个 `BAE_HOME` 跑 `cargo test -p bae-media --features movie-tests`。
+- Linux 上的声音输出用 `tools/linux/sound.sh` 试：它起一个自己的 PipeWire，有两个没人听的输出，不用声卡，也不动用户的；后面写命令，就在里面运行那个命令。
 - 发布前签名：`cargo xtask sign <这次的包>… --from <放着前几版包的文件夹>`。每个包旁边生成 `.sig`；前几版里的每一版再生成一个差分包（`BAE-0.2.8-from-0.2.7-….zip`，约为整包的十分之一），当场拼一遍、和整包逐个文件比过才算数。`.sig` 和差分包都要一起传到发布页，再照原名搬到 rimlight.studio 的 `bae/releases/download/v<版本>/`，最后把那里的 `bae/releases/latest`（一个只写版本号的文本）改成新版本；没传差分包也能更新，只是下载整包。DMG 要在 macOS 上做，zip 在哪里都行。带前三版就够，更旧的会自己下整包。
 - 运行 `cargo xtask help` 查看全部参数。
 

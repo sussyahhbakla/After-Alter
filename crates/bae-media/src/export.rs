@@ -25,7 +25,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use bae_model::ColdSort;
@@ -460,6 +460,9 @@ impl EncodeSettings {
             }
             return Ok(());
         }
+        if matches!(self.codec, VideoCodec::ProRes(_)) && !mov {
+            return bad("ProRes movies are QuickTime (.mov) files".into());
+        }
         if self.codec == VideoCodec::Animation {
             if !mov {
                 return bad("Animation movies are QuickTime (.mov) files".into());
@@ -589,6 +592,10 @@ pub trait Encoder: Send {
     fn end_audio(&mut self) -> Result<(), MediaError> {
         Ok(())
     }
+
+    /// `stop` is set when the user stops the render: an encoder that waits for something else
+    /// (a program that no longer answers) gives up then. The frames it has are still finished.
+    fn stop_with(&mut self, _stop: Arc<AtomicBool>) {}
 
     /// Frames written so far.
     fn frames_written(&self) -> u64;

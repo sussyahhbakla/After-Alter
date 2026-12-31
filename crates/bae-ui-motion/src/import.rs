@@ -874,6 +874,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "Without internet: put these four files of FFmpeg 8.1 into the folder below, then click Retry. {files}",
         "没有网络时：把 FFmpeg 8.1 的这四个文件放进下面的文件夹，再点“重试”：{files}",
     ),
+    (
+        "Without internet: install BAE's package again, it brings the decoder along. Then click Retry.",
+        "没有网络时：重新安装 BAE 的软件包，里面带有解码组件，再点“重试”。",
+    ),
     ("The decoder is installed.", "解码组件装好了。"),
     (
         "The decoder is downloading. You can go on working.",

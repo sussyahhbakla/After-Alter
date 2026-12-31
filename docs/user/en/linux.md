@@ -205,7 +205,7 @@ BetterEffects plays to the device that you chose in KDE. To change it, click the
 If you hear nothing:
 
 1. Click the loudspeaker in the taskbar. Check that the right device is chosen, and that BetterEffects is not muted. It is called BAE there.
-2. In `Edit > Preferences > Audio...`, check **Default Output:**. **System Default** is right in most cases.
+2. In `Edit > Preferences > Audio...`, check **Default Output:**. **System Default** is right in most cases. If you choose a device there, the sound stays on it, whatever you choose in KDE.
 3. If that does not help, install the sound packages, which CachyOS normally has from the start: `sudo pacman -S pipewire-alsa pipewire-pulse`. Then log out and in again.
 
 If the preview shows the picture but plays no sound, the sound may be turned off in the preview itself: see [Settings in the Preview panel](preview.md#settings-in-the-preview-panel).

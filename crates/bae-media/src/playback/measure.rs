@@ -14,13 +14,13 @@ const RATE: u32 = 48_000;
 const BUFFER: usize = 480;
 const SECONDS: f64 = 6.0;
 
-struct Scene {
+pub(super) struct Scene {
     stage: Stage,
     commands: CommandRegistry,
 }
 
 impl Scene {
-    fn new() -> Self {
+    pub(super) fn new() -> Self {
         let mut scene = Scene {
             stage: Stage::new(),
             commands: CommandRegistry::with_builtins(),
@@ -55,7 +55,7 @@ impl Scene {
 
     /// A layer of `comp` that is heard from `from` on, five seconds into its
     /// source.
-    fn layer(&mut self, comp: &str, name: &str, source: &str, from: f64, stretch: f64) {
+    pub(super) fn layer(&mut self, comp: &str, name: &str, source: &str, from: f64, stretch: f64) {
         let path = format!("{comp}/layers/{name}");
         self.create(&path, "Layer");
         let kind = if source.starts_with("/items") {
@@ -78,7 +78,7 @@ impl Scene {
         }
     }
 
-    fn item(&mut self, name: &str, file: &Path) -> String {
+    pub(super) fn item(&mut self, name: &str, file: &Path) -> String {
         let item = format!("/items/{name}");
         self.create(&item, "Asset");
         self.set(&item, "kind", Value::Enum("footage".into()));
@@ -88,7 +88,7 @@ impl Scene {
         item
     }
 
-    fn mix(&self) -> AudioMix {
+    pub(super) fn mix(&self) -> AudioMix {
         AudioMix::from_stage(&self.stage, &PrimPath::new("/main").unwrap())
     }
 }
@@ -214,7 +214,7 @@ fn blocks(mut mix: AudioMix) -> (Duration, Duration) {
 }
 
 /// Keeps every core busy, as rendering the pictures ahead does.
-fn busy<T>(threads: usize, work: impl FnOnce() -> T) -> T {
+pub(super) fn busy<T>(threads: usize, work: impl FnOnce() -> T) -> T {
     let stop = AtomicBool::new(false);
     std::thread::scope(|scope| {
         for n in 0..threads {

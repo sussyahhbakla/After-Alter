@@ -51,6 +51,8 @@ mod sharing_read_only;
 #[cfg(test)]
 mod sharing_safety;
 mod shell;
+#[cfg(target_os = "linux")]
+mod sound_settings;
 mod startup;
 mod ui;
 #[cfg(test)]

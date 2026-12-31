@@ -14,7 +14,7 @@ pub(crate) mod step_notice;
 mod workspace;
 
 pub use renderer::{UiOutput, UiRenderer};
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub(crate) use workspace::AUDIO_HARDWARE;
 pub(crate) use workspace::STAYED;
 #[cfg(test)]

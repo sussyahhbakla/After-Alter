@@ -71,6 +71,7 @@ pub fn unread_sound(path: &std::path::Path) -> Option<UnreadSound> {
     let track = (format.as_ref()).and_then(|f| f.default_track(TrackType::Audio));
     let params = track.and_then(|t| t.codec_params.as_ref()?.audio());
     let kind = match params.map(|p| p.codec) {
+        Some(id::CODEC_ID_AAC) => "AAC",
         Some(id::CODEC_ID_AC3) => "Dolby Digital (AC-3)",
         Some(id::CODEC_ID_EAC3) => "Dolby Digital Plus (E-AC-3)",
         Some(id::CODEC_ID_ALAC) => "Apple Lossless (ALAC)",
@@ -265,13 +266,18 @@ fn says_its_length(path: &std::path::Path) -> Option<bool> {
 
 /// Encoder delay / padding of MP4-family files (symphonia does not apply it).
 fn mp4_trim(path: &std::path::Path, sample_rate: u32) -> Option<crate::mp4::AudioTrim> {
-    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
-    // (Or one by another name: sound saved from the web is often an M4A called
-    // MP3.)
-    let is = matches!(ext.as_str(), "mp4" | "m4a" | "m4v" | "mov" | "3gp" | "qt")
-        || starts_with(path).is_some_and(|b| b[4..8] == *b"ftyp");
-    is.then(|| crate::mp4::audio_trim(path, sample_rate))
+    is_mp4(path)
+        .then(|| crate::mp4::audio_trim(path, sample_rate))
         .flatten()
+}
+
+/// Whether the file is an MP4 or a QuickTime movie, or an M4A: it can have any name, or none
+/// (sound saved from the web is often an M4A called MP3).
+fn is_mp4(path: &std::path::Path) -> bool {
+    let ext = path.extension().unwrap_or_default();
+    let movies = ["mov", "mp4", "m4v", "qt"];
+    movies.iter().any(|name| ext.eq_ignore_ascii_case(name))
+        || starts_with(path).is_some_and(|first| crate::source::sniff_iso_bmff(&first))
 }
 
 /// The first bytes of a file.
@@ -361,16 +367,13 @@ fn open_format(path: &std::path::Path) -> Result<Box<dyn FormatReader>, MediaErr
         return Err(MediaError::DecoderComponentRequired);
     }
     let file = std::fs::File::open(path).map_err(|e| MediaError::io(path, e))?;
-    let iso = path
-        .extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|ext| {
-            ["mov", "mp4", "m4v", "qt"]
-                .iter()
-                .any(|x| x.eq_ignore_ascii_case(ext))
+    let input: Box<dyn symphonia::core::io::MediaSource> = if is_mp4(path) {
+        let tracks = crate::mp4::AudioTracks::open(file).map_err(|e| match e.kind() {
+            // (Another reader may still get something out of it.)
+            std::io::ErrorKind::InvalidData => MediaError::decode(path, e),
+            _ => MediaError::io(path, e),
         });
-    let input: Box<dyn symphonia::core::io::MediaSource> = if iso {
-        Box::new(crate::mp4::AudioTracks::open(file).map_err(|e| MediaError::io(path, e))?)
+        Box::new(tracks?)
     } else {
         Box::new(PastTags::open(file).map_err(|e| MediaError::io(path, e))?)
     };
@@ -490,10 +493,16 @@ impl FileAudio {
             Ok(reader) => Reader::System(Box::new(reader)),
             Err(system) => {
                 tracing::debug!(%system, path = %path.display(), "no system decoder for this sound");
-                let component = (crate::component::installed() && crate::component::supports(path))
+                let known = crate::component::supports(path) || is_mp4(path);
+                let component = (known && crate::component::installed())
                     .then(|| crate::component::Sound::open(path));
                 match (component, native) {
                     (Some(Ok(reader)), _) => Reader::Component(Box::new(reader)),
+                    // (It would play twice as fast.)
+                    (component, Ok(reader)) if reader.is_half() => {
+                        let error = component.and_then(Result::err);
+                        return Err(error.unwrap_or(MediaError::DecoderComponentRequired));
+                    }
                     // What was found by chance is not sound, but noise: rather none.
                     (_, Ok(reader)) if !reader.searched => Reader::Native(Box::new(reader)),
                     (Some(Err(error)), _) | (None, Err(error)) => return Err(error),
@@ -643,6 +652,12 @@ impl NativeAudio {
     /// header is rejected.)
     fn may_be_half(&self) -> bool {
         self.info.codec == "aac" && self.core_rate() <= 24_000
+    }
+
+    /// Whether it certainly is: the file has the sample rate of the whole. (A stream of AAC, which
+    /// says nothing, plays without its high notes.)
+    fn is_half(&self) -> bool {
+        self.may_be_half() && self.core_rate() < self.info.sample_rate
     }
 
     /// The sample rate of what is decoded: a file with HE-AAC can say another one.
