@@ -772,6 +772,11 @@ fn make_window(
     // Its size is in points of the screen it comes to lie on: it is put there first.
     let mut placed = builder.clone();
     let corner = unit.and_then(|unit| Some(placed.position.take()? * unit));
+    #[cfg(target_os = "linux")]
+    if let Some(size) = &mut placed.inner_size {
+        let largest = super::window_state::largest(event_loop).map(|side| side as f32);
+        *size = size.min(egui::Vec2::from(largest) / ctx.zoom_factor());
+    }
     // Shown once its accesskit adapter exists (screen readers).
     let attributes =
         egui_winit::create_winit_window_attributes(ctx, placed.clone()).with_visible(false);
