@@ -1,0 +1,1 @@
+-sys_module,-sys_rawio,-sys_time,-syslog,-mac_admin,-mac_override,-wake_alarm,-block_suspend,-perfmon,-bpf,-checkpoint_restore,-mknod,-audit_control,-audit_read

@@ -5,6 +5,7 @@
 # and /sys are read only, there are no devices but the harmless ones, no network, and no rights over the kernel.
 set -euo pipefail
 : "${up:?}" "${layers:?}" "${home:?}" "${outer:?}" "${tree:?}" "${bae?}" "${size:?}" "${scale:?}" "${here:?}"
+fence="$(<"$here/fence")"; export fence   # the rights that nothing in the root gets
 M="$(dirname "$up")/root"
 work="$(dirname "$up")/work"
 
@@ -98,6 +99,5 @@ pivot_root . .outside
 exec chroot . /usr/bin/bash -c '
   umount -l /.outside && rmdir /.outside
   cd /
-  exec setpriv --bounding-set=-sys_module,-sys_rawio,-sys_time,-syslog,-mac_admin,-mac_override,-wake_alarm,-block_suspend,-perfmon,-bpf,-checkpoint_restore,-mknod,-audit_control,-audit_read \
-    env -i container=other PATH=/usr/local/bin:/usr/bin LANG=en_US.UTF-8 \
+  exec setpriv --bounding-set="$fence" env -i container=other PATH=/usr/local/bin:/usr/bin LANG=en_US.UTF-8 \
     /usr/lib/systemd/systemd --system --unit=bed.target --show-status=no --log-target=journal'

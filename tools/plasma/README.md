@@ -9,7 +9,7 @@ P=/home/user/tools/plasma/plasma.sh
 
 $P start --size 1920x1080 --scale 1.5 --fresh    # waits for a place of window-slot, then takes about 12 s
 $P no-hdr                                        # before BAE is started natively, see below
-$P put some.aep movie.mp4 Documents              # files into the user's home
+$P put some.aep movie.mp4 Documents              # files into the user's home, which has the usual folders
 $P run bae /home/tester/Documents/some.aep       # native Wayland;  run --x11 bae ...  goes through XWayland
 $P windows; $P shot a.png; $P log                # what KWin knows, a picture, what BAE said
 $P stop
@@ -52,7 +52,7 @@ Outside run Xvfb (picture, keys and mouse by `import` and `xdotool`) and in it t
 - sway, because a nested KWin takes its scale only from the compositor around it; Weston 13 tells none, and Ubuntu's KWin 5.27 lacks a protocol that 6.8 wants.
 - `outer/for-kwin.c` corrects two faults of sway that KWin trips over: the picture stood still for ever, and a click could land where the pointer was before.
 - `nested/`: KWin's library as the image's makers build it from the same 6.8.4. Arch's own ends without a graphics card.
-- `bed/` is laid over the system at every start: units for the login and the loudspeaker, the scripts behind `run` and `windows`.
+- `bed/` is laid over the system at every start: units for the login and the loudspeaker, the scripts behind `run` and `windows`. `fence` lists the rights over the kernel that nothing in the root gets.
 - A change of these files counts from the next `start`. Replace them in one step (write beside, then `mv`): others may be running them.
 
 Memory: 0.8 GB for the session (1920x1080), with BAE 2.7 GB after its start and 4.2 GB after some work. Disk: 2.6 GB. `make-root.sh` was not run again from the download on after its last changes (it needs 5 GB for a while): `own` and `outer` were, `unpack`, `newer` and `nested` on small imitations.

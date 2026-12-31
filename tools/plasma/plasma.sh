@@ -72,13 +72,14 @@ system() {
   return 1
 }
 manager="user.slice/user-1000.slice/user@1000.service/init.scope"
-# Goes in as root. The process joins a group of the system first: a scope can only be made of processes in there.
+# Goes in as root, with no more rights over the kernel than the system itself has (the file fence: what is taken away).
+# The process joins a group of the system first: a scope can only be made of processes in there.
 enter() {
   local first join="init.scope"
   first="$(system)" || die "no session here (state folder $state): plasma.sh start"
   [[ "${1:-}" == --user ]] && { shift; [[ -d "$group/$manager" ]] || die "nobody is logged in: plasma.sh login"; join="$manager"; }
   ( cd /; echo "$BASHPID" >"$group/$join/cgroup.procs"
-    exec nsenter -t "$first" -m -p -n -i -u -C /usr/bin/env -i PATH=/usr/local/bin:/usr/bin LANG=en_US.UTF-8 HOME=/root TERM=dumb "$@" )
+    exec setpriv --bounding-set="$(<"$here/fence")" nsenter -t "$first" -m -p -n -i -u -C /usr/bin/env -i PATH=/usr/local/bin:/usr/bin LANG=en_US.UTF-8 HOME=/root TERM=dumb "$@" )
 }
 user() { enter --user /opt/testbed/as-user "$@"; }
 outer() { SWAYSOCK="$(cat "$state/short")/ipc" LD_LIBRARY_PATH="$P/outer/usr/lib/x86_64-linux-gnu" "$P/outer/usr/bin/swaymsg" -q "$@"; }
@@ -215,10 +216,11 @@ sh) user "$@" ;;
 root) enter "$@" ;;
 put)
   (($# > 1)) || die "put FILE... FOLDER"
-  first="$(system)" || die "no session here (state folder $state): plasma.sh start"
-  to="${*: -1}"; to="/proc/$first/root/home/tester/${to#/home/tester}"
-  mkdir -p "$to"; cp -r "${@:1:$#-1}" "$to/"
-  chown -R 1000:1000 "$to"
+  to="${*: -1}"; [[ $to == /* ]] || to="/home/tester/$to"
+  for f in "${@:1:$#-1}"; do [[ -e $f ]] || die "no file $f"; done
+  user mkdir -p "$to"
+  # Unpacked by the user himself: written from outside, it would follow a link that a program has laid in his folder.
+  for f in "${@:1:$#-1}"; do tar -C "$(dirname -- "$f")" -chf - -- "$(basename -- "$f")" | user tar -C "$to" -xf -; done
   ;;
 shot)
   system >/dev/null || die "no session here (state folder $state): plasma.sh start"
