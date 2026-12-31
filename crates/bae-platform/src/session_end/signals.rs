@@ -165,11 +165,12 @@ mod tests {
                 .stdout(Stdio::piped());
             change(&mut command);
             // (The tests may have been started like that themselves. And it ends with them, whatever
-            // ends them.)
+            // ends them, and after a minute.)
             // SAFETY: calls that are allowed there.
             unsafe {
                 command.pre_exec(move || {
                     libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
+                    libc::alarm(60);
                     for number in ALL {
                         let does = match ignored == Some(number) {
                             true => libc::SIG_IGN,

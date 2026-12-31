@@ -2,9 +2,9 @@
 //! it must not (SIGSEGV, SIGBUS) or gives up by itself (`abort`), or where a stack is full. No code
 //! of BAE's runs then, and what was not saved went with the process.
 //!
-//! The thread that crashed is held where it is, and another one saves what there is to save. Then
-//! the signal does what it would have done, at the same place: the system's own report of the
-//! crash (`coredumpctl`) says how it came to that.
+//! The thread that crashed is held where it is, and another one saves what there is to save, with
+//! memory of its own ([`super::heap`]). Then the signal does what it would have done, at the same
+//! place: the system's own report of the crash (`coredumpctl`) says how it came to that.
 
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::fmt;
@@ -60,7 +60,7 @@ struct Listens {
 
 static LISTENS: OnceLock<Listens> = OnceLock::new();
 static CRASHED: AtomicBool = AtomicBool::new(false);
-/// The thread that saves, once it does.
+/// The thread that saves, or waits for a crash.
 static SAVES: AtomicI32 = AtomicI32::new(0);
 static SAVED: AtomicBool = AtomicBool::new(false);
 
@@ -92,14 +92,23 @@ fn listen_for(held: Duration, saves: impl FnOnce(Fault) + Send + 'static) -> io:
     if LISTENS.set(listens).is_err() {
         return Err(io::ErrorKind::AlreadyExists.into());
     }
+    let (says, who) = std::sync::mpsc::channel();
     let thread = std::thread::Builder::new().name("bae-faults".into());
     thread.spawn(move || {
+        let number = this_thread();
+        let _ = says.send(number);
         if let Some(message) = Message::read_from(heard) {
-            SAVES.store(this_thread(), Ordering::Release);
+            let (signal, came_here) = (message.signal, message.number == number);
             saves(message.into());
             SAVED.store(true, Ordering::Release);
+            if came_here {
+                // SAFETY: this ends the process, as the signal was to.
+                unsafe { ends_by(signal) };
+            }
         }
     })?;
+    let who = who.recv().map_err(io::Error::other)?;
+    SAVES.store(who, Ordering::Release);
     for number in FAULTS {
         // SAFETY: a handler of the type that goes with its flags, which calls only what may be
         // called in one.
@@ -206,11 +215,12 @@ pub(super) unsafe extern "C" fn crashed(
     };
     // SAFETY: what the system says about the signal, and functions that may be called here.
     unsafe {
-        // (A program that is just being started is a copy of this one for a moment. And whoever
-        // saves cannot wait for itself.)
-        let number = this_thread();
-        if libc::getpid() == listens.process && SAVES.load(Ordering::Acquire) != number {
-            if !CRASHED.swap(true, Ordering::AcqRel) {
+        // (A program that is just being started is a copy of this one for a moment.)
+        if libc::getpid() == listens.process {
+            let number = this_thread();
+            let is_first = !CRASHED.swap(true, Ordering::AcqRel);
+            if is_first {
+                super::heap::leave();
                 let mut message = Message {
                     signal,
                     number,
@@ -222,8 +232,16 @@ pub(super) unsafe extern "C" fn crashed(
                 libc::write(listens.end, message, size_of::<Message>());
             }
             // Others may crash as well because of the first. They are held, too: the process would
-            // end with any of them.
-            let mut left = listens.held;
+            // end with any of them. (Whoever saves cannot wait for itself.)
+            let saves = SAVES.load(Ordering::Acquire) == number;
+            if saves && is_first && (*about).si_code <= 0 {
+                // Somebody sent the signal, and it came to this thread: it begins now.
+                return;
+            }
+            let mut left = match saves {
+                true => Duration::ZERO,
+                false => listens.held,
+            };
             while !SAVED.load(Ordering::Acquire) && !left.is_zero() {
                 let pause = libc::timespec {
                     tv_sec: 0,
@@ -239,13 +257,22 @@ pub(super) unsafe extern "C" fn crashed(
                 libc::sigaction(signal, &listens.before[which], null_mut());
             }
             // Somebody sent it.
-            Some(_) => {
-                libc::signal(signal, libc::SIG_DFL);
-                libc::raise(signal);
-            }
+            Some(_) => ends_by(signal),
             // `abort` ends the process itself after this.
             None => {}
         }
+    }
+}
+
+/// What the signal does where nobody handles it.
+///
+/// # Safety
+/// One of those that end the process. (It may be called anywhere.)
+unsafe fn ends_by(signal: c_int) {
+    // SAFETY: as the caller says.
+    unsafe {
+        libc::signal(signal, libc::SIG_DFL);
+        libc::raise(signal);
     }
 }
 
@@ -289,6 +316,23 @@ mod tests {
         }
     }
 
+    /// As a library does that writes beyond the end of its memory. The C library finds that out,
+    /// with the heap locked.
+    fn breaks_the_heap() {
+        // (It is of the same heap.)
+        *KEPT.lock().unwrap() = (0..1000).map(|n| format!("{n:040}")).collect();
+        // SAFETY: none. It crashes.
+        unsafe {
+            let at = std::hint::black_box(libc::malloc(50_000));
+            let next = at.byte_add(libc::malloc_usable_size(at));
+            next.cast::<usize>().write(usize::MAX);
+            std::hint::black_box(libc::malloc(50_000));
+        }
+    }
+
+    /// What there is to save.
+    static KEPT: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
     fn on_threads(does: impl Fn() + Copy + Send + 'static, names: &[&str]) {
         let threads: Vec<_> = (names.iter())
             .map(|name| std::thread::Builder::new().name((*name).into()))
@@ -315,16 +359,26 @@ mod tests {
                 touches();
             }
             std::thread::sleep(saves_for);
+            let mut kept = std::mem::take(&mut *KEPT.lock().unwrap());
+            kept.iter_mut().for_each(|one| one.push_str(" and more"));
+            drop(kept);
             println!("{} saved after {fault}", fault.thread);
         })
         .unwrap();
         match how.as_str() {
             "two at once" => on_threads(touches, &["one", "one"]),
             "aborts" => on_threads(|| std::process::abort(), &["gives up"]),
+            "breaks the heap" => on_threads(breaks_the_heap, &["writer"]),
             "is full" => on_threads(|| println!("{}", fills(&[1; 4096])), &["deep"]),
-            // SAFETY: a signal to this process.
+            // SAFETY: a signal to this process. (Which thread it comes to is the system's choice.)
             "is sent" => unsafe {
                 libc::kill(libc::getpid(), libc::SIGSEGV);
+                std::thread::sleep(Duration::from_secs(60));
+            },
+            // SAFETY: as above, to one thread of it.
+            "is sent to the one that saves" => unsafe {
+                let saves = SAVES.load(Ordering::Acquire);
+                libc::syscall(libc::SYS_tgkill, libc::getpid(), saves, libc::SIGSEGV);
                 std::thread::sleep(Duration::from_secs(60));
             },
             _ => on_threads(touches, &["library"]),
@@ -342,11 +396,13 @@ mod tests {
             rlim_cur: 0,
             rlim_max: 0,
         };
-        // SAFETY: calls that are allowed there. (Nobody wants its memory in a file.)
+        // SAFETY: calls that are allowed there. (Nobody wants its memory in a file, or waits for
+        // one that stands still.)
         unsafe {
             command.pre_exec(move || {
                 libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGKILL);
                 libc::setrlimit(libc::RLIMIT_CORE, &none);
+                libc::alarm(60);
                 Ok(())
             });
         }
@@ -367,8 +423,18 @@ mod tests {
                 "gives up saved after a crash in libc",
                 libc::SIGABRT,
             ),
+            (
+                "breaks the heap",
+                "writer saved after a crash in libc",
+                libc::SIGABRT,
+            ),
             ("is full", "deep saved after a crash in", libc::SIGABRT),
             ("is sent", "saved after a crash in", libc::SIGSEGV),
+            (
+                "is sent to the one that saves",
+                "bae-faults saved after a crash in",
+                libc::SIGSEGV,
+            ),
         ] {
             let ended = crash(how);
             let said = String::from_utf8_lossy(&ended.stdout);
