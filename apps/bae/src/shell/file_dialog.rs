@@ -107,9 +107,7 @@ impl FileDialog {
     }
 
     pub fn set_directory(mut self, folder: impl AsRef<Path>) -> Self {
-        let folder = folder.as_ref();
-        self.portal = self.portal.set_directory(folder);
-        self.directory = Some(folder.to_owned()).filter(|f| f.is_absolute());
+        self.directory = Some(folder.as_ref().to_owned()).filter(|f| f.is_absolute());
         self
     }
 
@@ -125,7 +123,7 @@ impl FileDialog {
         let dialog = self.with_a_title(Wanted::File);
         match dialog.with_kdialog(Wanted::File, &open) {
             Some(chosen) => chosen.into_iter().next(),
-            None => dialog.portal.pick_file(),
+            None => dialog.by_the_portal().pick_file(),
         }
     }
 
@@ -134,7 +132,7 @@ impl FileDialog {
         let dialog = self.with_a_title(Wanted::Files);
         match dialog.with_kdialog(Wanted::Files, &open) {
             Some(chosen) => Some(chosen).filter(|chosen| !chosen.is_empty()),
-            None => dialog.portal.pick_files(),
+            None => dialog.by_the_portal().pick_files(),
         }
     }
 
@@ -143,7 +141,7 @@ impl FileDialog {
         let dialog = self.with_a_title(Wanted::Folder);
         match dialog.with_kdialog(Wanted::Folder, &open) {
             Some(chosen) => chosen.into_iter().next(),
-            None => dialog.portal.pick_folder(),
+            None => dialog.by_the_portal().pick_folder(),
         }
     }
 
@@ -152,7 +150,7 @@ impl FileDialog {
         let dialog = self.with_a_title(Wanted::NewFile);
         match dialog.with_kdialog(Wanted::NewFile, &open) {
             Some(chosen) => chosen.into_iter().next(),
-            None => dialog.portal.save_file(),
+            None => dialog.by_the_portal().save_file(),
         }
     }
 
@@ -167,6 +165,14 @@ impl FileDialog {
             Wanted::Folder => tr("Select Folder"),
             Wanted::NewFile => tr("Save As"),
         })
+    }
+
+    /// The portal's, in the folder asked for or what is left of it: `zenity`, which rfd takes where
+    /// there is no portal, does not come at all for a folder that is not there (yet).
+    fn by_the_portal(self) -> rfd::FileDialog {
+        let folder = self.directory.and_then(|asked| one_there(vec![asked]));
+        // (An empty one is none.)
+        self.portal.set_directory(folder.unwrap_or_default())
     }
 
     /// What the user chose in `kdialog`'s dialog, nothing if they closed it. `None`: the portal's
@@ -195,9 +201,7 @@ impl FileDialog {
         let last = places.all();
         let last = [self.kind(wanted).as_str(), ""].map(|kind| last.get(kind).cloned());
         let folders = [self.directory.clone()].into_iter().chain(last).flatten();
-        let folders: Vec<_> = folders.collect();
-        within(LOOKS_WITHIN, move || folders.iter().find_map(|f| there(f)))
-            .flatten()
+        one_there(folders.collect())
             .or_else(bae_platform::dirs::home_dir)
             .unwrap_or_else(|| "/".into())
     }
@@ -416,11 +420,23 @@ fn folder_of(chosen: &Path, wanted: Wanted) -> &Path {
     }
 }
 
-/// `folder`, or the next one above it if it was deleted. (Of a disk that is not there any more
-/// nothing is near.)
-fn there(folder: &Path) -> Option<PathBuf> {
-    let near = folder.ancestors().take(3).find(|folder| folder.is_dir())?;
-    Some(near.to_owned())
+/// The first of `folders` that is there, or what is left of it.
+fn one_there(folders: Vec<PathBuf>) -> Option<PathBuf> {
+    let look = move || folders.iter().find_map(|f| there(f, Path::is_dir));
+    within(LOOKS_WITHIN, look).flatten()
+}
+
+/// `folder`, or the next one above it that `is_one`, if it was deleted. Of a disk that is not there
+/// any more nothing is near: above it are only the folders of other disks.
+fn there(folder: &Path, is_one: impl Fn(&Path) -> bool) -> Option<PathBuf> {
+    let near = folder.ancestors().take(3).find(|folder| is_one(folder))?;
+    let disks = ["/", "/mnt", "/media", "/run/media"].map(Path::new);
+    let of_disks = |one: &Path| {
+        one.parent()
+            .is_some_and(|above| disks[2..].contains(&above))
+    };
+    let is_near = near == folder || !disks.contains(&near) && !of_disks(near);
+    is_near.then(|| near.to_owned())
 }
 
 /// What `look` finds, if it does in time: a disk on another computer can take minutes to say that
@@ -879,8 +895,42 @@ mod tests {
         let asked = movies.clone().set_directory(given.join("gone"));
         assert_eq!(start(&asked, Wanted::NewFile), given);
         // One that is gone with all around it is none.
-        places.note(&movies.kind(Wanted::File), Path::new("/no/such/disk/films"));
+        let gone = Path::new("/no/such/disk/films");
+        places.note(&movies.kind(Wanted::File), gone);
         assert_eq!(start(&movies, Wanted::File), home);
+
+        // So it is with the portal's, which finds its last folder itself.
+        let portals = |asked: &Path| {
+            let dialog = a_dialog().set_directory(asked).by_the_portal();
+            format!("{dialog:?}")
+        };
+        let what_is_left = format!("starting_directory: Some({given:?})");
+        assert!(portals(&given.join("gone")).contains(&what_is_left));
+        assert!(portals(gone).contains("starting_directory: None"));
+    }
+
+    #[test]
+    fn of_a_folder_that_is_gone_the_one_above_is_left_but_not_that_of_its_disk() {
+        let there = |folder: &str, left: &str| {
+            let near = there(Path::new(folder), |one| one == Path::new(left));
+            near.map(|near| near.display().to_string())
+        };
+        let films = "/home/me/Films/2026/One";
+        for left in [films, "/home/me/Films/2026", "/home/me/Films"] {
+            assert_eq!(there(films, left).as_deref(), Some(left));
+        }
+        assert_eq!(there(films, "/home/me"), None);
+        for (gone, left) in [
+            ("/run/media/me/Disk/Films", "/run/media/me"),
+            ("/run/media/me/Disk", "/run/media"),
+            ("/media/me/Disk", "/media/me"),
+            ("/mnt/disk/Films", "/mnt"),
+            ("/disk/Films", "/"),
+        ] {
+            assert_eq!(there(gone, left), None, "{gone}");
+            // Who was in that one itself comes back to it.
+            assert_eq!(there(left, left).as_deref(), Some(left));
+        }
     }
 
     /// Not on two screens, nor with its buttons beyond the edge, also over a floating panel in

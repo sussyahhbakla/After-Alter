@@ -87,8 +87,8 @@ pub(super) fn files(parent: Option<&Arc<Window>>) -> FileDialog {
     #[cfg(target_os = "linux")]
     let parent = floating.as_ref().or(parent);
     let dialog = FileDialog::new();
-    match parent {
-        Some(window) => dialog.set_parent(&**window),
+    match parent.map(Arc::as_ref) {
+        Some(window) => dialog.set_parent(window),
         None => dialog,
     }
 }
