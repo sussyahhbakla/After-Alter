@@ -5,29 +5,19 @@
 #   tools/linux/package.sh --only-build    only builds it (`cargo xtask dist`)
 #   tools/linux/package.sh --version       only says which version the package gets
 # Options:
-#   --out FOLDER   where everything goes (<target folder>/package, which is emptied before)
+#   --out FOLDER   where everything goes. Without it: <target folder>/package, where nothing of
+#                  earlier runs stays but their .debug files
 #   --fat-lto      optimizes the whole program in one piece as Cargo.toml says. Without it: in
 #                  pieces, which takes less time and memory (about 5 GB)
-# There it puts the package, the archive for systems without pacman, the file that names what a crash
-# report lists (tools/crash/symbolize.py; to be kept, not to be installed) and SHA256SUMS.
+# There it puts the package, the archive for systems without pacman, SHA256SUMS and a file .debug that
+# names what a crash report lists (tools/crash/symbolize.py). That one is not installed. It fits this
+# build alone: keep it for as long as somebody uses the package.
 #
 # Needs on CachyOS and Arch: sudo pacman -S --needed base-devel git lld alsa-lib fontconfig rust
 # (not `rust` where rustup is). On Ubuntu and Debian, besides what BAE is built with:
 # sudo apt install makepkg fakeroot libarchive-tools zstd. It may run as root in a container.
 set -euo pipefail
 tree="$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)"
-from='' out='' only='' fat=''
-while (($#)); do
-  case "$1" in
-    --from) from="$(realpath -e "${2:?--from needs an archive}")" && shift ;;
-    --out) mkdir -p "${2:?--out needs a folder}" && out="$(realpath "$2")" && shift ;;
-    --only-build) only=build ;;
-    --version) only=version ;;
-    --fat-lto) fat=1 ;;
-    *) sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0" && exit $([[ $1 == -h || $1 == --help ]] && echo 0 || echo 2) ;;
-  esac
-  shift
-done
 
 say() { printf '\n== %s\n' "$*"; }
 fail() { printf 'package.sh: %s\n' "$*" >&2 && exit 1; }
@@ -36,6 +26,25 @@ has() {
   for tool in "$@"; do command -v "$tool" >/dev/null || missing+=("$tool"); done
   ((${#missing[@]} == 0)) || fail "not installed: ${missing[*]} (the beginning of $0 says how)"
 }
+
+from='' out='' only='' fat=''
+while (($#)); do
+  case "$1" in
+    --from)
+      [[ -f ${2:-} ]] || fail "--from needs an archive${2:+: $2 is none}"
+      from="$(realpath "$2")" && shift
+      ;;
+    --out)
+      [[ -n ${2:-} ]] || fail '--out needs a folder'
+      mkdir -p "$2" && out="$(realpath "$2")" && shift
+      ;;
+    --only-build) only=build ;;
+    --version) only=version ;;
+    --fat-lto) fat=1 ;;
+    *) sed -n '2,/^[^#]/s/^# \{0,1\}//p' "$0" && exit $([[ $1 == -h || $1 == --help ]] && echo 0 || echo 2) ;;
+  esac
+  shift
+done
 
 # When it was committed what BAE is made of, or now if there are changes since.
 changed="$(git -C "$tree" status --porcelain 2>/dev/null || echo 'not known')"
@@ -75,7 +84,6 @@ if [[ -z $from ]]; then
   target="$(cargo metadata --format-version 1 --no-deps | grep -o '"target_directory":"[^"]*"' | cut -d'"' -f4)"
   cargo xtask dist
   from="$target/dist/BAE-$base-x86_64-linux.tar.gz"
-  symbols="$target/dist/BAE-$base-x86_64-linux.debug"
   [[ $only != build ]] || exit 0
 fi
 has makepkg fakeroot bsdtar zstd
@@ -147,13 +155,18 @@ echo "$said, $(find "$inside/usr" -type f | wc -l) files, for glibc" \
   "$(objdump -T "$bae/bae" | grep -o 'GLIBC_2\.[0-9]*' | sort -uV | tail -1 | cut -d_ -f2) and newer"
 
 if [[ -z $out ]]; then
-  out="$target/package" && rm -rf "${out:?}" && mkdir -p "$out"
+  out="$target/package" && mkdir -p "$out"
+  find "$out" -mindepth 1 -maxdepth 1 ! -name '*.debug' -exec rm -rf {} +
 fi
 files=("$(basename "$package")" "$(basename "$from")")
 install -m644 "$package" "$work/${files[1]}" "$out/"
-if [[ -f ${symbols:-} ]]; then
+# (`cargo xtask dist` writes it with the archive, and replaces it with the next one of that version.)
+symbols="${from%.tar.gz}.debug"
+if [[ -f $symbols ]]; then
   files+=("bettereffects-cachyos-$version.debug")
   install -m644 "$symbols" "$out/${files[2]}"
+else
+  echo "note: crash reports of this package cannot be read: there is no $symbols"
 fi
 (cd "$out" && sha256sum "${files[@]}" >SHA256SUMS && ls -l "${files[@]}")
 say "done: sudo pacman -U $out/${files[0]}"
