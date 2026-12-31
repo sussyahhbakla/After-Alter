@@ -2,8 +2,9 @@
 
 use bae_platform::VersionedSettings;
 use serde::{Deserialize, Serialize};
-use winit::dpi::{LogicalSize, PhysicalPosition};
+use winit::dpi::{LogicalSize, PhysicalPosition, PhysicalSize};
 use winit::event_loop::ActiveEventLoop;
+use winit::monitor::MonitorHandle;
 use winit::window::{Window, WindowAttributes};
 
 /// File name in the state directory.
@@ -78,47 +79,102 @@ impl WindowState {
             attributes = attributes.with_position(PhysicalPosition::new(x, y));
         }
         if self.fullscreen {
+            // (X11 takes the one with the pointer otherwise.)
+            let monitor = self.position.filter(|_| cfg!(target_os = "linux"));
+            let monitor = monitor
+                .and_then(|at| (event_loop.available_monitors()).find(|m| Area::of(m).holds(at)));
             attributes =
-                attributes.with_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
+                attributes.with_fullscreen(Some(winit::window::Fullscreen::Borderless(monitor)));
         }
         attributes
     }
 
     /// Captures the current geometry. While maximized or full screen, the
     /// restored (normal) geometry is kept from `previous` so un-maximizing after
-    /// the next launch returns to the user's size.
+    /// the next launch returns to the user's size; its place only on the same monitor.
     pub fn capture(window: &Window, previous: &WindowState) -> WindowState {
         let maximized = window.is_maximized();
         let fullscreen = window.fullscreen().is_some();
         let minimized = window.is_minimized().unwrap_or(false);
         if maximized || fullscreen || minimized {
+            let several = window.available_monitors().count() > 1;
+            let monitor = window.current_monitor().filter(|_| several);
             return WindowState {
+                position: placed_on(monitor.map(|m| Area::of(&m)), previous.position),
                 maximized,
                 fullscreen,
-                ..previous.clone()
+                size: previous.size,
             };
         }
         let size = window.inner_size().to_logical::<f64>(window.scale_factor());
         WindowState {
             size: [size.width, size.height],
-            position: window.outer_position().ok().map(|p| [p.x, p.y]),
+            position: corner(window),
             maximized: false,
             fullscreen: false,
         }
     }
+
+    /// Has `window`, which filled the screen, go back where [`WindowState::capture`] found it
+    /// before. (winit does it, but takes the title bar of KWin 6 for none and puts it too low.)
+    #[cfg(target_os = "linux")]
+    pub fn put_back(&self, window: &Window) {
+        if let Some([x, y]) = self.position
+            && !self.maximized
+        {
+            window.set_outer_position(PhysicalPosition::new(x, y));
+        }
+    }
+}
+
+/// Where `window` is on the desktop, its title bar included.
+fn corner(window: &Window) -> Option<[i32; 2]> {
+    #[cfg(target_os = "linux")]
+    let corner = super::x11::corner(window);
+    #[cfg(not(target_os = "linux"))]
+    let corner = window.outer_position().ok();
+    corner.map(|p| [p.x, p.y])
+}
+
+/// Where a monitor is on the desktop, in pixels.
+#[derive(Clone, Copy, Debug)]
+struct Area {
+    corner: PhysicalPosition<i32>,
+    size: PhysicalSize<u32>,
+}
+
+impl Area {
+    fn of(monitor: &MonitorHandle) -> Self {
+        Area {
+            corner: monitor.position(),
+            size: monitor.size(),
+        }
+    }
+
+    /// Whether the title-bar area (top-left + 40 px) of a window at `position` is on it.
+    fn holds(&self, position: [i32; 2]) -> bool {
+        let Area { corner, size } = self;
+        let (x, y) = (i64::from(position[0]) + 40, i64::from(position[1]) + 20);
+        x >= i64::from(corner.x)
+            && y >= i64::from(corner.y)
+            && x < i64::from(corner.x) + i64::from(size.width)
+            && y < i64::from(corner.y) + i64::from(size.height)
+    }
 }
 
 fn on_some_monitor(event_loop: &ActiveEventLoop, x: i32, y: i32) -> bool {
-    event_loop.available_monitors().any(|monitor| {
-        let pos = monitor.position();
-        let size = monitor.size();
-        // Require the title-bar area (top-left + 40 px) to be visible.
-        let (x, y) = (i64::from(x) + 40, i64::from(y) + 20);
-        x >= i64::from(pos.x)
-            && y >= i64::from(pos.y)
-            && x < i64::from(pos.x) + i64::from(size.width)
-            && y < i64::from(pos.y) + i64::from(size.height)
-    })
+    (event_loop.available_monitors()).any(|monitor| Area::of(&monitor).holds([x, y]))
+}
+
+/// The place of a window that fills `monitor`, for the next launch: `position`, where it was
+/// before, or one on that monitor if it was on another. It would open there again otherwise.
+fn placed_on(monitor: Option<Area>, position: Option<[i32; 2]>) -> Option<[i32; 2]> {
+    match monitor {
+        Some(area) if !position.is_some_and(|at| area.holds(at)) => {
+            Some([area.corner.x + 40, area.corner.y + 40])
+        }
+        _ => position,
+    }
 }
 
 #[cfg(test)]
@@ -141,5 +197,23 @@ mod tests {
         file.save(&state).unwrap();
         assert_eq!(file.load().value, state);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Maximised on the second monitor, it came back on the first.
+    #[test]
+    fn a_window_that_filled_a_monitor_opens_there_again() {
+        let second = Area {
+            corner: PhysicalPosition::new(1920, -200),
+            size: PhysicalSize::new(2560, 1440),
+        };
+        let there = placed_on(Some(second), Some([100, 100]));
+        assert_eq!(there, Some([1960, -160]));
+        assert!(second.holds(there.unwrap()));
+        assert_eq!(placed_on(Some(second), None), there);
+        let own = Some([2000, 0]);
+        assert_eq!(placed_on(Some(second), own), own);
+        // There is only one.
+        assert_eq!(placed_on(None, own), own);
+        assert_eq!(placed_on(None, None), None);
     }
 }

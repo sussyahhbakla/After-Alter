@@ -122,7 +122,7 @@ fn desktop_unit(root: &ViewportInfo, zoom: f32) -> Option<f32> {
 }
 
 /// What egui knows of a window: its places on the desktop in the desktop's units.
-fn look_at(
+pub(super) fn look_at(
     info: &mut ViewportInfo,
     ctx: &egui::Context,
     window: &Window,
@@ -138,6 +138,22 @@ fn look_at(
             info.outer_rect = egui_winit::outer_rect_in_points(window, unit);
         }
     }
+    #[cfg(target_os = "linux")]
+    if let (Some(_), Some(frame)) = (info.outer_rect, super::x11::frame(window)) {
+        let unit = unit.unwrap_or_else(|| egui_winit::pixels_per_point(ctx, window));
+        let content = egui_winit::inner_rect_in_points(window, unit);
+        info.outer_rect = content.map(|content| with_frame(content, frame, unit));
+    }
+}
+
+/// `content` with what is around it ([`super::x11::frame`]), a unit of it being `unit` pixels.
+#[cfg(target_os = "linux")]
+fn with_frame(content: egui::Rect, frame: [u16; 4], unit: f32) -> egui::Rect {
+    let [left, right, above, below] = frame.map(|side| f32::from(side) / unit);
+    egui::Rect::from_min_max(
+        content.min - egui::vec2(left, above),
+        content.max + egui::vec2(right, below),
+    )
 }
 
 pub(super) type Shared = Rc<RefCell<Floats>>;
@@ -553,8 +569,9 @@ fn window_commands(
     let (commands, _recreate) = previous.patch(requested);
     // The dock saves the observed client size and outer position in this
     // pass. The next builder echoes both, even during a native frame drag.
+    // (A menu goes on asking for what it asked for.)
     #[cfg(any(windows, target_os = "linux"))]
-    {
+    if previous.override_redirect != Some(true) {
         if let Some(inner) = _info.inner_rect {
             previous.inner_size = Some(inner.size());
         }
@@ -598,10 +615,17 @@ fn make_window(
         }
     };
     #[cfg(target_os = "linux")]
+    let is_menu = builder.override_redirect == Some(true);
+    #[cfg(target_os = "linux")]
     let attributes = {
         use winit::platform::x11::{WindowAttributesExtX11 as _, WindowType};
-        let attributes =
-            super::window_system::named(attributes).with_x11_window_type(vec![WindowType::Utility]);
+        let type_ = match is_menu {
+            true => WindowType::PopupMenu,
+            false => WindowType::Utility,
+        };
+        let attributes = super::window_system::named(attributes)
+            .with_x11_window_type(vec![type_])
+            .with_override_redirect(is_menu);
         // A place that is not asked for from the start is not heeded.
         match corner {
             Some(at) => attributes.with_position(winit::dpi::PhysicalPosition::new(at.x, at.y)),
@@ -616,7 +640,9 @@ fn make_window(
             .context("cannot create the window")?,
     );
     #[cfg(target_os = "linux")]
-    {
+    if is_menu {
+        super::x11::fill(&window, ctx.global_style().visuals.window_fill());
+    } else {
         super::x11::set_icon(&window);
         super::x11::belong(&window, new.owner);
     }
@@ -796,6 +822,20 @@ mod tests {
             window_commands(&mut previous, builder, &ViewportInfo::default()).as_slice(),
             [ViewportCommand::OuterPosition(p)] if *p == Pos2::ZERO
         ));
+    }
+
+    /// On Plasma 6 a dragged panel came down a title bar lower than it was taken.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_title_bar_that_is_no_window_of_its_own_counts() {
+        let content = Rect::from_min_size(Pos2::new(240.0, 81.0), vec2(1440.0, 900.0));
+        let whole = with_frame(content, [0, 0, 28, 0], 1.0);
+        assert_eq!(whole.min, Pos2::new(240.0, 53.0));
+        assert_eq!(whole.max, content.max);
+        // At 150 %, with a border.
+        let whole = with_frame(content, [3, 6, 42, 9], 1.5);
+        assert_eq!(whole.min, content.min - vec2(2.0, 28.0));
+        assert_eq!(whole.max, content.max + vec2(4.0, 6.0));
     }
 
     #[test]

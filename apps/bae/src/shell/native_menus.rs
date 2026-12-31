@@ -10,7 +10,8 @@ use bae_ui::native_menu::Request;
 /// The menu ids of a popup's system menu lines: `ui.popup.<n>`.
 pub const POPUP: &str = "ui.popup.";
 
-/// Linux has no menus of the system for every program: none is asked for, the popups are drawn.
+/// Linux has no menus of the system for every program: on X11 BAE shows its own
+/// (`menu_windows`), elsewhere none is asked for and the popups are drawn.
 #[cfg(not(any(target_os = "macos", windows)))]
 pub fn show(_: &winit::window::Window, _: &Request, _: f32, _: &Keymap) -> (Vec<Vec<usize>>, bool) {
     (Vec::new(), false)

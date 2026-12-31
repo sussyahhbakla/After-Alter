@@ -8,12 +8,14 @@ use std::os::fd::AsRawFd as _;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use winit::dpi::PhysicalPosition;
 use winit::raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
 use winit::window::Window;
 use x11rb::connection::{Connection as _, RequestConnection as _};
 use x11rb::errors::ReplyError;
 use x11rb::protocol::xproto::{
-    Atom, AtomEnum, ConnectionExt as _, KeyButMask, PropMode, Window as Number,
+    Atom, AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, KeyButMask, PropMode,
+    Window as Number,
 };
 use x11rb::reexports::x11rb_protocol::{parse_display::parse_display, xauth::get_auth};
 use x11rb::rust_connection::{DefaultStream, PollMode, RustConnection, Stream};
@@ -34,6 +36,7 @@ const EXTENSIONS: [&str; 3] = ["RANDR", "XInputExtension", "XKEYBOARD"];
 x11rb::atom_manager! {
     Atoms: AtomsCookie {
         _MOTIF_WM_HINTS,
+        _NET_FRAME_EXTENTS,
         _NET_WM_ICON,
         _NET_WM_STATE,
         _NET_WM_STATE_MAXIMIZED_HORZ,
@@ -51,7 +54,7 @@ struct Server {
 
 enum State {
     Unasked,
-    Connected(Server),
+    Connected(Box<Server>),
     Silent { until: Instant },
 }
 
@@ -61,7 +64,7 @@ static STATE: Mutex<State> = Mutex::new(State::Unasked);
 pub(super) fn connect() -> bool {
     match Server::reached(FIRST_ANSWER_WITHIN) {
         Ok(server) => {
-            *STATE.lock().unwrap_or_else(|e| e.into_inner()) = State::Connected(server);
+            *STATE.lock().unwrap_or_else(|e| e.into_inner()) = State::Connected(Box::new(server));
             true
         }
         Err(error) => {
@@ -85,7 +88,7 @@ impl Server {
         let (tell, told) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("x11".to_owned())
-            .spawn(move || tell.send(Self::connect(within)))?;
+            .spawn(move || drop(tell.send(Self::connect(within))))?;
         told.recv_timeout(within)?
     }
 
@@ -137,6 +140,35 @@ pub(super) fn pointer() -> Option<(i16, i16, bool)> {
     })
 }
 
+/// How far the frame of `window` reaches around its content: to the left, to the right, above it
+/// (the title bar) and below, in pixels. Only where the window manager draws it without a window
+/// of its own around this one, as KWin 6 does: winit takes that for no frame most of the time
+/// (not while a menu lies over the corner), so count from the content there.
+pub(super) fn frame(window: &Window) -> Option<[u16; 4]> {
+    let window = number(window)?;
+    ask(|server| {
+        let (connection, extents) = (&server.connection, server.atoms._NET_FRAME_EXTENTS);
+        let around = connection.query_tree(window)?;
+        let frame = connection.get_property(false, window, extents, AtomEnum::CARDINAL, 0, 4)?;
+        let (around, frame) = (around.reply()?, frame.reply()?);
+        let sides = frame.value32().filter(|_| around.parent == server.root);
+        let sides = sides.into_iter().flatten().map(|side| side as u16);
+        Ok(sides.collect::<Vec<_>>().try_into().ok())
+    })?
+}
+
+/// The corner of `window` with its frame, where it is to be put again.
+pub(super) fn corner(window: &Window) -> Option<PhysicalPosition<i32>> {
+    let Some([left, _, above, _]) = frame(window) else {
+        return window.outer_position().ok();
+    };
+    let content = window.inner_position().ok()?;
+    Some(PhysicalPosition::new(
+        content.x - i32::from(left),
+        content.y - i32::from(above),
+    ))
+}
+
 /// Has `window`, not shown yet, belong to `owner` as Windows has it with an owned tool window:
 /// above it, minimised and back with it, not in the task bar, with no button but the one that
 /// closes it.
@@ -181,6 +213,21 @@ pub(super) fn maximize(window: &Window) {
     });
 }
 
+/// Has `window`, not shown yet, come in `color`: a menu would be black until its first picture is
+/// there.
+pub(super) fn fill(window: &Window, color: egui::Color32) {
+    let Some(window) = number(window) else { return };
+    let [red, green, blue, _] = color.to_array();
+    let pixel = u32::from_be_bytes([0, red, green, blue]);
+    let filled = ChangeWindowAttributesAux::new().background_pixel(pixel);
+    ask(|server| {
+        (server
+            .connection
+            .change_window_attributes(window, &filled)?)
+        .check()
+    });
+}
+
 /// Gives `window` BAE's icon: for its title bar, and wherever its entry in the menu of programs,
 /// which has one too, is not looked at or not installed.
 pub(super) fn set_icon(window: &Window) {
@@ -196,7 +243,8 @@ fn icon() -> Option<Vec<u32>> {
     // Six bytes, then sixteen about each picture: the last eight are its length and its place.
     const FILE: &[u8] = include_bytes!("../../../../assets/icons/app/bae.ico");
     let mut all = Vec::new();
-    for about in FILE.get(6..)?.chunks_exact(16).take(usize::from(FILE[4])) {
+    let (about, _) = FILE.get(6..)?.as_chunks::<16>();
+    for about in about.iter().take(usize::from(FILE[4])) {
         let number = |at: usize| {
             about[at..at + 4]
                 .iter()
@@ -210,7 +258,8 @@ fn icon() -> Option<Vec<u32>> {
         let mut rgba = vec![0; reader.output_buffer_size()?];
         let frame = reader.next_frame(&mut rgba).ok()?;
         all.extend([frame.width, frame.height]);
-        all.extend((rgba.chunks_exact(4)).map(|p| u32::from_be_bytes([p[3], p[0], p[1], p[2]])));
+        let (pixels, _) = rgba.as_chunks();
+        all.extend((pixels.iter()).map(|[r, g, b, a]| u32::from_be_bytes([*a, *r, *g, *b])));
     }
     Some(all)
 }
@@ -255,7 +304,7 @@ fn ask<T>(question: impl FnOnce(&Server) -> Result<T, ReplyError>) -> Option<T> 
         State::Connected(_) => {}
         State::Silent { until } if Instant::now() < *until => return None,
         State::Unasked | State::Silent { .. } => match Server::reached(ANSWER_WITHIN) {
-            Ok(server) => *state = State::Connected(server),
+            Ok(server) => *state = State::Connected(Box::new(server)),
             Err(error) => {
                 silent(&mut state, &error);
                 return None;
