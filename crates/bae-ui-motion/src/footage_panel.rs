@@ -376,6 +376,16 @@ const SOUND_MAX: Duration = Duration::from_secs(3);
 const STALLED: Duration = Duration::from_millis(300);
 
 impl Playing {
+    fn new(now: Instant, from: Time, range: TimeRange, repeat: bool) -> Self {
+        Self {
+            started: now,
+            heard: (Duration::ZERO, now),
+            from,
+            range,
+            repeat,
+        }
+    }
+
     /// The picture is where its sound is, of which `heard` was heard: what is played now is heard
     /// later, through a wireless headset by a fraction of a second. Without any, and when that
     /// ends or stops, it goes on by the clock.
@@ -432,14 +442,7 @@ impl FootagePanel {
         let repeat = options.repeat;
         s.sound_footage(cx, &f.asset, from, range, repeat);
         self.time = from;
-        let now = Instant::now();
-        self.playing = Some(Playing {
-            started: now,
-            heard: (Duration::ZERO, now),
-            from,
-            range,
-            repeat,
-        });
+        self.playing = Some(Playing::new(Instant::now(), from, range, repeat));
     }
 
     fn stop(&mut self, session: &SharedSession) {
@@ -450,14 +453,15 @@ impl FootagePanel {
 
     /// Advance the playing time; stops at the end unless the preview loops,
     /// and when the composition starts playing.
-    fn advance(&mut self, ui: &Ui, session: &SharedSession, f: &Footage) {
+    fn advance(&mut self, ui: &Ui, cx: &PanelContext<'_>, f: &Footage) {
+        let session = &common::session(cx.resources);
         let Some(play) = &mut self.playing else {
             return;
         };
         let duration = f.duration.unwrap_or(Time::ZERO);
-        let (stopped, heard) = {
+        let (stopped, heard, waits) = {
             let s = session.lock();
-            (s.is_playing(), s.footage_heard())
+            (s.is_playing(), s.footage_heard(), s.footage_waits())
         };
         if stopped || duration <= Time::ZERO {
             self.stop(session);
@@ -477,6 +481,13 @@ impl FootagePanel {
         }
         let rate = f.rate();
         self.time = rate.frame_to_time(rate.time_to_frame(t));
+        if waits {
+            // Its sound comes in here.
+            let (from, repeat) = (self.time, play.repeat);
+            let mut s = session.lock();
+            s.sound_footage(cx, &f.asset, from, range, repeat);
+            *play = Playing::new(Instant::now(), from, range, repeat);
+        }
         ui.ctx().request_repaint();
     }
 
@@ -569,7 +580,7 @@ impl Panel for FootagePanel {
             self.marks = None;
         }
         if let Some(f) = &footage {
-            self.advance(ui, &session, f);
+            self.advance(ui, cx, f);
         }
         let timed = footage.as_ref().is_some_and(Footage::timed);
         let bottom = BAR + if timed { RULER + EDIT } else { 0.0 };
@@ -1110,13 +1121,8 @@ mod tests {
         let start = Instant::now();
         // Where it is after so many milliseconds, when so much was heard.
         let run = |steps: &[(u32, Option<u32>)]| -> Vec<u128> {
-            let mut play = Playing {
-                started: start,
-                heard: (Duration::ZERO, start),
-                from: Time::ZERO,
-                range: TimeRange::new(Time::ZERO, Time::from_seconds(5.0)),
-                repeat: false,
-            };
+            let range = TimeRange::new(Time::ZERO, Time::from_seconds(5.0));
+            let mut play = Playing::new(start, Time::ZERO, range, false);
             let step = |&(now, heard): &(u32, Option<u32>)| {
                 let now = start + MS * now;
                 play.follow(now, heard.map(|heard| MS * heard));
