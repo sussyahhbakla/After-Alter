@@ -62,6 +62,10 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
         tracing::warn!("cannot create application directories: {error}");
     }
     tracing::info!("{}", bae_platform::version_line());
+    #[cfg(target_os = "linux")]
+    if let Some(files) = bae_platform::system::allow_open_files() {
+        tracing::info!("up to {files} files may be open");
+    }
 
     crash::install(CrashConfig {
         build: env!("BAE_BUILD_SHA").to_owned(),

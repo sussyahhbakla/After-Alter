@@ -20,6 +20,8 @@ mod agent_track;
 mod autosave;
 mod cep;
 mod collab;
+#[cfg(target_os = "linux")]
+mod computer_linux;
 mod document;
 mod emergency;
 mod expr_corpus;
@@ -75,6 +77,14 @@ pub fn main() -> ExitCode {
     {
         return expr_corpus::run(std::path::Path::new(directory));
     }
+    // (For a BAE that is gone: `message::watch`.)
+    #[cfg(target_os = "linux")]
+    if let [flag, text] = std::env::args_os().skip(1).collect::<Vec<_>>().as_slice()
+        && flag == bae_platform::message::SAY
+    {
+        bae_platform::message::say(bae_platform::APP_NAME, &text.to_string_lossy());
+        return ExitCode::SUCCESS;
+    }
     // Older versions display the install step's error text verbatim.
     #[cfg(windows)]
     if std::env::args_os().nth(1).as_deref()
@@ -82,7 +92,9 @@ pub fn main() -> ExitCode {
     {
         i18n::init_from_env();
     }
-    if let Some(done) = bae_update::step_if_asked(&this_product()) {
+    if bae_platform::SELF_UPDATE
+        && let Some(done) = bae_update::step_if_asked(&this_product())
+    {
         return done;
     }
     if std::env::args_os()
@@ -206,8 +218,13 @@ fn assemble_modules(mut builder: AppBuilder) -> AppBuilder {
         .add_module(model_cli::ModelCliModule)
         .add_module(mcp_cli::McpCliModule)
         // `bae pack`: one self-contained .baez (bae-package).
-        .add_module(pack_cli::PackCliModule)
-        .add_module(bae_update::UpdateCliModule(this_product))
+        .add_module(pack_cli::PackCliModule);
+    if bae_platform::SELF_UPDATE {
+        builder.add_module(bae_update::UpdateCliModule(this_product));
+    }
+    #[cfg(target_os = "linux")]
+    builder.add_module(computer_linux::ReportCliModule);
+    builder
         .add_module(bae_render::RenderModule)
         // Built-in effects (07) in the effect registries renderers and the UI read.
         .add_module(bae_effects::EffectsModule)
