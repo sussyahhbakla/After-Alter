@@ -134,6 +134,7 @@ const BAE_ONLY: &[&str] = &[
     // Window ▸ Activity Log (#1267).
     "shell.window.activity_log",
     // Help ▸ Check for Updates….
+    #[cfg(not(target_os = "linux"))]
     "shell.help.check_updates",
     // Window ▸ Plug-in Market….
     "shell.window.plugin_market",

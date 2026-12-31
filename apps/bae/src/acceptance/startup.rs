@@ -125,10 +125,49 @@ fn version_line_and_about() {
     let report = h.get_by_label(bae_ui::tr("Report a Problem...")).rect();
     click_at(&mut h, report.center());
     let asked = h.state_mut().workspace.take_settings_requests();
-    assert!(
+    assert_eq!(
         asked.contains(&crate::ui::about::REPORT.to_owned()),
+        bae_platform::links::TAKES_REPORTS,
         "{asked:?}"
     );
+}
+
+/// Where the project takes no reports of this build, one is shown to be copied: from the menu and
+/// from the page About, and the browser stays shut.
+#[test]
+fn a_problem_is_reported_in_a_window() {
+    if bae_platform::links::TAKES_REPORTS {
+        return;
+    }
+    let mut h = gui();
+    let _ = bae_platform::take_launches();
+    let shown = |h: &Ui| h.query_by_label(bae_ui::tr("Copy All")).is_some();
+    let feedback = bae_ui_motion::actions::ids::FEEDBACK;
+    h.state_mut().invoke(Invocation::new(feedback));
+    settle(&mut h);
+    assert!(shown(&h), "nothing came of the menu's");
+    assert!(h.state().workspace.modal_open(h.state().app.resources()));
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(!shown(&h));
+
+    h.state_mut().invoke(Invocation::new(ids::ABOUT));
+    settle(&mut h);
+    let report = h.get_by_label(bae_ui::tr("Report a Problem...")).rect();
+    click_at(&mut h, report.center());
+    let _ = h.state_mut().workspace.take_settings_requests();
+    settle(&mut h);
+    assert!(shown(&h), "nothing came of the page's");
+    let logs = h
+        .get_all_by_label(bae_ui::tr("Open Log Folder"))
+        .last()
+        .unwrap();
+    click_at(&mut h, logs.rect().center());
+    let asked = h.state_mut().workspace.take_settings_requests();
+    assert_eq!(asked, [crate::ui::about::LOGS]);
+    // Esc is for the window in front.
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(!shown(&h) && h.state().workspace.preferences_open());
+    assert_eq!(bae_platform::take_launches(), []);
 }
 
 #[test]

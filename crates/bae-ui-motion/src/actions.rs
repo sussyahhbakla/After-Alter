@@ -3526,7 +3526,8 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
             cx.invoke(bae_ui::action::ids::KEYBOARD_SHORTCUTS);
             return true;
         }
-        ids::FEEDBACK => {
+        // (Elsewhere the program shows the report itself.)
+        ids::FEEDBACK if bae_platform::links::TAKES_REPORTS => {
             let report = problem_report(cx.resources);
             bae_platform::open(std::path::Path::new(&report));
             return true;
