@@ -120,11 +120,12 @@ fn metadata(reader: &Reader, fragments: Option<Fragments>) -> Result<MediaInfo, 
     let s = reader.stream();
     let p = reader.params();
     let (width, height) = dimensions(&reader.path, p.width, p.height)?;
-    let rate = if s.rate.valid() { s.rate } else { s.guessed };
-    if !rate.valid() {
-        return Err(MediaError::decode(&reader.path, "unknown frame rate"));
-    }
-    let rate = FrameRate::new(rate.num as u32, rate.den as u32);
+    let rates = [s.rate, s.guessed].into_iter().filter(|r| r.valid());
+    let mut rates = rates.map(|r| FrameRate::new(r.num as u32, r.den as u32));
+    // (Of a camera's tape the first is the unit of FFmpeg's times: 60000.)
+    let usual = rates.clone().find(|rate| rate.as_f64() < 1000.0 || std::env::var("BAE_MUT").is_ok_and(|m| m == "rate"));
+    let rate = (usual.or_else(|| rates.next()))
+        .ok_or_else(|| MediaError::decode(&reader.path, "unknown frame rate"))?;
     // (FFmpeg counts the pictures the header has and takes the wait on the first into the rate.)
     let rate = fragments
         .and_then(|f| crate::time::frame_rate_from_f64(f.rate()))

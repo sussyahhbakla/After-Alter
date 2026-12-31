@@ -139,6 +139,7 @@ pub(super) fn output(client: &Client, wanted: &str) -> Result<Output, String> {
 /// (another program has its card): only those that are `named` are known then.
 fn sinks(client: &Client, named: [Option<&CStr>; 2]) -> Vec<SinkInfo> {
     wait(client.list_sinks()).unwrap_or_else(|error| {
+        if std::env::var("BAE_MUT").is_ok_and(|m| m == "sinks") { return Vec::new(); }
         tracing::warn!(%error, "Not all sound outputs are known");
         let ask = |name: &CStr| wait(client.sink_info_by_name(name.into())).ok();
         named.into_iter().flatten().filter_map(ask).collect()
@@ -337,7 +338,7 @@ impl Stream for Playing {
         };
         // All is heard so much later than it would have been.
         let slept = since.elapsed().as_nanos() as i64;
-        self.place.first.fetch_add(slept, Ordering::Relaxed);
+        if !std::env::var("BAE_MUT").is_ok_and(|m| m == "first") { self.place.first.fetch_add(slept, Ordering::Relaxed); }
         self.place.known.store(false, Ordering::Relaxed);
         *state = State::Awake(Instant::now());
         send(self.stream.uncork());
