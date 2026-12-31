@@ -374,6 +374,12 @@ fn field(
         }
         let response = character::combo(ui, shown, width, label);
         bae_ui::a11y::value_source(&response, bae_ui::a11y::VERBATIM_VALUE);
+        #[cfg(target_os = "linux")]
+        let response = if missing.is_some() && response.hovered() {
+            response.on_hover_text(project_fonts::with_stand_in(font).0)
+        } else {
+            response
+        };
         if response.clicked() {
             let picker = Picker {
                 text: shown.to_owned(),

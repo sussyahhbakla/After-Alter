@@ -46,9 +46,12 @@ pub(crate) fn installed(args: &Json) -> Result<Json, String> {
         // A font that is not installed goes by its PostScript name; the file
         // is the one its text is drawn with.
         let (family, style) = name.split_once('-').unwrap_or((name, "Regular"));
-        let mut d = fonts
-            .details_of(bae_motion::text::DEFAULT_FONT)
-            .unwrap_or_default();
+        let mut drawn = bae_motion::text::DEFAULT_FONT.to_owned();
+        #[cfg(target_os = "linux")]
+        if let Some((font, _)) = fonts.drawn_for(name) {
+            drawn = font;
+        }
+        let mut d = fonts.details_of(&drawn).unwrap_or_default();
         name.clone_into(&mut d.postscript_name);
         for field in [&mut d.family, &mut d.native_family] {
             family.clone_into(field);
