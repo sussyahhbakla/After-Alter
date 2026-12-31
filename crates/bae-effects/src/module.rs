@@ -38,6 +38,11 @@ pub struct EffectsModule;
 #[cfg(not(windows))]
 struct WarmUp;
 
+/// Set to 0, only the effects that are used are compiled. For trying BAE where the processor draws:
+/// there all of them take a minute at every start and 2 GB.
+#[cfg(not(windows))]
+const WARM_EFFECTS_ENV: &str = "BAE_WARM_EFFECTS";
+
 #[cfg(not(windows))]
 impl bae_gpu::WarmUp for WarmUp {
     fn name(&self) -> &str {
@@ -53,6 +58,9 @@ impl bae_gpu::WarmUp for WarmUp {
     }
 
     fn run(&self, gpu: &Arc<bae_gpu::GpuContext>) -> Result<(), String> {
+        if std::env::var_os(WARM_EFFECTS_ENV).is_some_and(|v| v == "0") {
+            return Ok(());
+        }
         crate::prewarm(gpu, bae_render::WorkFormat::Rgba16Float.texture_format())
             .map_err(|e| e.to_string())?;
         // 32 bpc projects work in RGBA32F when the GPU can filter and blend
