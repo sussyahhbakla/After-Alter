@@ -719,6 +719,41 @@ fn is_navigation(key: Key) -> bool {
 mod tests {
     use super::*;
 
+    /// Ctrl+Q in a floating panel closed that for good, besides asking whether to save; Ctrl+= in
+    /// a floating viewer made the whole interface larger.
+    #[test]
+    fn egui_has_no_keys_of_its_own() {
+        let ctx = egui::Context::default();
+        crate::theme::apply(&ctx);
+        let modifiers = Modifiers {
+            ctrl: !cfg!(target_os = "macos"),
+            mac_cmd: cfg!(target_os = "macos"),
+            command: true,
+            ..Modifiers::NONE
+        };
+        for key in [Key::Q, Key::Equals, Key::Plus, Key::Minus, Key::Num0] {
+            let pressed = egui::Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers,
+            };
+            for events in [vec![pressed], vec![]] {
+                let input = egui::RawInput {
+                    events,
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |_| {});
+                output.textures_delta.clear();
+                let asked = output.viewport_output.values().flat_map(|v| &v.commands);
+                let closes = |c: &egui::ViewportCommand| matches!(c, egui::ViewportCommand::Close);
+                assert!(!asked.clone().any(closes), "{key:?}");
+                assert_eq!(ctx.zoom_factor(), 1.0, "{key:?}");
+            }
+        }
+    }
+
     /// With a floating panel open, whose frame is within the main window's, Return did nothing in
     /// the quick search.
     #[test]
