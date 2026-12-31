@@ -3521,7 +3521,11 @@ impl Shell {
             Some(r) => crate::autosave::tell(r, failed_before, self.autosave.failures()),
             None => None,
         };
-        self.autosave.settle(&self.document);
+        // (After "Don't Save" the project is still open while the other one is read, and stays if that
+        // cannot be opened. Its copy is let go only with it.)
+        if !self.document.gives_up_changes() {
+            self.autosave.settle(&self.document);
+        }
         let mut next = self.autosave.deadline(&prefs);
         if self.document.is_saving() {
             self.auto_save_seconds = None;
