@@ -2573,6 +2573,9 @@ const UNREADABLE: &str = "The render stopped at frame {frame}: the footage “{f
 const LAYER_TOO_LARGE: &str = "The render stopped at frame {frame}: layer “{layer}” needs an image of {size}, and this graphics card makes them up to {limit} on a side. Make the layer or its effects smaller, or render at a lower resolution.";
 const NO_MEMORY: &str = "There is not enough graphics memory for frame {frame}, so the render stopped there. Close other programs that use the graphics card, render at a lower resolution, or turn off Enable Multi-Frame Rendering in Preferences > Memory & CPU, then render again.";
 const GPU_STOPPED: &str = "The GPU stopped drawing, so the frames would come out black. Save the project and restart BAE, then render again.";
+/// (The window gets the card back by itself.)
+const CARD_LOST: &str =
+    "The graphics card stopped responding, so the render stopped. Render again.";
 
 /// The output file to write (AE rules):
 /// - an empty one is refused (it would land in the process's working
@@ -3089,7 +3092,13 @@ pub(crate) fn run_worker(
                 match result {
                     Ok(status) => status,
                     Err(error) => {
-                        let message = failure_message(&error, tr);
+                        // (A lost graphics card shows up as errors of many kinds.)
+                        let of_card = matches!(error, RenderError::Gpu(_) | RenderError::Other(_));
+                        let message = if of_card && renderer.gpu().notice_loss() {
+                            tr(CARD_LOST).to_owned()
+                        } else {
+                            failure_message(&error, tr)
+                        };
                         cause = Some(error.to_string());
                         ItemStatus::Failed(message)
                     }
@@ -4641,6 +4650,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     (
         "The GPU stopped drawing, so the frames would come out black. Save the project and restart BAE, then render again.",
         "GPU 已停止绘制，渲染出来的帧会是全黑的。请保存项目、重新启动 BAE 后再渲染。",
+    ),
+    (
+        "The graphics card stopped responding, so the render stopped. Render again.",
+        "显卡停止了响应，渲染也停了。请再渲染一次。",
     ),
     (
         "The render stopped at frame {frame}: the footage “{file}” could not be read ({reason}). Check the file, or import it again, then render again.",
@@ -7325,6 +7338,17 @@ mod tests {
         .unwrap_err();
         assert!(error.to_string().contains("GPU stopped drawing"), "{error}");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        // The item says it in words that fit a card that is lost: BAE has it back by itself.
+        q.requeue(id);
+        assert!(q.begin());
+        let queue = SharedRenderQueue::default();
+        *queue.lock() = q;
+        let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
+        let evaluator = AnimEvaluator::new(None);
+        run_worker(&queue, &snapshot, gpu, &[], None, evaluator, None);
+        let status = queue.lock().items()[0].status.clone();
+        assert_eq!(status, ItemStatus::Failed(tr(CARD_LOST).to_owned()));
     }
 
     /// Export ▸ Play Sound When Render Finishes: the system's alert sound
