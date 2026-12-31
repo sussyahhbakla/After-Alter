@@ -267,12 +267,10 @@ impl FileDialog {
                 return None;
             }
             let (ended, ..) = show(self.not_here())?;
-            match ended.code() {
-                // Read. The dialog comes again.
-                Some(0) => {}
-                Some(_) => return None,
-                // Ended by somebody, like the dialog when the desktop does.
-                None => return Some(Vec::new()),
+            // Ended by somebody, like the dialog when the desktop does. (Else it was read, and the
+            // dialog comes again. It gives 0 for "OK", 2 for Escape and for its X.)
+            if ended.code().is_none() {
+                return Some(Vec::new());
             }
         }
         None
@@ -1243,21 +1241,20 @@ mod tests {
             );
             stand_in(folder, &script)
         };
-        let read = kdialog("exit 0");
-        let chosen = shown(&read, Wanted::Folder, folder);
-        assert_eq!(chosen, Some(vec![folder.to_owned()]));
-        let said = std::fs::read_to_string(&notes).unwrap();
-        assert_eq!(said.matches("dialog").count(), 3, "{said}");
-        assert_eq!(said.matches("not on this computer").count(), 2, "{said}");
+        // Closed with "OK", and with Escape or its X.
+        for closed in ["exit 0", "exit 2"] {
+            let chosen = shown(&kdialog(closed), Wanted::Folder, folder);
+            assert_eq!(chosen, Some(vec![folder.to_owned()]), "{closed}");
+            let said = std::fs::read_to_string(&notes).unwrap();
+            assert_eq!(said.matches("dialog").count(), 3, "{said}");
+            assert_eq!(said.matches("not on this computer").count(), 2, "{said}");
+            std::fs::remove_file(&notes).unwrap();
+        }
         // Ended with the desktop, while the box was open: nothing chosen, and nothing comes after.
-        std::fs::remove_file(&notes).unwrap();
         let ended = kdialog("kill -TERM $$");
         assert_eq!(shown(&ended, Wanted::Folder, folder), Some(Vec::new()));
         let said = std::fs::read_to_string(&notes).unwrap();
         assert_eq!(said.matches("dialog").count(), 1, "{said}");
-        // One without such a box: the desktop's own dialog is next.
-        let has_none = kdialog("exit 1");
-        assert_eq!(shown(&has_none, Wanted::Folder, folder), None);
     }
 
     /// A line in a menu of a panel's, or in one that opens beside that: one more picture is enough
