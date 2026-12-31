@@ -884,9 +884,10 @@ impl Device {
 
             // This error match is only about `DeviceErrors`. At this stage we do not care if
             // the wait succeeded or not, and the `Ok(bool)`` variant is ignored.
+            //
+            // BAE: the device is lost then; see below.
             if let Err(e) = wait_result {
-                let hal_error: WaitIdleError = self.handle_hal_error(e).into();
-                return (user_closures, Err(hal_error));
+                self.handle_hal_error(e);
             }
         }
 
@@ -897,9 +898,12 @@ impl Device {
         let fence_value_result = unsafe { self.raw().get_fence_value(self.fence.as_ref()) };
         let current_finished_submission = match fence_value_result {
             Ok(fence_value) => fence_value,
+            // BAE: a card that is gone works on nothing any more: all of it is over, as D3D12
+            // says by itself, and whoever waits for it is told. Upstream returns the error,
+            // and `wgpu::Device::poll` ends the program for it.
             Err(e) => {
-                let hal_error: WaitIdleError = self.handle_hal_error(e).into();
-                return (user_closures, Err(hal_error));
+                self.handle_hal_error(e);
+                crate::SubmissionIndex::MAX
             }
         };
 
@@ -5368,6 +5372,10 @@ impl Device {
                         Err(e) => {
                             break 'error e.into();
                         }
+                    }
+                    // BAE: the card may be gone by now (`Self::maintain`).
+                    if let Err(e) = self.check_is_valid() {
+                        break 'error e.into();
                     }
                 }
 

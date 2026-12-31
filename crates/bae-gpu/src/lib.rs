@@ -58,11 +58,13 @@ pub use context::{
     simulate_out_of_memory,
 };
 pub use memory::{
-    MEMORY_ENV, MEMORY_LOG, OnlyOnTheCard, in_computers_memory, made_in_computers_memory,
+    MEMORY_ENV, MEMORY_LOG, OnlyOnTheCard, in_computers_memory, lends, made_in_computers_memory,
     pretended_budget, pretended_card, small_card,
 };
-#[cfg(windows)]
-pub use memory::{lend, pretend_small_card};
+#[cfg(target_os = "linux")]
+pub use memory::{card_address, card_memory};
+#[cfg(any(windows, target_os = "linux"))]
+pub use memory::{lend, pretend_small_card, small_memory_blocks};
 pub use module::GpuModule;
 pub use native::{NativeApi, NativeDevice, NativeTexture};
 pub use pace::Pace;
@@ -76,6 +78,6 @@ pub use viewport::{ViewportTextureId, ViewportTextureRegistry};
 pub use warm_up::WarmUp;
 pub use wgpu;
 #[cfg(windows)]
-pub use wgpu_hal::dx12::{bake_fxc_into, set_fxc_cache_directory, small_memory_blocks};
+pub use wgpu_hal::dx12::{bake_fxc_into, set_fxc_cache_directory};
 pub use wgsl_pack::{Pack, Wgsl};
 pub use writes::{LaterWrites, Writes};

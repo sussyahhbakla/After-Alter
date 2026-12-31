@@ -39,6 +39,12 @@ const SMALL_BUFFER: u64 = 16 << 20;
 
 const SMALL_BLOCK: u64 = 32 << 20;
 
+/// So much of a card this process may have however little others leave of it, but no more
+/// than a quarter, where the kernel moves memory of theirs away for whoever draws: with Mesa's
+/// drivers for AMD and Intel. (NVIDIA's refuses.) Windows does the same for the program in
+/// front.
+const LEAST_ON_CARD: u64 = 1 << 30;
+
 /// So long a look at the heaps counts while there is plenty of room: asking takes as long as
 /// a few draws.
 const MOMENT: Duration = Duration::from_millis(10);
@@ -173,12 +179,14 @@ pub(super) struct Heap {
     pub(super) used: u64,
     /// What this process may have there, with that.
     pub(super) budget: u64,
+    /// What it gets whatever the budget is ([`LEAST_ON_CARD`]).
+    least: u64,
 }
 
 impl Heap {
     /// Whether `bytes` more stay within `percent` of the budget.
     fn has_room(&self, bytes: u64, percent: u64) -> bool {
-        self.used.saturating_add(bytes) < self.budget / 100 * percent
+        self.used.saturating_add(bytes) < self.budget.max(self.least) / 100 * percent
     }
 }
 
@@ -225,6 +233,7 @@ impl Heaps {
                 local: heap.flags.contains(vk::MemoryHeapFlags::DEVICE_LOCAL),
                 used,
                 budget,
+                least: 0,
             }
         });
         let kinds = base.memory_types_as_slice().iter();
@@ -234,6 +243,15 @@ impl Heaps {
                 .map(|kind| (kind.property_flags, kind.heap_index as usize))
                 .collect(),
             unified: software || is == vk::PhysicalDeviceType::INTEGRATED_GPU,
+        }
+    }
+
+    /// [`LEAST_ON_CARD`] of a card of `vendor` (Vulkan's number for who made it).
+    fn make_room(&mut self, vendor: u32) {
+        if !self.unified && matches!(vendor, AMD | INTEL) {
+            for heap in self.heaps.iter_mut().filter(|heap| heap.local) {
+                heap.least = LEAST_ON_CARD.min(heap.size / 4);
+            }
         }
     }
 
@@ -248,6 +266,7 @@ impl Heaps {
         let used: u64 = self.of_the_card().map(|heap| heap.used).sum();
         for heap in self.heaps.iter_mut().filter(|heap| heap.local) {
             heap.budget = heap.budget.min(bytes.saturating_sub(used - heap.used));
+            heap.least = heap.least.min(heap.budget);
         }
     }
 
@@ -405,17 +424,22 @@ pub struct CardMemory {
     pub used: u64,
     /// What this process may have of it, with that; all of it where the driver does not tell.
     pub budget: u64,
+    /// What it gets even where others leave less: the kernel makes room for it. 0 where it does
+    /// not.
+    pub least: u64,
 }
+
+const AMD: u32 = 0x1002;
+const INTEL: u32 = 0x8086;
 
 impl Heaps {
     /// `vendor`: Vulkan's number for who made the card.
     fn card(&self, vendor: u32) -> CardMemory {
-        const AMD: u32 = 0x1002;
-        const INTEL: u32 = 0x8086;
         let memory = |heap: &Heap| CardMemory {
             total: heap.size,
             used: heap.used,
             budget: heap.budget,
+            least: heap.least,
         };
         // Theirs say how much is in the window and how much beside it. NVIDIA's (and Mesa's
         // for NVIDIA's cards) say how much the card has, and the window once more.
@@ -427,6 +451,7 @@ impl Heaps {
                     total: all.total + one.total,
                     used: all.used + one.used,
                     budget: all.budget + one.budget,
+                    least: all.least + one.least,
                 })
         } else {
             let largest = self.of_the_card().max_by_key(|heap| heap.size);
@@ -440,12 +465,19 @@ struct Driver {
     instance: Arc<super::InstanceShared>,
     device: vk::PhysicalDevice,
     is: vk::PhysicalDeviceType,
+    vendor: u32,
     /// It has `VK_EXT_memory_budget`.
     tells: bool,
 }
 
 impl Driver {
     fn look(&self) -> Heaps {
+        let mut heaps = self.heaps();
+        heaps.make_room(self.vendor);
+        heaps
+    }
+
+    fn heaps(&self) -> Heaps {
         let mut said = vk::PhysicalDeviceMemoryBudgetPropertiesEXT::default();
         let ours = |heap: usize| OURS[heap].load(Ordering::Relaxed);
         if let Some(functions) = &self.instance.get_physical_device_properties {
@@ -472,6 +504,7 @@ impl super::Adapter {
             instance: Arc::clone(&self.instance),
             device: self.raw,
             is: self.phd_capabilities.properties().device_type,
+            vendor: self.phd_capabilities.properties().vendor_id,
             tells: self
                 .phd_capabilities
                 .supports_extension(ext::memory_budget::NAME),
@@ -480,9 +513,8 @@ impl super::Adapter {
 
     /// What the card has of memory, and how much of it is in use, now.
     pub fn card_memory(&self) -> CardMemory {
-        self.driver()
-            .look()
-            .card(self.phd_capabilities.properties().vendor_id)
+        let driver = self.driver();
+        driver.look().card(driver.vendor)
     }
 
     /// The memories there are, for the log.
@@ -644,7 +676,13 @@ impl Allocator {
                 }
             }
         }
-        log::warn!(
+        // (Whoever wants it only on the card has other ways, and goes them many times a frame.)
+        let level = match ONLY_ON_THE_CARD.get() {
+            true => log::Level::Debug,
+            false => log::Level::Warn,
+        };
+        log::log!(
+            level,
             "Allocation would result in an OOM condition\n\
             Request: {asked:?} for {name}\n\
             Memory: {}",
@@ -938,6 +976,41 @@ mod tests {
         );
     }
 
+    /// Where the kernel moves others' memory away BAE takes some of the card however full it is,
+    /// and not more: what goes beyond that is in the computer's.
+    #[test]
+    fn a_card_whose_kernel_makes_room_is_never_full() {
+        let rules = Rules {
+            lent: 9999 * MIB,
+            ..RULES
+        };
+        let texture = |heaps: &Heaps| {
+            let places = tried(heaps, &rules, Purpose::Gpu, 60, false);
+            places.first().copied()
+        };
+        let full = [(160, 160), (400, 12000), (0, 0)];
+        let mut card = amd(&full);
+        assert_eq!(texture(&card), Some((2, true)));
+        card.make_room(AMD);
+        assert_eq!(texture(&card), Some((0, false)));
+        let mib = |bytes: u64| bytes >> 20;
+        let memory = card.card(AMD);
+        assert_eq!((mib(memory.budget), mib(memory.least)), (160, 1024 + 64));
+        // It has that much.
+        let mut card = amd(&[(960, 960), (400, 12000), (0, 0)]);
+        card.make_room(AMD);
+        assert_eq!(texture(&card), Some((2, true)));
+        // NVIDIA's refuses.
+        let mut card = nvidia(&full);
+        card.make_room(0x10de);
+        assert_eq!(texture(&card), Some((0, true)));
+        // A smaller card is said to have no more than it has.
+        let mut card = amd(&[(0, 7936), (0, 12000), (0, 256)]);
+        card.make_room(AMD);
+        card.pretend(200 * MIB, 0);
+        assert_eq!(mib(card.heaps[0].least), 200);
+    }
+
     /// The last 256 MiB of a card are in its window.
     #[test]
     fn a_window_that_is_part_of_the_card_is_used_too() {
@@ -1075,6 +1148,7 @@ mod tests {
             total: total * MIB,
             used: used * MIB,
             budget: budget * MIB,
+            least: 0,
         };
         assert_eq!(card, mib(8192, 500, 7000));
         assert_eq!(amd(&said).card(0x1002), mib(8192, 510, 7200));
