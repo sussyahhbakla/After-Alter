@@ -19,4 +19,7 @@ git -C "$main" worktree add -q -B "work/$name" "$wt" "$start"
 mapfile -t changed < <(git -C "$wt" diff --name-only "$(cat $warm/commit)" HEAD)
 python3 /home/user/tools/times.py set "$wt" "$warm/times" "${changed[@]}"
 /home/user/tools/mount_target.sh "$name" "$wt/target"
+# bae-shell is compiled from apps/bae/src, outside of its own folder: its record names those files in /home/user/wt/aa, so a change to them here
+# would not be noticed, and tests would go on with the old program. Without the record it is compiled at the first use, and has one of its own then.
+rm -rf "$wt"/target/debug/build/bae-shell/*/fingerprint
 echo "$wt is ready (branch work/$name)"

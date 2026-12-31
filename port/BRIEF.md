@@ -37,6 +37,8 @@ what you deliver: a fault you leave is a fault they hit. Quality before speed.
   ready in 7 seconds with 0.8 GB instead of 68 seconds and 3 GB; what is used is compiled when it is used. `tools/linux/window.sh`
   and the Plasma bed's `run` set it. Who opens windows often and has an older start does well to `git merge cachyos` once
   (nothing else is new there); BAE then needs no `window-slot` any more. For what is about the start itself leave it out.
+- **A trap:** `bae-shell` is compiled from `apps/bae/src`, outside of its own folder. In a checkout made before 17:00 UTC cargo may look at those files in `/home/user/wt/aa` instead of yours and take a change for none; tests then
+  pass or fail with the old program. When you changed something below `apps/bae/src` and cargo does not say `Compiling bae-shell`, run `rm -rf target/debug/build/bae-shell/*/fingerprint` in your checkout and build again.
 - The queues (`cargo`, `window-slot`) now serve whoever has waited longest; a third window has a place while 6 GB of memory are free.
 - Scratch files: `/home/user/tmp/<name>/`. Do not fill the disk (`df -h /home/user`): go on building down to 4 GB, a job
   clears up behind you; below that wait a few minutes and say so in your report.
