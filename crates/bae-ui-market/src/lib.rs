@@ -54,7 +54,8 @@ pub fn register_words() {
     bae_ui::i18n::register(words::ZH);
 }
 
-fn is_package(path: &std::path::Path) -> bool {
+/// Whether the file is a plug-in's package.
+pub fn is_package(path: &std::path::Path) -> bool {
     path.extension()
         .is_some_and(|e| e.eq_ignore_ascii_case("baeplugin"))
 }
@@ -85,13 +86,23 @@ impl DialogHost for Host {
             let paths = i.raw.dropped_files.iter().map(|f| f.path().to_owned());
             paths.filter(|p| is_package(p)).collect::<Vec<_>>()
         });
-        if !dropped.is_empty() {
-            service.state().show_installed = true;
-            let bae_ui::Invocation { id, params } = bae_ui::Invocation::plugin_market();
+        if let Some(bae_ui::Invocation { id, params }) = install(&service, dropped) {
             cx.invoke_with(&id, params);
         }
-        for path in dropped {
-            service.install_file(path);
-        }
     }
+}
+
+/// Installs the packages, which the user dropped or opened; what shows them in the market.
+pub fn install(
+    service: &Arc<Service>,
+    packages: Vec<std::path::PathBuf>,
+) -> Option<bae_ui::Invocation> {
+    if packages.is_empty() {
+        return None;
+    }
+    service.state().show_installed = true;
+    for path in packages {
+        service.install_file(path);
+    }
+    Some(bae_ui::Invocation::plugin_market())
 }

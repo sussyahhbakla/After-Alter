@@ -418,6 +418,8 @@ pub struct SettingsDialog {
     greyed_buttons: Vec<String>,
     /// Buttons that are not drawn.
     left_out: Vec<String>,
+    /// Pages that are not there, by id.
+    pages_out: &'static [&'static str],
     /// Values the host fills in for `<…>` placeholders ([`Self::set_info`]).
     infos: Vec<(String, String)>,
     /// The rows of the tables the host fills, by the table's label; and which row of which
@@ -496,6 +498,18 @@ impl SettingsDialog {
     pub fn without_buttons(mut self, ids: &[&str]) -> Self {
         self.left_out = ids.iter().map(|s| (*s).to_owned()).collect();
         self
+    }
+
+    /// Pages this host has no use for: they are not in the list. What the user set on them stays in
+    /// the file.
+    pub fn without_pages(mut self, ids: &'static [&'static str]) -> Self {
+        self.pages_out = ids;
+        self
+    }
+
+    /// Whether the page is in the list.
+    fn has(&self, page: usize) -> bool {
+        !self.pages_out.contains(&PAGES[page].id)
     }
 
     /// Greys a host button (`false`) or enables it again (`true`).
@@ -583,6 +597,7 @@ impl SettingsDialog {
     pub fn open(&mut self, page: Option<&str>, current: &Preferences) {
         self.page = page
             .and_then(|id| PAGES.iter().position(|p| p.id == id))
+            .filter(|page| self.has(*page))
             .unwrap_or(0);
         self.listed = None;
         self.draft = current.clone();
@@ -805,11 +820,15 @@ impl SettingsDialog {
         });
         // Previous / Next wrap around and are never disabled (AE 26).
         let n = PAGES.len();
+        let next = |page: usize, by: usize| {
+            let mut after = (1..=n).map(|i| (page + i * by) % n);
+            after.find(|page| self.has(*page)).unwrap_or(page)
+        };
         match clicked.iter().position(|c| *c) {
             Some(0) => outcome = Outcome::Ok(self.draft.clone()),
             Some(1) => outcome = Outcome::Cancel,
-            Some(2) => self.page = (self.page + n - 1) % n,
-            Some(3) => self.page = (self.page + 1) % n,
+            Some(2) => self.page = next(self.page, n - 1),
+            Some(3) => self.page = next(self.page, 1),
             _ => {}
         }
         outcome
@@ -817,6 +836,9 @@ impl SettingsDialog {
 
     fn page_list(&mut self, ui: &mut Ui) {
         for (i, page) in PAGES.iter().enumerate() {
+            if !self.has(i) {
+                continue;
+            }
             let selected = i == self.page;
             let size = vec2(ui.available_width(), LIST_ROW);
             let (rect, resp) = ui.allocate_exact_size(size, egui::Sense::click());

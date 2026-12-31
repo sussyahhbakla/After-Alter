@@ -41,6 +41,8 @@ mod classic_effects;
 mod collab_faces;
 mod comp_navigation;
 mod corpus;
+#[cfg(target_os = "linux")]
+mod desktop_linux;
 #[cfg(target_os = "macos")]
 mod dialogs;
 mod essential_graphics;

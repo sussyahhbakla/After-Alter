@@ -369,7 +369,9 @@ fn facts_ui(ui: &mut Ui, listing: &Listing, release: &Release, category: Option<
             {
                 ui.ctx().open_url(egui::OpenUrl::new_tab(source));
             }
-            if widgets::link(ui, tr("Report a Problem")).clicked() {
+            if bae_platform::links::TAKES_REPORTS
+                && widgets::link(ui, tr("Report a Problem")).clicked()
+            {
                 ui.ctx()
                     .open_url(egui::OpenUrl::new_tab(report(&listing.id)));
             }
