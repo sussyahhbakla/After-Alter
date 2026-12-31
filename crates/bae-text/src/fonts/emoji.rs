@@ -157,8 +157,10 @@ impl FontSystem {
 
     /// The family of the system's emoji; `None`: it has none in colours.
     pub(crate) fn emoji_font(&mut self) -> Option<String> {
-        self.known_first(GenericFamily::Emoji, |font| {
-            has_pictures(font) && font.charmap().map('\u{1f600}').is_some()
+        self.known_first(GenericFamily::Emoji, |fonts| {
+            fonts.first_with(GenericFamily::Emoji, |font| {
+                has_pictures(font) && font.charmap().map('\u{1f600}').is_some()
+            })
         })
     }
 
@@ -170,7 +172,7 @@ impl FontSystem {
             return None;
         }
         self.first_with(GenericFamily::SansSerif, |font| {
-            !has_pictures(font) && font.charmap().map(ch).is_some()
+            !has_pictures(font) && stand_in::draws(font, ch)
         })
     }
 }
@@ -261,6 +263,20 @@ mod tests {
                 assert_eq!(drawn(&mut fonts, text, font), expected, "{text} in {font}");
             }
         }
+    }
+
+    /// A font of emoji that is missing is as good as there: its emoji are drawn in colours. Without
+    /// any other it is missed.
+    #[test]
+    fn emoji_are_drawn_for_a_missing_font_of_theirs() {
+        let mut fonts = fonts();
+        for font in [EMOJI, "SegoeUIEmoji", "AppleColorEmoji"] {
+            let drawn = fonts.drawn_for(font);
+            assert_eq!(drawn, Some(("BAEFixtureEmoji".to_owned(), true)), "{font}");
+            let mut none = FontSystem::without_system_fonts();
+            assert_eq!(none.drawn_for(font), None, "{font}");
+        }
+        assert_eq!(fonts.drawn_for("BAEFixtureEmoji"), None, "it is there");
     }
 
     /// Saved for After Effects, emoji are under the font it has for them, also where the letters around

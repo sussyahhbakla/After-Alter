@@ -13,6 +13,8 @@ pub struct Made<'a> {
     pub signs: &'a str,
     /// How much of a column each character takes, in 1/1000 em.
     pub advance_down: Option<u16>,
+    /// It has no outlines, as a font of bitmaps for terminals.
+    pub empty: bool,
 }
 
 impl Made<'_> {
@@ -37,7 +39,7 @@ impl Made<'_> {
         let mut loca = Table::default();
         for glyph in 0..=glyphs {
             loca.words(&[(glyf.0.len() / 2) as u16]);
-            if glyph >= 2 && glyph < glyphs {
+            if glyph >= 2 && glyph < glyphs && !self.empty {
                 glyf.bytes(&outline.0);
             }
         }
