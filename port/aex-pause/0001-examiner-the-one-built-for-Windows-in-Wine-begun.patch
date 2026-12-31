@@ -1,0 +1,72 @@
+From bb4250e8f78dabb8d41663d577b3c5026014d1e1 Mon Sep 17 00:00:00 2001
+From: Claude <noreply@anthropic.com>
+Date: Thu, 31 Dec 2026 14:56:53 +0000
+Subject: [PATCH] examiner: the one built for Windows, in Wine (begun)
+
+Saved when the work on this part was paused; not finished.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01UHTcVzaKJ3eDpYB5siTZ1m
+---
+ tools/aex-examiner/run.py | 24 +++++++++++++++---------
+ 1 file changed, 15 insertions(+), 9 deletions(-)
+
+diff --git a/tools/aex-examiner/run.py b/tools/aex-examiner/run.py
+index 153a190..0edc68b 100644
+--- a/tools/aex-examiner/run.py
++++ b/tools/aex-examiner/run.py
+@@ -8,7 +8,8 @@ and says where their answers differ.
+     run.py diff [part of a name ...]      where they differ (known.tsv: what was looked at)
+     run.py keep                           After Effects' answers to tests/examiner/ae-26.2.1.tsv
+ 
+-`<library>`: the examiner as cargo built it. Answers go to $EXAMINER_WORK (target/examiner).
++`<library>`: the examiner as cargo built it. On Linux the one for Windows (examiner.dll of `tools/linux/build_runner.sh --samples`),
++which runs in Wine with that runner. Answers go to $EXAMINER_WORK (target/examiner).
+ """
+ import collections
+ import json
+@@ -75,6 +76,17 @@ def bundle(library):
+     return folder
+ 
+ 
++def installed(library):
++    """A folder of plug-ins with the examiner: a `.aex` where it was built for Windows."""
++    if pathlib.Path(library).suffix.lower() not in (".dll", ".aex"):
++        return bundle(library)
++    folder = work / "plug-ins"
++    shutil.rmtree(folder, ignore_errors=True)
++    folder.mkdir(parents=True)
++    shutil.copy(library, folder / f"{NAME}.aex")
++    return folder
++
++
+ def answers(host):
+     folder = work / host
+     shutil.rmtree(folder, ignore_errors=True)
+@@ -123,13 +135,7 @@ def counted(folder):
+ 
+ 
+ def bae(library, program, runner):
+-    if sys.platform != "win32":
+-        plug_ins = bundle(library)
+-    else:
+-        plug_ins = work / "plug-ins"
+-        shutil.rmtree(plug_ins, ignore_errors=True)
+-        plug_ins.mkdir(parents=True)
+-        shutil.copy(library, plug_ins / f"{NAME}.aex")
++    plug_ins = installed(library)
+     folder, project = answers("bae"), work / "examiner.bae"
+     project.unlink(missing_ok=True)
+     home = work / "home"
+@@ -173,7 +179,7 @@ def bae(library, program, runner):
+ 
+ def used(library, program, runner):
+     """The rest: what is asked while the user changes a parameter (`program`: the tests of apps/bae)."""
+-    plug_ins, folder = bundle(library), work / "bae"
++    plug_ins, folder = installed(library), work / "bae"
+     folder.mkdir(parents=True, exist_ok=True)
+     text = scene(False, False)
+     (work / "scene.js").write_text("\n".join(line for line in text.splitlines() if not line.startswith("function CHANGE") and not line.startswith("function DRAW")), encoding="utf-8")
+-- 
+2.43.0
+

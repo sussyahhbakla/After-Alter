@@ -39,6 +39,9 @@ check of the session (auto mode) had refused it. Task sheet `port/packages/aex.m
 `port/aex.js`: foundation on `work/aex`, then `aex-install`, `aex-windows` and `aex-real` at the same time, put together, checked, repaired.
 It is not needed for the first version the owner installs; it comes in as soon as it is good.
 
+**Paused at 14:57 UTC**, because the disk was full and the first version needs the processors: part A (the foundation, `work/aex`, last commit 14fbbcd) is finished
+and reported (`port/aex-pause/foundation-report.md`); B1 to B3 had run for six minutes only. Go on when the first round is merged: `port/aex-pause/README.md` says how.
+
 ## To go on from here on another machine
 
 ```sh

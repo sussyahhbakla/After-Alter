@@ -30,7 +30,7 @@ save_notes() {
   local from=$state/notes tree
   rm -rf "$state/notes" && mkdir -p "$from/port" "$from/tools" "$from/workflows" &&
     cp /home/user/port/README.md "$from/" &&
-    cp -r /home/user/port/{BRIEF.md,port_package.js,aex.js,packages,audit} "$from/port/" &&
+    cp -r /home/user/port/{BRIEF.md,port_package.js,aex.js,packages,audit,aex-pause} "$from/port/" &&
     tar -c -C /home/user/tools --exclude=./media --exclude=./slots --exclude='*.lock' --exclude=__pycache__ . | tar -x -C "$from/tools" &&
     cp /root/.claude/projects/-home-user/*/workflows/scripts/*.js "$from/workflows/" &&
     mkdir -p "$from/deblur" && cp -r /home/user/tmp/deblur/lab/src "$from/deblur/" ||     # the experiments for Camera-Shake Deblur
