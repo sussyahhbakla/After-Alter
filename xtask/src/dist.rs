@@ -5,7 +5,8 @@
 //!   (project folder, shown as one document) and `.baez` (packed project) document types.
 //! - Windows: `BAE-<version>-<arch>-windows/` and a zip of its contents. `bae.exe` must carry
 //!   the app icon and version information (linked in by `apps/bae/build.rs`).
-//! - Linux: `BAE-<version>-<arch>-linux/` and a `.tar.gz` of it.
+//! - Linux: `BAE-<version>-<arch>-linux/` and a `.tar.gz` of it, with the libraries of FFmpeg
+//!   that read movies. `packaging/arch` makes the package for pacman of it.
 //!
 //! Sizes are compared with the `app-bundle` and `installer` budgets; they fail the task only
 //! once those budgets are marked `enforced` in `tools/size-budget/budget.toml`.
@@ -21,6 +22,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, System, ZipWriter};
 
 use crate::dmg;
+use crate::ffmpeg;
 use crate::icon;
 use crate::size::Budgets;
 use crate::util::{
@@ -29,11 +31,13 @@ use crate::util::{
 
 const USAGE: &str = "\
 Usage: cargo xtask dist [--target <triple>] [--no-build] [--official] [--for-trying-updates]
+                        [--without-ffmpeg]
 
 Builds `bae` in release mode and packages it into <target-dir>/dist/:
   macOS    BAE.app (ad-hoc signed, not notarized) and BAE-<version>-<arch>-macos.dmg
   Windows  BAE-<version>-<arch>-windows.zip (bae.exe, LICENSE, README.md)
-  Linux    BAE-<version>-<arch>-linux.tar.gz (bae, install.sh, icons, list entry, file types)
+  Linux    BAE-<version>-<arch>-linux.tar.gz (bae, install.sh, icons, list entry, file types, and
+           FFmpeg's libraries, which it downloads; not with --without-ffmpeg)
 All include ThirdPartyNotices/ (licenses of bundled third-party assets).
 What is packed is written into files.json. --official says there that it is BAE's own, for whoever
 publishes it: such a copy brings itself up to date. Without it, or where somebody changed a file
@@ -165,7 +169,7 @@ fn takes_other_releases(binary: &[u8]) -> bool {
 
 pub fn run(args: Vec<String>) -> Result<()> {
     let mut build = BuildArgs::default();
-    let (mut trying, mut official) = (false, false);
+    let (mut trying, mut official, mut ffmpeg) = (false, false, true);
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
         if build.accept(&arg, &mut it)? {
@@ -177,6 +181,10 @@ pub fn run(args: Vec<String>) -> Result<()> {
         }
         if arg == "--official" {
             official = true;
+            continue;
+        }
+        if arg == "--without-ffmpeg" {
+            ffmpeg = false;
             continue;
         }
         if arg == "-h" || arg == "--help" {
@@ -263,7 +271,8 @@ pub fn run(args: Vec<String>) -> Result<()> {
         )?;
         (app, dmg)
     } else if target.is_linux() {
-        package_linux(&ws, &binary, &version, &target, &dist)?
+        let ffmpeg = ffmpeg.then(|| ffmpeg::archive(&ws, &target)).transpose()?;
+        package_linux(&ws, &binary, &version, &target, &dist, ffmpeg.as_deref())?
     } else {
         let runner = ws.existing_release_binary_named(&target, AEX_RUNNER_BIN)?;
         let binaries = Binaries {
@@ -479,13 +488,15 @@ const LINUX_FILES: &[(&str, &str)] = &[
     ),
 ];
 
-/// Builds `dist/BAE-<version>-<arch>-linux/` and archives it as `.tar.gz`.
+/// Builds `dist/BAE-<version>-<arch>-linux/` and archives it as `.tar.gz`. With the libraries of
+/// the archive `ffmpeg`, if there is one.
 fn package_linux(
     ws: &Workspace,
     app_binary: &Path,
     version: &str,
     target: &Target,
     dist: &Path,
+    ffmpeg: Option<&Path>,
 ) -> Result<(PathBuf, PathBuf)> {
     let name = format!("{BUNDLE_NAME}-{version}-{}-linux", target.arch());
     let stage = dist.join(&name);
@@ -502,6 +513,14 @@ fn package_linux(
     }
     copy_third_party_notices(ws, &stage)?;
     copy_market(ws, &stage)?;
+    if let Some(archive) = ffmpeg {
+        ffmpeg::unpack(archive, &stage.join("ffmpeg"))?;
+        // (Its LGPL refers to that and wants it beside itself.)
+        copy_file(
+            &ws.workspace_root.join("assets/licenses/GPL-3.0.txt"),
+            &stage.join("ffmpeg/GPL-3.0.txt"),
+        )?;
+    }
     let in_a_folder = |to: &str| {
         let to = stage.join(to);
         let folder = to.parent().expect("a file in the package");
@@ -1517,7 +1536,7 @@ mod tests {
             explicit: false,
         };
         let ws = test_workspace(&tmp);
-        let (stage, archive) = package_linux(&ws, &binary, "0.2.5", &target, &tmp).unwrap();
+        let (stage, archive) = package_linux(&ws, &binary, "0.2.5", &target, &tmp, None).unwrap();
         assert_eq!(file_name(&stage), "BAE-0.2.5-x86_64-linux");
         assert_eq!(file_name(&archive), "BAE-0.2.5-x86_64-linux.tar.gz");
         assert!(stage.join("ThirdPartyNotices/ufbx.txt").is_file());

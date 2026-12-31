@@ -24,7 +24,7 @@ refresh() {
 if [ "${1:-}" = --remove ]; then
   rm -f "$prefix/bin/bae" "$entry" "$types" "$icons"/*/apps/"$name".* "$icons/scalable/apps/bae.svg"
   rm -f "$home/bae" "$home/LICENSE" "$home/README.md" "$home/install.sh"
-  rm -rf "$home/ThirdPartyNotices" "$home/market"
+  rm -rf "$home/ThirdPartyNotices" "$home/market" "$home/ffmpeg"
   # (Not where plug-ins or scripts were put in.)
   rmdir "$home/Scripts/ScriptUI Panels" "$home/Scripts" "$home/Plug-ins" "$home/plugins" "$home" 2>/dev/null || true
   refresh
@@ -49,7 +49,7 @@ cp "$here/bae" "$home/bae.new"
 chmod 755 "$home/bae.new"
 mv -f "$home/bae.new" "$home/bae"
 cp "$here/LICENSE" "$here/README.md" "$here/install.sh" "$home/"
-for folder in ThirdPartyNotices market; do
+for folder in ThirdPartyNotices market ffmpeg; do
   rm -rf "${home:?}/$folder"
   if [ -d "$here/$folder" ]; then cp -R "$here/$folder" "$home/"; fi
 done
