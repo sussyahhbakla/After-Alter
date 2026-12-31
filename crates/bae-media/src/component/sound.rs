@@ -32,6 +32,7 @@ impl Sound {
             .audio_info(reader.stream())
             .ok_or_else(|| MediaError::decode(path, "invalid audio stream"))?;
         let late = (reader.after_picture() * f64::from(info.sample_rate)).round() as i64;
+        let late = late - reader.lead();
         info.frame_count = (info.frame_count).map(|n| n.saturating_add_signed(late));
         Ok(Self {
             late,
@@ -184,16 +185,22 @@ mod tests {
             ("late-picture.mkv", 0.48),
             ("late-sound.ts", 1.0),
             ("late-picture.ts", 0.48),
+            // (As from the system's decoders, tests/audio.rs.)
+            ("late-sound-he.mp4", 1.044),
+            ("late-picture-he.mp4", 0.524),
         ] {
             let mut sound = Sound::open(&fixtures.join(file)).unwrap();
+            let channels = usize::from(sound.info.channels);
             let whole = sound.read_window(0, 144_000).unwrap().to_vec();
-            let heard = whole.iter().position(|v| v.abs() > 0.1).expect(file) as f64 / 48_000.0;
+            let heard = whole.iter().position(|v| v.abs() > 0.1).expect(file) / channels;
+            let heard = heard as f64 / 48_000.0;
             assert!((heard - tone).abs() < 0.03, "{file}: heard at {heard} s");
             for start in [60_000, 100, 22_000, 47_000, 0, 30_000] {
                 let part = sound.read_window(start, 4000).unwrap();
-                let same = &whole[start as usize..start as usize + 4000];
+                let from = start as usize * channels;
+                let same = &whole[from..from + 4000 * channels];
                 let apart = |(a, b): (&f32, &f32)| (a - b).abs() > 2e-3;
-                assert_eq!(part.len(), 4000, "{file} at {start}");
+                assert_eq!(part.len(), 4000 * channels, "{file} at {start}");
                 assert!(!part.iter().zip(same).any(apart), "{file} at {start}");
             }
         }

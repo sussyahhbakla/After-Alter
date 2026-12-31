@@ -134,8 +134,9 @@ fn the_structures_are_those_of_the_headers() {
     fields! {
         Rational = AVRational { num = num, den = den }
         Interrupt = AVIOInterruptCB { callback = callback, opaque = opaque }
+        Input = AVInputFormat { name = name }
         Format = AVFormatContext {
-            count = nb_streams, streams = streams, duration = duration,
+            input = iformat, count = nb_streams, streams = streams, duration = duration,
             interrupt = interrupt_callback
         }
         Stream = AVStream {
@@ -145,7 +146,7 @@ fn the_structures_are_those_of_the_headers() {
         ChannelLayout = AVChannelLayout { order = order, channels = nb_channels }
         Params = AVCodecParameters {
             kind = codec_type, id = codec_id, format = format, raw_bits = bits_per_raw_sample,
-            width = width, height = height, aspect = sample_aspect_ratio, range = color_range,
+            profile = profile, width = width, height = height, aspect = sample_aspect_ratio, range = color_range,
             primaries = color_primaries, transfer = color_trc, matrix = color_space,
             layout = ch_layout, sample_rate = sample_rate
         }
@@ -203,6 +204,8 @@ fn the_structures_are_those_of_the_headers() {
         ("AVSEEK_FLAG_BACKWARD", 1),
         ("AVSEEK_FLAG_BYTE", 2),
         ("AV_PKT_FLAG_KEY", 1),
+        ("AV_PROFILE_AAC_HE", 4),
+        ("AV_PROFILE_AAC_HE_V2", 28),
         ("AVCOL_RANGE_JPEG", 2),
         ("AV_PIX_FMT_FLAG_BE", 1),
         ("AV_PIX_FMT_FLAG_PAL", 2),

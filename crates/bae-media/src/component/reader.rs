@@ -327,6 +327,25 @@ impl Reader {
         };
         picture.map_or(0.0, |picture| begins(self.stream()) - begins(picture))
     }
+    /// Sample frames in front of the sound that the file does not speak of: left out by After
+    /// Effects, and where the system's own decoders read it.
+    pub fn lead(&self) -> i64 {
+        use crate::system_sound::{SBR_DELAY, aac_stream_lead};
+        // SAFETY: the stream's parameters are owned by the open input; what reads it, and its
+        // name, are constants of the library.
+        let (params, input) = unsafe {
+            let input = (*self.fmt).input.as_ref();
+            let name = input.map(|input| CStr::from_ptr(input.name));
+            (&*self.stream().params, name)
+        };
+        // HE-AAC, without and with parametric stereo.
+        let sbr = self.name(params) == "aac" && matches!(params.profile, 4 | 28);
+        match input == Some(c"aac") {
+            true => aac_stream_lead(sbr),
+            false if sbr => SBR_DELAY,
+            false => 0,
+        }
+    }
     fn start(&self) -> i64 {
         let t = self.stream().start;
         if t == NOPTS { 0 } else { t }
