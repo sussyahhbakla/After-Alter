@@ -6,8 +6,8 @@
 struct Flow {
     img_a: FxImage,
     img_b: FxImage,
-    // The flow region (render grid) and the output ROI (`wanted` while
-    // searching).
+    // The flow region (render grid) and the output ROI (the level and `wanted`
+    // while searching).
     region: vec4i,
     roi: vec4i,
     // Level size, patch grid size.
@@ -148,12 +148,13 @@ fn patch_cost(o: vec2i, d: vec2f, mean: f32, size: vec2i) -> f32 {
 }
 
 // Whether the motion matters at `p` (level px of the first frame): `tex3`
-// marks where, in squares of `roi.z` render pixels.
+// marks where, in squares of `roi.z` render pixels. Half marked, it does on
+// the second level only.
 fn wanted(p: vec2f) -> bool {
     if u.roi.z == 0 { return true; }
     let q = vec2i(floor((p * u.data.x + vec2f(u.roi.xy)) / f32(u.roi.z)));
     let last = vec2i(u.roi.w & 0xffff, u.roi.w >> 16u) - 1;
-    return textureLoad(tex3, clamp(q, vec2i(0), last), 0).x > 0.5;
+    return textureLoad(tex3, clamp(q, vec2i(0), last), 0).x > select(0.5, 0.25, u.region.x == 1);
 }
 
 // One patch: inverse-compositional Gauss-Newton from the coarser flow.

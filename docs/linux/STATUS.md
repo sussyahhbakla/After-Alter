@@ -22,7 +22,7 @@ a real Plasma session, a pen or a loudspeaker does is still to be seen on the ow
 | --- | --- |
 | After Effects plug-ins (`.aex`) | Not started on Linux |
 | Extension panels (CEP, `.zxp`) | Not shown |
-| Cineware, Mocha AE, mocha shape, Camera-Shake Deblur | These four effects are missing; a project that uses them opens, the effect does nothing and is kept when saving |
+| Cineware, Mocha AE, mocha shape | These three effects are missing; a project that uses them opens, the effect does nothing and is kept when saving |
 | Decoding and encoding movies on the graphics card | The processor does it |
 
 What else was found and is being repaired: [audit/](audit/README.md).
