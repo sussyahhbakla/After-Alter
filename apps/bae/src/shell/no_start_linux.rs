@@ -35,11 +35,37 @@ fn crashed(why: &str, _: &[EmergencyOutcome]) {
 }
 
 pub(super) fn no_window(why: &str) {
-    message::say(APP_NAME, &[tr(NO_WINDOW), why].join("\n\n"));
+    message::say(APP_NAME, &[tr(NO_WINDOW), reason(why)].join("\n\n"));
+}
+
+/// What winit says without where in its code that is: `os error at /…/mod.rs:765: neither …`.
+fn reason(why: &str) -> &str {
+    let place = why.strip_prefix("os error at ");
+    let reason = place.and_then(|place| place.split_once(": "));
+    reason.map_or(why, |(_, reason)| reason)
 }
 
 /// The BAE that has the user's lock takes no files.
 pub(super) fn other_is_silent(pid: Option<u32>) {
     let pid = pid.map_or("?".to_owned(), |pid| pid.to_string());
     message::say(APP_NAME, &tr(SILENT).replace("{pid}", &pid));
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_reason_is_without_its_place_in_the_code() {
+        let whole = "os error at /a b/winit-0.30.13/src/linux/mod.rs:765: neither A: nor B";
+        assert_eq!(super::reason(whole), "neither A: nor B");
+        for other in ["Exit Failure: 1", "os error at the end", ""] {
+            assert_eq!(super::reason(other), other);
+        }
+    }
+
+    #[test]
+    fn a_cause_that_is_named_already_is_not_told_again() {
+        let error = anyhow::anyhow!("no driver").context("no surface: no driver");
+        let told = super::super::told_once(&error.context("no window"));
+        assert_eq!(told, "no window: no surface: no driver");
+    }
 }
