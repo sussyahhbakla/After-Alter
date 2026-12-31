@@ -1,0 +1,100 @@
+# Scripts
+
+A script does a row of steps for you, for example renaming 100 layers. BetterEffects runs scripts that were made for After Effects. Their files end in `.jsx`, `.jsxbin` or `.js`. Most of them work without a change.
+
+Scripts are not expressions. An expression stands in a property and calculates its value for each frame: see [Expressions](expression-reference.md).
+
+## Run a script
+
+1. Many scripts work with what is selected. So open the composition and select the layers first.
+2. Choose `File > Scripts > Run Script File...` and pick the file.
+
+Run only scripts from people you trust. A script can read all your files and change the whole project.
+
+`File > Scripts > Recent Script Files` keeps the last ten. `Ctrl+Alt+Shift+D` runs the last one again.
+
+## Install a script
+
+An installed script is always in the menu.
+
+- **A script that does its work and ends:** choose `File > Scripts > Install Script File...` and pick the file. It is in `File > Scripts` at once.
+- **A script with a panel of its own:** choose `File > Scripts > Install ScriptUI Panel...` and pick the file. The panel is at the bottom of the `Window` menu at once. You can dock it like every other panel.
+
+If you do not know which kind it is, look into the instructions of the script. "Copy it into the folder ScriptUI Panels" means the second kind.
+
+A script that comes as a folder with several files must be copied by hand, because the menu takes one file only:
+
+1. Choose `Edit > Preferences > Plug-in & Script Folders...`, select the folder that ends in `Scripts`, and click **Open Folder**.
+2. Copy the whole folder of the script into it. A script with a panel goes into the folder `ScriptUI Panels` there.
+3. Click **Search Again** in BetterEffects.
+
+You keep your scripts somewhere else? Add that folder on the same page with **Add Folder...**. This also works with a copy of the folder `Scripts` from After Effects.
+
+To remove a script, delete its file there and click **Search Again**.
+
+Where the folder is: see [BetterEffects on Linux](linux.md#where-things-are).
+
+## Stop a script
+
+After a second, a small window "Running Script" shows the name of the script. Click **Cancel** or press `Esc` to stop it. What it did until then stays; `Ctrl+Z` takes it back.
+
+There is no time limit. A long step, such as the import of a large file, is finished before the script stops.
+
+## Undo
+
+Everything that a script did is one step. One `Ctrl+Z` takes it all back. In a script panel, every click on a button is one step.
+
+This is true for the project only. Files that a script wrote or deleted on your disk do not come back.
+
+## Let scripts write files
+
+A script may read files, but it may not write, delete or rename them, start other programs or use the internet. If a script needs this, for example to export a list, allow it:
+
+1. Choose `Edit > Preferences > Scripting & Expressions...`.
+2. Turn on **Allow Scripts to Write Files and Access Network**.
+
+This counts for all scripts. Saving the project and rendering are always allowed.
+
+## If a script does not work
+
+| Message | What it means |
+| --- | --- |
+| "Permission denied (is Preferences > Scripting & Expressions > Allow Scripts to Write Files and Access Network enabled?)" | See [Let scripts write files](#let-scripts-write-files) |
+| "Unable to execute script at line …" | The script stopped there. Often nothing was selected, or no composition was open. What it did before stays; `Ctrl+Z` takes it back |
+| "… is not supported by BAE scripting yet" | The script needs something that BetterEffects does not have |
+| "The script uses more memory than a script may (2 GB)." | Use it on fewer layers at a time |
+
+Scripts cannot do everything here:
+
+- Scripts that need Windows itself, its programs or its folders, cannot do that part.
+- Scripts that bring a library of their own (`.dll`) do not work.
+- Some scripts look for the names of menus, effects or folders in one language. They may need the English interface.
+
+## Write your own
+
+`File > Scripts > Open Script Editor...` opens a panel where you can type or paste a script. Click **Run Script**. The panel keeps the text.
+
+This example fades in the selected layers, from the current time on, for half a second:
+
+```js
+app.beginUndoGroup("Fade In");
+var comp = app.project.activeItem;
+for (var i = 0; i < comp.selectedLayers.length; i++) {
+  var opacity = comp.selectedLayers[i].opacity;
+  opacity.setValueAtTime(comp.time, 0);
+  opacity.setValueAtTime(comp.time + 0.5, 100);
+}
+app.endUndoGroup();
+```
+
+The objects and commands are those of After Effects. A guide to all of them is on the web: <https://ae-scripting.docsforadobe.dev/>.
+
+What is good to know when you write or change a script:
+
+- Lists begin with 1: `comp.layers[1]` is the layer at the top. Times are in seconds.
+- `alert()` does not stop the script. All its messages come together in one window when the script has ended. `confirm()`, `prompt()` and dialogs wait for your answer.
+- New JavaScript works, too: `let`, arrow functions, template strings. `#include "other.jsx"` loads a second file.
+- For effects and properties, use their `matchName`. It is the same in every language.
+- `bae.commands.invoke(name, values)` runs any command of BetterEffects. `item.primPath` and `layer.primPath` give the names these commands need.
+- Tasks with `app.scheduleTask()` stop after 30 seconds.
+- `Socket` connects without encryption. For an `https` address, use `system.callSystem("curl …")`.
