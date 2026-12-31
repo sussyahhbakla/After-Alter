@@ -55,7 +55,7 @@ If a copy cannot be written, a message tells you why. BetterEffects tries again 
 | For whom | What to do |
 | --- | --- |
 | Somebody outside, a client | `File > Dependencies > Package Project...` |
-| Your own archive, or a folder with everything in it | `File > Dependencies > Collect Files...` |
+| Your own archive, or another disk: a folder with the project and its footage | `File > Dependencies > Collect Files...` |
 | A colleague who works on it with you | Save it as `.baez` |
 | Somebody with After Effects | Save it as `.aep` and send the footage along |
 
@@ -67,7 +67,7 @@ If a copy cannot be written, a message tells you why. BetterEffects tries again 
 
 At the end, a list names what is missing, and the fonts that could not be put in. The other person has to install these.
 
-**Collect Files** makes a folder. In it are a `.bae`, the footage in the folder `assets`, and a report as a text file. You can move the folder wherever you like. `Generate Report Only` writes only the report, for example to see which fonts and effects a project needs.
+**Collect Files** makes a folder. In it are a `.bae`, the footage in the folder `assets`, and a report as a text file. The fonts are not in it, but the report names them. You can move the folder wherever you like. `Generate Report Only` writes only the report, for example to see which fonts and effects a project needs.
 
 `Reduce Project` in both windows leaves out what the chosen compositions do not use. It is gray as long as `Collect Source Files:` says `All`.
 

@@ -269,7 +269,7 @@ Some things are missing on every system, not only here:
 - `Layer > New > Content-Aware Fill Layer...`. The panel `Window > Content-Aware Fill` works.
 - `Layer > Time > Align Video to Data`
 - The two looks of Kodak film in `View > Simulate Output`
-- The two methods for faces when you track a mask
+- `Face Tracking (Outline Only)` and `Face Tracking (Detailed Features)` at `Method:` in the Tracker panel. They are gray.
 - A few keys: see [Shortcuts that do nothing here](shortcuts.md#shortcuts-that-do-nothing-here)
 
 BetterEffects for Linux is new. It was tried on a computer without a graphics card and without a real CachyOS desktop. So you may meet a fault that nobody has seen yet. Then see [Report a problem](trouble.md#report-a-problem).
