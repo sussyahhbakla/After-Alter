@@ -209,7 +209,7 @@ static FONT_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU6
 /// The installed fonts or a project's fonts changed: text layers are laid
 /// out and drawn again (their content hashes change).
 pub fn fonts_changed() {
-    FONT_REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    FONT_REVISION.fetch_add(1, std::sync::atomic::Ordering::Release);
 }
 
 fn assumed_rate(stage: &Stage, item: &PrimPath) -> Option<bae_model::asset::AssumedRate> {
@@ -223,8 +223,9 @@ fn whole_frames(comp: &EvaluatedComp) -> Time {
     rate.snap(comp.duration.saturating_add(half))
 }
 
-fn font_revision() -> u64 {
-    FONT_REVISION.load(std::sync::atomic::Ordering::Relaxed)
+/// How often [`fonts_changed`]: a frame made before the last time may show another font.
+pub fn font_revision() -> u64 {
+    FONT_REVISION.load(std::sync::atomic::Ordering::Acquire)
 }
 
 impl AnimEvaluator {
@@ -501,6 +502,22 @@ impl AnimEvaluator {
         self.convert(stage, &ec, depth)
     }
 
+    /// With other fonts, texts are drawn again, and expressions measure them again
+    /// (`sourceRectAtTime`).
+    fn follow_fonts(&mut self) {
+        let fonts = font_revision();
+        if std::mem::replace(&mut self.fonts, fonts) == fonts {
+            return;
+        }
+        self.customs.clear();
+        self.attributes = AttributeCache::default();
+        // (The samples stay: who evaluated this frame may just have asked for some.)
+        let samples = self.inner.image_samples().cloned();
+        self.inner.set_image_samples(None);
+        self.inner.clear();
+        self.inner.set_image_samples(samples);
+    }
+
     /// A comp's layers at `time`, before [`Self::convert`].
     pub fn evaluated(
         &mut self,
@@ -508,6 +525,7 @@ impl AnimEvaluator {
         comp: &PrimPath,
         time: Time,
     ) -> Result<Arc<EvaluatedComp>, RenderError> {
+        self.follow_fonts();
         let ec = self.inner.evaluate_comp_shared(stage, comp, time);
         ec.map_err(|e| RenderError::Other(format!("{comp}: {e}")))
     }
@@ -557,9 +575,8 @@ impl AnimEvaluator {
         {
             preview.begin(stage, ec);
         }
-        if depth == 0 && self.fonts != font_revision() {
-            self.fonts = font_revision();
-            self.customs.clear();
+        if depth == 0 {
+            self.follow_fonts();
         }
         for e in &ec.errors {
             self.warn(format!("{}.{}: {}", e.prim, e.attr, e.message));
@@ -1540,6 +1557,7 @@ impl CompEvaluator for AnimEvaluator {
         time: Time,
         layer: &PrimPath,
     ) -> Result<RenderComp, RenderError> {
+        self.follow_fonts();
         let error = |e| RenderError::Other(format!("{comp}: {e}"));
         let mut ec = (self.inner.evaluate_comp_shared(stage, comp, time)).map_err(error)?;
         let needed = needed_for(&ec, layer);

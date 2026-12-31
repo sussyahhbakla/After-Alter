@@ -256,6 +256,35 @@ fn current_doc(
     }
 }
 
+/// The settings for new text: those `chosen` here while no text was selected. `None`: the first ones
+/// ([`bae_motion::text::new_document`]).
+pub(crate) fn for_new_text(chosen: Option<&TextDocument>) -> Option<TextDocument> {
+    #[cfg(target_os = "linux")]
+    if chosen.is_none() {
+        let mut first = bae_motion::text::new_document("", DEFAULT_SIZE);
+        first.style.font = there_for_the_first()?;
+        return Some(first);
+    }
+    chosen.cloned()
+}
+
+/// The font that is there for the one new text begins with; `None`: that is installed, or not known
+/// yet. A Linux has no Arial, and a font that is missing has no styles to choose.
+#[cfg(target_os = "linux")]
+fn there_for_the_first() -> Option<String> {
+    static KNOWN: parking_lot::Mutex<Option<(usize, Option<String>)>> =
+        parking_lot::Mutex::new(None);
+    let version = bae_text::fonts_version();
+    let mut known = KNOWN.lock();
+    if known.as_ref().is_none_or(|(of, _)| *of != version)
+        && bae_text::fonts_are_known()
+        && let Some(drawn) = with_fonts(|fonts| fonts.drawn_for(bae_motion::text::DEFAULT_FONT))
+    {
+        *known = Some((version, drawn.map(|(font, _)| font)));
+    }
+    known.as_ref()?.1.clone()
+}
+
 /// A missing font as the font menu shows it: its name in brackets (AE),
 /// once the installed fonts are known (`scanned`). Mixed fonts show nothing.
 pub(crate) fn missing_label(scanned: bool, not_installed: bool, font: &str) -> Option<String> {
@@ -311,7 +340,7 @@ impl Panel for CharacterPanel {
                 .active_comp
                 .as_ref()
                 .map_or(bae_model::Time::ZERO, |c| s.time(c));
-            (layers, time, s.text_defaults.clone())
+            (layers, time, for_new_text(s.text_defaults.as_ref()))
         };
         let doc = current_doc(cx.stage, &layers, time)
             .or(defaults)
@@ -1232,6 +1261,37 @@ fn combo_sized(ui: &mut Ui, current: &str, size: egui::Vec2, label: &str) -> egu
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// New text begins in a font that is there, not in an Arial that no Linux has; what was chosen
+    /// counts.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn new_text_begins_in_a_font_that_is_there() {
+        use bae_motion::text::{DEFAULT_FONT, new_document};
+        let is_there = |name: &str| {
+            bae_text::ask_fonts(|fonts| {
+                (fonts.resolve(name) != bae_text::FontMatch::Missing).then_some(())
+            })
+        };
+        let chosen = TextDocument::new("", "Chosen-Bold", 9.0);
+        assert_eq!(for_new_text(Some(&chosen)), Some(chosen));
+        prewarm();
+        if is_there(DEFAULT_FONT).is_some() {
+            return;
+        }
+        let started = std::time::Instant::now();
+        let first = loop {
+            if let Some(first) = for_new_text(None) {
+                break first;
+            }
+            assert!(started.elapsed().as_secs() < 60, "no font for new text");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        };
+        assert!(is_there(&first.style.font).is_some(), "{first:?}");
+        let mut wanted = new_document("", DEFAULT_SIZE);
+        wanted.style.font.clone_from(&first.style.font);
+        assert_eq!(first, wanted);
+    }
 
     #[test]
     fn numbers_drop_trailing_zeros_like_ae() {
