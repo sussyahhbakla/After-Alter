@@ -241,7 +241,7 @@ impl Searcher {
         self.run("bae-folders", move |me| {
             Told::List(
                 list(&me.dirs, &added),
-                bae_aex::unused(me.plug_ins.as_ref()),
+                bae_aex::unused(me.plug_ins.as_ref(), &me.dirs, &added),
             )
         });
     }
