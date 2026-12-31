@@ -890,7 +890,8 @@ fn aiming_id() -> Id {
     Id::new("bae-eyedropper-aiming")
 }
 
-fn main_pass(ctx: &egui::Context) -> u64 {
+/// The main window's pass. The windows of floating panels are drawn in it, and count their own.
+pub(crate) fn main_pass(ctx: &egui::Context) -> u64 {
     ctx.cumulative_pass_nr_for(egui::ViewportId::ROOT)
 }
 
@@ -1088,6 +1089,29 @@ mod tests {
         assert_eq!(fake.0.lock().unwrap().2, 2);
         fake.0.lock().unwrap().1 = false;
         assert_eq!(run(), ColorEdit::Cancel);
+    }
+
+    /// A picker in the window of a floating panel is open for the main window, too, which has
+    /// counted more passes: the project does not hear its keys.
+    #[test]
+    fn a_picker_in_a_floating_window_is_an_open_one() {
+        use crate::testing::pass_with_panel;
+        let ctx = crate::testing::ctx_with_fonts();
+        for _ in 0..5 {
+            ctx.run_ui(Default::default(), |_| {})
+                .textures_delta
+                .clear();
+        }
+        let mut seen = Vec::new();
+        for shown in [true, true, false, false] {
+            let look = |ui: &mut Ui| seen.push(open_last_pass(ui.ctx()));
+            pass_with_panel(&ctx, Default::default(), look, |ui| {
+                if shown {
+                    picker(ui.ctx(), Id::new("floating"), "Color", [1.0, 0.0, 0.0, 1.0]);
+                }
+            });
+        }
+        assert_eq!(seen, [false, true, true, false]);
     }
 
     #[test]

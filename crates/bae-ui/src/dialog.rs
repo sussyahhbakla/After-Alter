@@ -57,6 +57,7 @@ use egui::{
 };
 
 use crate::a11y::Accessible;
+use crate::color_picker::main_pass;
 use crate::i18n::tr;
 use crate::panel::PanelContext;
 use crate::theme::{self, color};
@@ -446,6 +447,23 @@ pub fn place(ctx: &egui::Context, id: Id, center: Pos2) {
 /// Where the middle of the dialog `id` is, or was when it closed.
 pub fn center(ctx: &egui::Context, id: Id) -> Option<Pos2> {
     ctx.data(|d| d.get_temp(id.with("center")))
+}
+
+/// The last dialog of the main window (`main`), or of a floating one: its window, and the main
+/// window's pass that showed it.
+fn shown_in(main: bool) -> Id {
+    Id::new(("bae-ui.dialog.shown-in", main))
+}
+
+/// The floating window the open dialog is in: a panel draws those of its own (a marker's in the
+/// Timeline, the Color Picker) in the window it is in. One of the main window comes before them.
+pub fn in_floating_window(ctx: &egui::Context) -> Option<egui::ViewportId> {
+    let now = main_pass(ctx);
+    let [main, floating] = [true, false].map(|main| {
+        let last = ctx.data(|d| d.get_temp::<(egui::ViewportId, u64)>(shown_in(main)));
+        last.filter(|(_, pass)| pass + 1 >= now)
+    });
+    floating.filter(|_| main.is_none()).map(|(id, _)| id)
 }
 
 /// The layer of [`block_background`] for the dialog `id`.
@@ -1511,6 +1529,46 @@ mod tests {
             repeat: false,
             modifiers: egui::Modifiers::NONE,
         }
+    }
+
+    /// A floating panel draws its own dialogs in its own window: in the middle of it, whichever
+    /// window had them before. One of the main window comes before them.
+    #[test]
+    fn the_window_of_a_dialog_is_known() {
+        use crate::testing::{panel_window, pass_with_panel};
+        let ctx = crate::testing::ctx_with_fonts();
+        let id = Id::new("marker");
+        let show = |in_main: bool, in_panel: bool| {
+            let draw = |ui: &mut Ui, shown: bool| {
+                shown.then(|| window(ui.ctx(), id, "Marker", |ui| ui.label("Comment")))?;
+                ui.ctx().memory(|m| m.area_rect(id)).map(|r| r.center())
+            };
+            let middles = std::cell::Cell::new([None; 2]);
+            for _ in 0..3 {
+                pass_with_panel(
+                    &ctx,
+                    Default::default(),
+                    |ui| middles.set([draw(ui, in_main), middles.get()[1]]),
+                    |ui| middles.set([middles.get()[0], draw(ui, in_panel)]),
+                );
+            }
+            for (i, middle) in [pos2(400.0, 300.0), pos2(150.0, 100.0)].iter().enumerate() {
+                let at: Option<Pos2> = middles.get()[i];
+                assert!(at.is_none_or(|at| at.distance(*middle) < 2.0), "{at:?}");
+            }
+            in_floating_window(&ctx)
+        };
+        for _ in 0..5 {
+            ctx.run_ui(Default::default(), |_| {})
+                .textures_delta
+                .clear();
+        }
+        assert_eq!(show(false, false), None);
+        assert_eq!(show(true, false), None);
+        assert_eq!(show(false, true), Some(panel_window()));
+        assert_eq!(show(true, true), None);
+        assert_eq!(show(false, true), Some(panel_window()));
+        assert_eq!(show(false, false), None);
     }
 
     #[test]
