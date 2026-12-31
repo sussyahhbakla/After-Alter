@@ -853,6 +853,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         last_resize: None,
         recoveries: 0,
         lost: None,
+        stale: false,
         last_words: None,
         debug_lose_card: std::env::var_os(DEBUG_LOSE_CARD).map(Into::into),
         gate: CommitGate::default(),
@@ -1227,6 +1228,10 @@ struct Shell {
     recoveries: u32,
     /// When the device was lost last, and how often in a row by then ([`WORKS_AGAIN`]).
     lost: Option<(Instant, u32)>,
+    /// The window still shows a picture of the device that was lost. The next one is drawn without
+    /// being asked for: on Wayland winit asks for none until the desktop has answered the one
+    /// before, and that may have been lost with the device.
+    stale: bool,
     /// Why BAE ends, said by the system's message box once its windows are gone.
     last_words: Option<String>,
     /// [`DEBUG_LOSE_CARD`].
@@ -4544,6 +4549,7 @@ impl Shell {
                 let (now, all) = (view.gpu.adapter_info(), view.gpu.available_adapters());
                 let other = crate::graphics_card::went_over(&card, now, all);
                 self.view = Some(view);
+                self.stale = cfg!(target_os = "linux");
                 // Said once per run; later losses recover silently, unless another card draws.
                 if self.recoveries == 1 || other.is_some() {
                     self.workspace.alert(PendingAlert::new(Alert::ok(
@@ -4641,7 +4647,7 @@ impl Shell {
         };
         // (Windows shows a window empty that has not been drawn yet.)
         let empty = cfg!(windows) && self.last_present.is_none();
-        if self.smoke.is_some() || self.play_report.is_some() || empty {
+        if self.smoke.is_some() || self.play_report.is_some() || empty || self.stale {
             return false;
         }
         let fresh = |at: Instant| now.saturating_duration_since(at) < seen::LOOK;
@@ -5114,6 +5120,7 @@ impl Shell {
                     }
                 }
                 frame.present();
+                self.stale = false;
                 drew = before.elapsed();
                 if let Some(session) = session {
                     session.lock().frame_presented(Instant::now());
@@ -6404,6 +6411,9 @@ impl ApplicationHandler<UserEvent> for Shell {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.stale {
+            self.redraw(event_loop);
+        }
         self.redrawn = false;
         // Playing counts as busy too (#1110).
         let playing = self
@@ -6558,6 +6568,10 @@ impl ApplicationHandler<UserEvent> for Shell {
             } else {
                 deadline = Some(deadline.map_or(at, |d| d.min(at)));
             }
+        }
+        if self.stale {
+            let at = now + Duration::from_millis(100);
+            deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
         // Not every system says that a window is seen again.
         if self.owed {
