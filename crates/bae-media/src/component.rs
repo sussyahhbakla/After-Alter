@@ -129,14 +129,16 @@ fn metadata(reader: &Reader, fragments: Option<Fragments>) -> Result<MediaInfo, 
     let rate = fragments
         .and_then(|f| crate::time::frame_rate_from_f64(f.rate()))
         .unwrap_or(rate);
+    let by_length = reader
+        .duration(s)
+        .map(|v| (v * rate.as_f64()).round().max(1.) as u64);
     let count = if let Some(fragments) = fragments {
         Some(fragments.samples)
     } else if s.frames > 0 {
-        Some(s.frames as u64)
+        // (Among them are those that the edits of the movie cut away.)
+        Some(by_length.unwrap_or(u64::MAX).min(s.frames as u64))
     } else {
-        reader
-            .duration(s)
-            .map(|v| (v * rate.as_f64()).round().max(1.) as u64)
+        by_length
     };
     let aspect = if p.aspect.valid() {
         PixelAspect::new(p.aspect.num as u32, p.aspect.den as u32)
@@ -275,16 +277,9 @@ impl MediaSource for Movie {
         let video = self.info.video.as_ref()?;
         let (rate, count) = (video.frame_rate?, video.frame_count? as i64);
         let moov = crate::mp4::read_moov(&self.info.path)?;
-        let scale = 10_000_000 * i128::from(rate.den);
-        let index = |time: i64| {
-            ((i128::from(time) * i128::from(rate.num) + scale / 2).div_euclid(scale)) as i64
-        };
-        let mut sync: Vec<i64> = crate::mp4::video_samples(&moov)?
-            .filter(|s| s.sync)
-            .map(|s| index(s.presentation))
-            .filter(|index| (0..count).contains(index))
-            .collect();
-        sync.sort_unstable();
+        let pictures = crate::mp4::pictures(&moov, rate)?;
+        let keys = pictures.iter().filter(|p| p.time.sync && p.frame < count);
+        let mut sync: Vec<i64> = keys.map(|p| p.frame).collect();
         sync.dedup();
         Some(sync)
     }

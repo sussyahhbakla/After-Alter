@@ -22,6 +22,7 @@ use crate::export::{
 };
 use crate::frame::{CpuFrame, FrameRequest, PixelFormat};
 use crate::meta::{AlphaMode, MatrixCoefficients, MediaInfo, MediaKind};
+use crate::mp4::Picture;
 use crate::source::{MediaError, MediaFormats, MediaSource, OpenOptions};
 use crate::time::FrameRate;
 use crate::trim::{PartSound, TrimMode, TrimPlan, TrimRequest, TrimResult, Trimmer, plan_trim};
@@ -824,20 +825,25 @@ impl Trimmer for FfmpegTrimmer {
             .ok_or_else(|| MediaError::Unsupported("movie without a frame rate".into()))?;
         let sync = source.sync_frames();
         let mut plan = plan_trim(&info, sync.as_deref(), request)?;
+        let exact = TrimRequest {
+            mode: TrimMode::Reencode,
+            ..request.clone()
+        };
+        let exact = plan_trim(&info, None, &exact)?;
         prepare_output(&request.source, &request.output)?;
-        if plan.passthrough
-            && let Err(error) = copy(&info, request, &plan, rate)
-        {
-            let _ = std::fs::remove_file(&request.output);
-            if request.mode == TrimMode::Passthrough {
-                return Err(error);
-            }
-            tracing::warn!(%error, source = %request.source.display(), "clip not copied; encoding it again");
-            let exact = TrimRequest {
-                mode: TrimMode::Reencode,
-                ..request.clone()
+        if plan.passthrough {
+            let copied = match plan.first_frame <= exact.first_frame {
+                true => copy(&info, request, &plan, rate),
+                false => Err(not_copied("the movie does not show the keyframe before")),
             };
-            plan = plan_trim(&info, None, &exact)?;
+            if let Err(error) = copied {
+                let _ = std::fs::remove_file(&request.output);
+                if request.mode == TrimMode::Passthrough {
+                    return Err(error);
+                }
+                tracing::warn!(%error, source = %request.source.display(), "clip not copied; encoding it again");
+                plan = exact;
+            }
         }
         if !plan.passthrough {
             encode_again(source.as_mut(), request, &plan, rate)?;
@@ -868,6 +874,11 @@ fn prepare_output(source: &Path, output: &Path) -> Result<(), MediaError> {
     Ok(())
 }
 
+/// Why a clip cannot be a copy of a part.
+fn not_copied(why: &str) -> MediaError {
+    MediaError::Unsupported(format!("Copying a part of a movie: {why}"))
+}
+
 /// Copies the frames of `plan`, which begin at a keyframe and end before one.
 fn copy(
     info: &MediaInfo,
@@ -880,10 +891,30 @@ fn copy(
     let moov = crate::mp4::read_moov(&request.source);
     let shown = moov.as_deref().and_then(crate::mp4::video_range);
     let shown = shown.map_or(0.0, |(start, _)| start as f64 / 1e7);
+    let mut first = plan.first_frame as f64 / rate.as_f64();
+    let mut length = count as f64 / rate.as_f64();
+    let pictures = |moov: &[u8]| crate::mp4::pictures(moov, rate);
+    let all = moov.as_deref().and_then(pictures);
+    let mut wanted = None;
+    if let Some(all) = &all {
+        let is_key = |p: &Picture| p.time.sync && p.frame == plan.first_frame;
+        let key = all.iter().position(is_key);
+        let part = key.and_then(|key| all.get(key..)?.get(..count as usize));
+        let part = part.filter(|part| part.last().is_some_and(|p| p.frame == plan.last_frame));
+        let part = part.ok_or_else(|| not_copied("its pictures are not one a frame"))?;
+        // The program looks for the keyframe by when pictures are decoded, counted from the
+        // first one that is shown. Where the movie's edits begin within a group that is later
+        // than when the keyframe is shown.
+        let begun = all.iter().map(|p| p.time.decode).min().unwrap_or(0);
+        let key = part[0].time;
+        let late = (key.decode - begun - key.presentation).max(0) as f64 / 1e7;
+        first = key.presentation as f64 / 1e7 + late;
+        length = (length - late).max(1.0 / rate.as_f64());
+        wanted = Some(part);
+    }
     // A little after the keyframe: at a time rounded to before it the group
     // before would be copied.
-    let start = shown + (plan.first_frame as f64 + 0.25) / rate.as_f64();
-    let length = count as f64 / rate.as_f64();
+    let start = shown + first + 0.25 / rate.as_f64();
     // How much later than the sound the picture begins is rounded, by up to a millisecond,
     // unless a second has a whole number both of samples and of the picture's units.
     let quicktime = request.output.extension().is_some_and(|e| {
@@ -927,6 +958,15 @@ fn copy(
             "{} frames of {count} were copied",
             copied.unwrap_or_default()
         )));
+    }
+    // (Where the first pictures need some from before the keyframe others come along.)
+    if let Some(wanted) = wanted {
+        let clip = crate::mp4::read_moov(&request.output);
+        let clip = clip.as_deref().and_then(pictures).unwrap_or_default();
+        let sizes = |pictures: &[Picture]| pictures.iter().map(|p| p.bytes).collect::<Vec<_>>();
+        if sizes(&clip) != sizes(wanted) {
+            return Err(not_copied("other pictures than these came along"));
+        }
     }
     PartSound::check(info, plan, rate, &request.output)
 }
