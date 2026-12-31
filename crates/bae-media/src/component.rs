@@ -188,8 +188,10 @@ impl MediaFormat for Movies {
     fn extensions(&self) -> &[&str] {
         MOVIES
     }
-    fn sniff(&self, _: &[u8]) -> bool {
-        false
+    /// On Linux, where nothing else reads them, MP4 and QuickTime movies whatever their name is.
+    /// (Photos have the same boxes, and a format of their own before this one.)
+    fn sniff(&self, header: &[u8]) -> bool {
+        cfg!(target_os = "linux") && crate::source::sniff_iso_bmff(header)
     }
     fn priority(&self) -> i32 {
         -1
@@ -329,5 +331,57 @@ impl MediaSource for Movie {
             }
         }
         self.cpu_picture(&mut img)?.gpu(request, gpu)
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use crate::{MediaFormats, OpenOptions};
+
+    /// The name says nothing: a movie is told by its first bytes, and a photo in the same kind of
+    /// boxes stays one.
+    #[test]
+    fn a_movie_is_known_under_any_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let formats = MediaFormats::builtin();
+        for (brand, names, id) in [
+            (b"isom", ["clip", "clip.dat", "clip.mp4", "clip.png"], "ffmpeg"),
+            (b"qt  ", ["clip", "clip.dat", "clip.mov", "clip.avi"], "ffmpeg"),
+            (b"heic", ["photo", "photo.mp4", "photo.heic", "p.jpg"], "heif"),
+            (b"avif", ["photo", "photo.mp4", "photo.avif", "p.mov"], "avif"),
+        ] {
+            let boxes: [&[u8]; 5] = [b"\0\0\0\x18ftyp", brand, &[0; 4], brand, b"mif1"];
+            for name in names {
+                let path = dir.path().join(name);
+                std::fs::write(&path, boxes.concat()).unwrap();
+                assert_eq!(formats.find(&path).unwrap().id(), id, "{name}");
+            }
+        }
+        // Nor is the decoder offered for movies with the usual names only.
+        if !installed() {
+            let cache = Arc::new(crate::FrameCache::new(1 << 20));
+            let library = crate::MediaLibrary::new(formats, cache);
+            std::fs::write(dir.path().join("clip"), b"\0\0\0\x18ftypisom").unwrap();
+            assert!(library.needs_component(&dir.path().join("clip")));
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "movie-tests")]
+    fn a_movie_opens_under_any_name() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let dir = tempfile::tempdir().unwrap();
+        // (Old archives have names in other encodings than UTF-8.)
+        for name in [&b"clip"[..], b"clip.dat", b"\x83\x8b\xff.mp4", b"100% \"a\":b?.mp4"] {
+            let path = dir.path().join(std::ffi::OsStr::from_bytes(name));
+            std::fs::copy(fixtures.join("h264-422-10-rows.mp4"), &path).unwrap();
+            let mut movie = MediaFormats::builtin()
+                .open(&path, &OpenOptions::default())
+                .unwrap();
+            let frame = movie.decode_cpu(&FrameRequest::new(0)).unwrap();
+            assert_eq!((frame.width, frame.height), (128, 64));
+        }
     }
 }

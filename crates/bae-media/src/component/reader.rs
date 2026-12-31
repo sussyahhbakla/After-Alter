@@ -96,12 +96,14 @@ impl Reader {
     ) -> Result<Self, MediaError> {
         let api = api().ok_or(MediaError::DecoderComponentRequired)?;
         let absolute = std::path::absolute(path).map_err(|e| MediaError::io(path, e))?;
-        let file = CString::new(
-            absolute
-                .to_str()
-                .ok_or_else(|| MediaError::decode(path, "invalid path"))?,
-        )
-        .map_err(|e| MediaError::decode(path, e))?;
+        // (Names are bytes here, not always text.)
+        #[cfg(unix)]
+        let name = std::os::unix::ffi::OsStrExt::as_bytes(absolute.as_os_str());
+        #[cfg(not(unix))]
+        let name = absolute
+            .to_str()
+            .ok_or_else(|| MediaError::decode(path, "invalid path"))?;
+        let file = CString::new(name).map_err(|e| MediaError::decode(path, e))?;
         // SAFETY: all allocations go into the owner before any fallible operation.
         // open_input also frees and clears fmt on failure. The options dictionary
         // belongs to the caller even on failure.

@@ -4605,8 +4605,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "这台电脑没有 H.265（HEVC）的解码器。",
     ),
     (
-        "Exporting H.264 and HEVC needs FFmpeg, which is not installed. Install it and render again. Ubuntu, Debian: sudo apt install ffmpeg. Fedora: sudo dnf install ffmpeg. Arch: sudo pacman -S ffmpeg.",
-        "导出 H.264、HEVC 要用到 FFmpeg，这台电脑还没装。装好后再渲染。Ubuntu、Debian：sudo apt install ffmpeg；Fedora：sudo dnf install ffmpeg；Arch：sudo pacman -S ffmpeg。",
+        "Exporting this format needs FFmpeg, which is not installed. Install it and render again. CachyOS, Arch: sudo pacman -S ffmpeg. Ubuntu, Debian: sudo apt install ffmpeg. Fedora: sudo dnf install ffmpeg.",
+        "导出这种格式要用到 FFmpeg，这台电脑还没装。装好后再渲染。CachyOS、Arch：sudo pacman -S ffmpeg；Ubuntu、Debian：sudo apt install ffmpeg；Fedora：sudo dnf install ffmpeg。",
     ),
     (
         "The installed FFmpeg cannot write this format. Install a complete FFmpeg (on Fedora the one of RPM Fusion) and render again, or choose another format.",
