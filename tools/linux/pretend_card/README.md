@@ -34,5 +34,7 @@ The variables that change them (`PRETEND_VRAM_MB`, `PRETEND_VRAM_OTHERS_MB`, `PR
   follows them.
 - `PRETEND_LOSE=/tmp/lose`, then `touch /tmp/lose` while it draws: the window comes back, also with `PRETEND_LOST_FOR=3`,
   where the driver makes no new device for three seconds.
+- The same with `twins` and `PRETEND_LOST_FOR=60`: the lost card stays away, and after eight seconds BAE goes on with the
+  other one and says so.
 
 `crates/bae-gpu/tests/pretended_cards.rs` does the first ones by itself, where there is a C compiler.
