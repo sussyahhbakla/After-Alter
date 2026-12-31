@@ -51,7 +51,7 @@ struct Server {
 
 enum State {
     Unasked,
-    Connected(Server),
+    Connected(Box<Server>),
     Silent { until: Instant },
 }
 
@@ -61,7 +61,7 @@ static STATE: Mutex<State> = Mutex::new(State::Unasked);
 pub(super) fn connect() -> bool {
     match Server::reached(FIRST_ANSWER_WITHIN) {
         Ok(server) => {
-            *STATE.lock().unwrap_or_else(|e| e.into_inner()) = State::Connected(server);
+            *STATE.lock().unwrap_or_else(|e| e.into_inner()) = State::Connected(Box::new(server));
             true
         }
         Err(error) => {
@@ -85,7 +85,7 @@ impl Server {
         let (tell, told) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("x11".to_owned())
-            .spawn(move || tell.send(Self::connect(within)))?;
+            .spawn(move || drop(tell.send(Self::connect(within))))?;
         told.recv_timeout(within)?
     }
 
@@ -196,7 +196,8 @@ fn icon() -> Option<Vec<u32>> {
     // Six bytes, then sixteen about each picture: the last eight are its length and its place.
     const FILE: &[u8] = include_bytes!("../../../../assets/icons/app/bae.ico");
     let mut all = Vec::new();
-    for about in FILE.get(6..)?.chunks_exact(16).take(usize::from(FILE[4])) {
+    let (about, _) = FILE.get(6..)?.as_chunks::<16>();
+    for about in about.iter().take(usize::from(FILE[4])) {
         let number = |at: usize| {
             about[at..at + 4]
                 .iter()
@@ -210,7 +211,8 @@ fn icon() -> Option<Vec<u32>> {
         let mut rgba = vec![0; reader.output_buffer_size()?];
         let frame = reader.next_frame(&mut rgba).ok()?;
         all.extend([frame.width, frame.height]);
-        all.extend((rgba.chunks_exact(4)).map(|p| u32::from_be_bytes([p[3], p[0], p[1], p[2]])));
+        let (pixels, _) = rgba.as_chunks();
+        all.extend((pixels.iter()).map(|[r, g, b, a]| u32::from_be_bytes([*a, *r, *g, *b])));
     }
     Some(all)
 }
@@ -255,7 +257,7 @@ fn ask<T>(question: impl FnOnce(&Server) -> Result<T, ReplyError>) -> Option<T> 
         State::Connected(_) => {}
         State::Silent { until } if Instant::now() < *until => return None,
         State::Unasked | State::Silent { .. } => match Server::reached(ANSWER_WITHIN) {
-            Ok(server) => *state = State::Connected(server),
+            Ok(server) => *state = State::Connected(Box::new(server)),
             Err(error) => {
                 silent(&mut state, &error);
                 return None;
