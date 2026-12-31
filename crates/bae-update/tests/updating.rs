@@ -186,12 +186,55 @@ fn answer(
 /// A computer with BAE on it.
 struct Computer {
     folder: tempfile::TempDir,
+    #[cfg(target_os = "linux")]
+    _turn: turn::Turn,
+}
+
+/// Linux starts no program that somebody has open to write (“Text file busy”). A process that is
+/// being started has open what this one has, until it runs its own program: a test that starts one
+/// is in the way of the test beside it, which has just written one. So they take turns.
+#[cfg(target_os = "linux")]
+mod turn {
+    use std::sync::{Condvar, Mutex, PoisonError};
+    use std::thread::{ThreadId, current};
+
+    /// Whose turn it is, and how many computers that test has.
+    static NOW: Mutex<Option<(ThreadId, usize)>> = Mutex::new(None);
+    static NEXT: Condvar = Condvar::new();
+
+    pub struct Turn;
+
+    /// This test's, for as long as it has a computer.
+    pub fn take() -> Turn {
+        let me = current().id();
+        let now = NOW.lock().unwrap_or_else(PoisonError::into_inner);
+        let is_anothers = |now: &mut Option<(ThreadId, usize)>| now.is_some_and(|now| now.0 != me);
+        let now = NEXT.wait_while(now, is_anothers);
+        let mut now = now.unwrap_or_else(PoisonError::into_inner);
+        now.get_or_insert((me, 0)).1 += 1;
+        Turn
+    }
+
+    impl Drop for Turn {
+        fn drop(&mut self) {
+            let mut now = NOW.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some((_, computers)) = now.as_mut() {
+                *computers -= 1;
+                if *computers == 0 {
+                    *now = None;
+                    NEXT.notify_one();
+                }
+            }
+        }
+    }
 }
 
 impl Computer {
     fn new() -> Self {
         Computer {
             folder: tempfile::tempdir().unwrap(),
+            #[cfg(target_os = "linux")]
+            _turn: turn::take(),
         }
     }
 
