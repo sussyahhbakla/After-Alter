@@ -45,6 +45,8 @@ mod mac_panels;
 #[cfg(target_os = "macos")]
 mod mac_quit;
 pub(crate) mod menu;
+#[cfg(target_os = "linux")]
+mod menu_windows;
 mod native_menus;
 mod numpad;
 #[cfg(target_os = "macos")]
@@ -847,6 +849,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         native_menus: Vec::new(),
         #[cfg(not(any(target_os = "macos", windows)))]
         menu_bar: Default::default(),
+        #[cfg(target_os = "linux")]
+        menus: Default::default(),
         native_menu_shown: None,
         repaint_at: None,
         heard: None,
@@ -1219,6 +1223,9 @@ struct Shell {
     /// The menu bar drawn in the window.
     #[cfg(not(any(target_os = "macos", windows)))]
     menu_bar: bae_ui::menu_bar::MenuBar,
+    /// The menu that took the place of a popup too big for its window.
+    #[cfg(target_os = "linux")]
+    menus: menu_windows::Menus,
     /// The popup whose system menu was shown, its viewport and the paths of
     /// the menu's lines by id number, until its menu event comes.
     native_menu_shown: Option<(egui::Id, egui::ViewportId, Vec<Vec<usize>>)>,
@@ -1522,6 +1529,10 @@ impl Shell {
         }
         if cfg!(any(windows, target_os = "macos")) && self.smoke.is_none() {
             bae_ui::native_menu::shown_everywhere(&egui_ctx);
+        }
+        #[cfg(target_os = "linux")]
+        if native_floating && window_system::is_x11() {
+            bae_ui::native_menu::shown_in_floating_windows(&egui_ctx);
         }
         {
             // A floating window's pass runs in the main window's: any
@@ -3673,6 +3684,11 @@ impl Shell {
                     f.surface.moved();
                 }
             }
+            #[cfg(target_os = "linux")]
+            WindowEvent::Focused(true) => {
+                floats.keyboard_came();
+                window.request_redraw();
+            }
             _ => {
                 if response.repaint {
                     window.request_redraw();
@@ -4811,6 +4827,8 @@ impl Shell {
         if !input.events.iter().all(only_moves) {
             self.menu_items.asked();
         }
+        #[cfg(target_os = "linux")]
+        let (menus, mut open) = (&mut self.menus.windows, Vec::new());
         let heard = self.heard.take();
         let before_ui = Instant::now();
         bae_ui::keymap::note_presses(&view.egui_ctx, &input);
@@ -4845,6 +4863,12 @@ impl Shell {
             }
             if native_floating {
                 bae_ui::color_picker::aim_in_window(ui.ctx());
+            }
+            #[cfg(target_os = "linux")]
+            {
+                menus.show(ui);
+                let menu = menu_bar.as_ref().is_some_and(|(_, bar)| bar.is_open());
+                open = bae_ui::panel::open_over_panels(ui.ctx(), menu);
             }
         });
         #[cfg(not(any(target_os = "macos", windows)))]
@@ -5024,12 +5048,12 @@ impl Shell {
         }
 
         #[cfg(target_os = "linux")]
-        if self
-            .floats
-            .borrow_mut()
-            .main_window_is_typed_in(&view.egui_ctx)
         {
-            view.window.focus_window();
+            let mut floats = self.floats.borrow_mut();
+            // (The color picker of a floating panel is no dialog of the main window.)
+            let dialog = !open.is_empty() && bae_ui::modal_open(&view.egui_ctx);
+            floats.give_way(&view.window, &open);
+            floats.hand_keyboard(&view.egui_ctx, &view.window, dialog);
         }
 
         // The same of floating windows: what each shows and who asked.
@@ -5379,6 +5403,11 @@ impl Shell {
         };
         for other in requests {
             bae_ui::native_menu::deliver(&view.egui_ctx, other.owner, None);
+        }
+        #[cfg(target_os = "linux")]
+        if window_system::is_x11() {
+            self.open_menu(request);
+            return;
         }
         let window = self.viewport_window(request.viewport);
         let chosen = window.as_ref().is_some_and(|window| {
@@ -6095,6 +6124,10 @@ impl ApplicationHandler<UserEvent> for Shell {
             | WindowEvent::CursorMoved { .. } => bae_gpu::warm_up::note_input(),
             _ => {}
         }
+        #[cfg(target_os = "linux")]
+        if self.menu_hears(id, &event) {
+            return;
+        }
         let Some(view) = self.view.as_mut() else {
             return;
         };
@@ -6538,6 +6571,10 @@ impl ApplicationHandler<UserEvent> for Shell {
             }
         }
         if let Some(at) = self.gate_deadline {
+            deadline = Some(deadline.map_or(at, |d| d.min(at)));
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(at) = self.leave_menu() {
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
         if !self.pasting.is_empty() {
