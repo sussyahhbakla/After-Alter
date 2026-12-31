@@ -6335,8 +6335,7 @@ mod tests {
         }
     }
 
-    /// The same queued jobs use the system encoders on both desktops.
-    #[cfg(any(target_os = "macos", windows))]
+    /// The same queued jobs use the system encoders on every desktop.
     #[test]
     fn renders_available_movies() {
         let Some(gpu) = gpu() else {
@@ -6347,6 +6346,13 @@ mod tests {
         let comp = scene
             .comp("main", 320, 240, FrameRate::FPS_30, Time::ONE_SECOND)
             .unwrap();
+        // (Not every encoder of the other systems writes this.)
+        let hdr = cfg!(target_os = "linux");
+        if hdr {
+            let project = scene.prim("/project", "Project").unwrap();
+            let space = bae_model::Value::String("Rec.2100 PQ".into());
+            scene.set(&project, "working_space", space).unwrap();
+        }
         let stage = Project::from_stage(scene.into_stage()).stage;
         let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
         let mut q = RenderQueue::default();
@@ -6354,9 +6360,7 @@ mod tests {
             ExportFormat::H264,
             ExportFormat::ProRes4444,
             ExportFormat::ProRes422,
-            #[cfg(any(windows, target_os = "macos"))]
             ExportFormat::QuickTimeH264,
-            #[cfg(any(windows, target_os = "macos"))]
             ExportFormat::QuickTimeHevc,
             ExportFormat::Hevc,
         ]
@@ -6371,6 +6375,9 @@ mod tests {
             let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
             let item = q.item_mut(id).unwrap();
             item.outputs[0].set_format(format);
+            if hdr && format == ExportFormat::Hevc {
+                (item.outputs[0].bits, item.outputs[0].embed_profile) = (10, true);
+            }
             item.outputs[0].output = dir
                 .path()
                 .join(format!("m_{}.{}", format.name(), format.extension()))
@@ -6403,8 +6410,13 @@ mod tests {
             let file = dir
                 .path()
                 .join(format!("m_{}.{}", format.name(), format.extension()));
-            let len = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
-            assert!(len > 0, "{} not written", file.display());
+            let bytes = std::fs::read(&file).unwrap_or_default();
+            assert!(!bytes.is_empty(), "{} not written", file.display());
+            // BT.2020, PQ, and the matrix of BT.2020.
+            let tag = b"colrnclx\0\x09\0\x10\0\x09";
+            if hdr && format == ExportFormat::Hevc {
+                assert!(bytes.windows(tag.len()).any(|part| part == tag));
+            }
         }
     }
 

@@ -1123,13 +1123,6 @@ mod tests {
     #[test]
     #[cfg(feature = "movie-tests")]
     fn a_movie_has_the_colours_it_was_given() {
-        // 8-bit Y'CbCr of the matrix with these weights of red and blue, from its definition.
-        let ycbcr = |rgb: [u8; 3], [kr, kb]: [f64; 2]| {
-            let [r, g, b] = rgb.map(|v| f64::from(v) / 255.0);
-            let y = kr * r + (1.0 - kr - kb) * g + kb * b;
-            let (cb, cr) = ((b - y) / 2.0 / (1.0 - kb), (r - y) / 2.0 / (1.0 - kr));
-            [16.0 + 219.0 * y, 128.0 + 224.0 * cb, 128.0 + 224.0 * cr]
-        };
         let prores = VideoCodec::ProRes(ProResProfile::Hq);
         let folder = tempfile::tempdir().unwrap();
         for (codec, bits, name) in [
@@ -1240,6 +1233,50 @@ mod tests {
             let cut = FfmpegTrimmer.trim(&request).unwrap();
             assert!(cut.passthrough && cut.first_frame <= first, "{cut:?}");
         }
+    }
+
+    /// Wide gamuts and HDR: in the numbers of the file, and in what it says of them.
+    #[test]
+    #[cfg(feature = "movie-tests")]
+    fn a_movie_says_which_colours_it_has() {
+        const BT2020: [f64; 2] = [0.2627, 0.0593];
+        let folder = tempfile::tempdir().unwrap();
+        for (codec, bits, name, codes, weights) in [
+            (VideoCodec::Hevc, 10, "pq.mp4", [9, 16, 9], BT2020),
+            (VideoCodec::Hevc, 10, "hlg.mov", [9, 18, 9], BT2020),
+            (VideoCodec::Hevc, 8, "wide.mp4", [9, 1, 9], BT2020),
+            (VideoCodec::H264, 8, "wide.mov", [9, 1, 9], BT2020),
+            (VideoCodec::H264, 8, "p3.mp4", [12, 13, 1], [0.2126, 0.0722]),
+        ] {
+            let path = folder.path().join(name);
+            let mut settings = EncodeSettings::new(&path, codec, 640, 480, FrameRate::FPS_24);
+            let [primaries, transfer, matrix] = codes;
+            settings.color = crate::ColorInfo::from_cicp(primaries, transfer, matrix, false);
+            settings.bit_depth = bits;
+            settings.quality = Some(1.0);
+            let rgb = [200, 60, 30];
+            write(&settings, rgb);
+            let got = numbers(&path, 640 * 480);
+            let want = ycbcr(rgb, weights);
+            let off = got.iter().zip(want).map(|(a, b)| (a - b).abs());
+            let most = off.fold(0.0, f64::max);
+            assert!(most <= 1.5, "{name}: {got:?}, not {want:?}");
+            let movie = MediaFormats::builtin()
+                .open(&path, &OpenOptions::default())
+                .unwrap();
+            let video = movie.info().video.as_ref().unwrap();
+            assert_eq!(video.color, settings.color, "{name}");
+            assert_eq!(video.bit_depth, bits, "{name}");
+        }
+    }
+
+    /// 8-bit Y'CbCr of the matrix with these weights of red and blue, from its definition.
+    #[cfg(feature = "movie-tests")]
+    fn ycbcr(rgb: [u8; 3], [kr, kb]: [f64; 2]) -> [f64; 3] {
+        let [r, g, b] = rgb.map(|v| f64::from(v) / 255.0);
+        let y = kr * r + (1.0 - kr - kb) * g + kb * b;
+        let (cb, cr) = ((b - y) / 2.0 / (1.0 - kb), (r - y) / 2.0 / (1.0 - kr));
+        [16.0 + 219.0 * y, 128.0 + 224.0 * cb, 128.0 + 224.0 * cr]
     }
 
     /// Three frames of one colour.
