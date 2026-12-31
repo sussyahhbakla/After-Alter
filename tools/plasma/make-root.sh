@@ -2,9 +2,12 @@
 # make-root.sh: makes the Arch Linux root with KDE Plasma 6 that plasma.sh runs, in /home/user/plasma.
 # It is there already; this is for the day it is lost or a newer image is wanted.
 #
-#   kde/     the KDE layer of linuxserver/webtop:arch-kde (without compilers)
+#   kde/     the KDE layer of linuxserver/webtop:arch-kde (without compilers): all of it Arch's own packages
 #   newer/   the packages of that image's base that are newer than those of the base below (Mesa, systemd ...)
+#   nested/  two files of the image's last layer: KWin's library, built by the image's makers from the same 6.8.4 so
+#            that it can draw without a graphics card inside another compositor. Arch's own build ends there.
 #   own/     what this test bed adds: a normal user, a software Vulkan driver, copies for links (below)
+#   outer/   sway from this machine's own Ubuntu, the compositor around KWin. It runs outside the root.
 #
 # Under all lies the base, $S/roots/arch-desktop (from arch-xfce, three hours older), which others use too:
 # plasma.sh only ever puts it at the bottom of an overlay, so nothing is written there.
@@ -26,14 +29,15 @@ fetch() {
   mkdir -p "$P/dl"
   python3 -I -c 'import json,sys; json.dump({"layers": json.load(open(sys.argv[1]))["arch-kde"]}, open(sys.argv[2], "w"))' \
     "$LAYERS" "$scratch/m-webtop-kde.json"
-  nice -n 10 python3 -I "$S/pull.py" linuxserver/webtop "$scratch/m-webtop-kde.json" "$P/dl" 0,7,9 | tee "$scratch/pull.log"
+  nice -n 10 python3 -I "$S/pull.py" linuxserver/webtop "$scratch/m-webtop-kde.json" "$P/dl" 0,7,9,11 | tee "$scratch/pull.log"
   ! grep -q WRONG "$scratch/pull.log"
 }
 
 unpack() {
   [[ -e $P/kde ]] && { echo "$P/kde is there already"; return 1; }
   mkdir -p "$P/kde"
-  # Compilers, static libraries and headers stay out: 1.2 GB that no desktop needs.
+  # Compilers, static libraries and headers stay out: 1.2 GB that no desktop needs. All of the compiler or nothing:
+  # with /usr/bin/cpp alone xrdb fails, and then Plasma's Xft.dpi, the scale of X11 programs, is missing.
   cat >"$scratch/leave-out.txt" <<'E'
 usr/lib/rustlib
 usr/bin/cargo
@@ -42,6 +46,16 @@ usr/bin/rust*
 usr/bin/clippy-driver
 usr/lib/librustc_driver-*
 usr/lib/gcc
+usr/bin/c++
+usr/bin/c89
+usr/bin/c99
+usr/bin/cc
+usr/bin/cpp
+usr/bin/g++
+usr/bin/gcc
+usr/bin/gcc-*
+usr/bin/gcov*
+usr/bin/x86_64-*linux-gnu-*
 usr/lib/clang
 usr/include
 usr/lib/*.a
@@ -67,8 +81,21 @@ E
     f="$(dirname "$w")/$(basename "$w" | sed 's/^\.wh\.//')"
     rm "$w"; mknod "$f" c 0 0
   done
-  # Layer 10 (a systemctl that only pretends) and 11 (a KWin rebuilt by the image's makers) are left out:
-  # the owner has Arch's own.
+  # Layer 10 is left out: start scripts and a systemctl that only pretends. The root starts Arch's own systemd.
+}
+
+nested() {
+  rm -rf "$P/nested"; mkdir -p "$P/nested"
+  nice -n 15 tar -xzpf "$P"/dl/11-*.tar.gz -C "$P/nested" --numeric-owner \
+    usr/lib/libkwin.so.6.8.4 usr/lib/qt6/plugins/kwin/plugins/screencast.so
+}
+
+# sway and the four libraries that this machine lacks for it, unpacked here and not installed.
+outer() {
+  rm -rf "$P/outer"; mkdir -p "$P/outer" "$scratch/deb"
+  ( cd "$scratch/deb"; apt-get download sway libwlroots12t64 libdisplay-info1 libliftoff0 libxcb-ewmh2 )
+  local d; for d in "$scratch"/deb/*.deb; do dpkg-deb -x "$d" "$P/outer"; done
+  rm -rf "$scratch/deb"
 }
 
 # KWin is linked to the libdisplay-info of its own image's base; with the older base alone it does not start.
@@ -121,20 +148,20 @@ own() {
   echo /opt/lvp >"$o/etc/ld.so.conf.d/lvp.conf"
 
   # What pacman's hooks would do, inside the merged root: the list of libraries, the fonts.
-  P="$P" BASE="$BASE" unshare -m -p -n -f --kill-child -- bash -euc '
+  P="$P" BASE="$BASE" m="$P/own.root" unshare -m -p -n -f --kill-child -- bash -euc '
     mount --make-rprivate /
-    m="$(mktemp -d)"
+    mkdir -p "$m"
     mount -t overlay plasma-own -o "lowerdir=$P/kde:$P/newer:$BASE,upperdir=$P/own,workdir=$P/own.work" "$m"
     mount -t proc proc "$m/proc"
     chroot "$m" /usr/bin/env -i PATH=/usr/bin LANG=C.UTF-8 ldconfig
     chroot "$m" /usr/bin/env -i PATH=/usr/bin LANG=C.UTF-8 HOME=/root fc-cache -s
   '
-  rm -rf "$P/own.work"
+  rm -rf "$P/own.work"; rmdir "$P/own.root"
 }
 
 case "$step" in
-all) fetch; unpack; newer; own; rm -rf "$P/dl" ;;
-fetch|unpack|newer|own) "$step" ;;
-*) echo "usage: make-root.sh [all|fetch|unpack|newer|own]"; exit 2 ;;
+all) fetch; unpack; newer; nested; own; outer; rm -rf "$P/dl" ;;
+fetch|unpack|newer|nested|own|outer) "$step" ;;
+*) echo "usage: make-root.sh [all|fetch|unpack|newer|nested|own|outer]"; exit 2 ;;
 esac
 du -sh "$P"/* 2>/dev/null

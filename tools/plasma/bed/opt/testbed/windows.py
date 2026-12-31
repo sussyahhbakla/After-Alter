@@ -1,5 +1,5 @@
 #!/usr/bin/python3
-"""windows.py [--all] [--json] [--wait-desktop SECONDS]: the windows KWin knows, the front one first.
+"""windows.py [--all] [--json] [--scale] [--wait-desktop SECONDS]: the windows KWin knows, the front one first.
 
 Loads windows.js into KWin, which sends the list back over the session bus."""
 import json
@@ -84,7 +84,9 @@ def main():
     if windows is None:
         print("KWin does not answer", file=sys.stderr)
         return 1
-    if "--json" in args:
+    if "--scale" in args:
+        print(*{f'{w["scale"]:g}' for w in windows if w["desktopWindow"]})
+    elif "--json" in args:
         print(json.dumps(windows, indent=1, ensure_ascii=False))
     else:
         table(windows, "--all" in args)

@@ -81,6 +81,16 @@ enter() {
     exec nsenter -t "$first" -m -p -n -i -u -C /usr/bin/env -i PATH=/usr/local/bin:/usr/bin LANG=en_US.UTF-8 HOME=/root TERM=dumb "$@" )
 }
 user() { enter --user /opt/testbed/as-user "$@"; }
+outer() { SWAYSOCK="$(cat "$state/short")/ipc" LD_LIBRARY_PATH="$P/outer/usr/lib/x86_64-linux-gnu" "$P/outer/usr/bin/swaymsg" -q "$@"; }
+# Waits until KWin works with this scale: it takes a new one only when it is told its size again.
+fit() {
+  local want; want="$(awk -v s="$1" 'BEGIN { print s + 0 }')"; echo "$want" >"$state/scale"
+  for _ in $(seq 12); do
+    [[ "$(user /opt/testbed/windows.py --scale 2>/dev/null)" == "$want" ]] && return
+    outer fullscreen disable; sleep 0.2; outer fullscreen enable; sleep 0.6
+  done
+  die "KWin did not take the scale $want"
+}
 pointer() { # the keyboard and mouse of the outer screen
   system >/dev/null || die "no session here (state folder $state): plasma.sh start"
   DISPLAY="$(cat "$state/display")" xdotool "$@"
@@ -124,7 +134,7 @@ start)
   [[ -s "$short/number" ]] || { cat "$state/logs/xvfb.log"; "$0" stop; die "Xvfb did not start"; }
   echo ":$(cat "$short/number")" >"$state/display"
   { cat "$here/outer/sway.conf"; echo "output X11-1 mode $size scale $scale"; } >"$short/sway.conf"
-  launch outer env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$short" XDG_RUNTIME_DIR="$short" DISPLAY="$(cat "$state/display")" \
+  launch outer env -i PATH="$P/outer/usr/bin:/usr/bin:/bin" LANG=C.UTF-8 HOME="$short" XDG_RUNTIME_DIR="$short" DISPLAY="$(cat "$state/display")" \
     LD_LIBRARY_PATH="$P/outer/usr/lib/x86_64-linux-gnu" SWAYSOCK="$short/ipc" WLR_BACKENDS=x11 WLR_RENDERER=pixman \
     "$P/outer/usr/bin/sway" -c "$short/sway.conf"
   for _ in $(seq 100); do [[ -S "$short/wayland-1" ]] && break; sleep 0.1; done
@@ -145,6 +155,7 @@ start)
   done
   for _ in $(seq 60); do [[ -d "$group/$manager" ]] && user true 2>/dev/null && break; sleep 0.5; done
   if user /opt/testbed/windows.py --wait-desktop 90; then
+    fit "$scale"
     echo "Plasma is up on ${size}, scale $scale, state in $state"
   else
     say "the desktop did not come within 90 s; plasma.sh log session, plasma.sh shot say more"; exit 1
@@ -154,6 +165,7 @@ login)
   enter systemctl start bed-login.service
   for _ in $(seq 60); do [[ -d "$group/$manager" ]] && user true 2>/dev/null && break; sleep 0.5; done
   user /opt/testbed/windows.py --wait-desktop 90 || die "the desktop did not come within 90 s"
+  fit "$(cat "$state/scale")"
   ;;
 run)
   x11=(); [[ "${1:-}" == --x11 ]] && { x11=(--x11); shift; }
@@ -179,7 +191,8 @@ run)
 scale)
   [[ ${1:-} =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "a scale like 1.5"
   system >/dev/null || die "no session here (state folder $state): plasma.sh start"
-  SWAYSOCK="$(cat "$state/short")/ipc" LD_LIBRARY_PATH="$P/outer/usr/lib/x86_64-linux-gnu" "$P/outer/usr/bin/swaymsg" -q output X11-1 scale "$1"
+  outer output X11-1 scale "$1"; sleep 0.3
+  fit "$1"
   ;;
 no-hdr)
   user python3 -c '
@@ -290,7 +303,7 @@ stop)
   [[ -d $group ]] && { find "$group" -depth -type d -exec rmdir {} \; 2>/dev/null || true; }
   end outer; end xvfb
   [[ -s "$state/short" ]] && short="$(cat "$state/short")" && [[ $short == /tmp/plasma-bed-* ]] && rm -rf "$short"
-  rm -rf "$state"/{up,work,root,display,short,slot}
+  rm -rf "$state"/{up,work,root,display,short,slot,scale}
   [[ -d $group ]] && die "these are still there: $(members)"
   true
   ;;
