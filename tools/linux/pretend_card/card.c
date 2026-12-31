@@ -20,7 +20,8 @@
  *   PRETEND_LOSE=file       once the file is there every device is lost; the file goes away, and
  *                           devices made after that work, PRETEND_LOST_FOR seconds later (0): until
  *                           then the driver is busy with the card and makes none
- *   PRETEND_LOG=1           each block of memory asked for, on the error output
+ *   PRETEND_LOG=1           each block of memory asked for, on the error output, and each device made
+ *                           and destroyed: a lost one that stays keeps its memory
  *   PRETEND_PROGRAMS        with NVIDIA's cards: which programs have how much of it, as process:MiB,
  *                           "812:900 4711:3000". It is libnvidia-ml.so.1 as well, which says that
  *
@@ -387,6 +388,16 @@ static time_t lost_at;
 static struct { VkDevice device; int lost; } made[64];
 static struct { VkQueue queue; VkDevice device; } queues[64];
 
+/* (With the lock.) */
+static void say_devices(const char *what) {
+  if (!is_set("PRETEND_LOG")) return;
+  uint64_t bytes = 0;
+  int there = 0;
+  for (int i = 0; i < 64; i++) there += made[i].device != VK_NULL_HANDLE;
+  for (int h = 0; h < 3; h++) bytes += used[h];
+  fprintf(stderr, "pretend: a device %s, %d now, with %llu MiB\n", what, there, (unsigned long long)bytes >> 20);
+}
+
 static VkResult VKAPI_CALL create(VkPhysicalDevice p, const VkDeviceCreateInfo *info, const VkAllocationCallbacks *c, VkDevice *out) {
   if (lost_at && time(NULL) - lost_at < (time_t)number("PRETEND_LOST_FOR", 0)) return VK_ERROR_INITIALIZATION_FAILED;
   VkDeviceCreateInfo behind = *info;
@@ -409,6 +420,7 @@ static VkResult VKAPI_CALL create(VkPhysicalDevice p, const VkDeviceCreateInfo *
       made[i].lost = 0;
       break;
     }
+  if (result == VK_SUCCESS) say_devices("made");
   pthread_mutex_unlock(&lock);
   return result;
 }
@@ -418,6 +430,7 @@ static void VKAPI_CALL destroy(VkDevice d, const VkAllocationCallbacks *c) {
     if (made[i].device == d) made[i].device = VK_NULL_HANDLE;
     if (queues[i].device == d) queues[i].device = VK_NULL_HANDLE, queues[i].queue = VK_NULL_HANDLE;
   }
+  if (d) say_devices("destroyed");
   pthread_mutex_unlock(&lock);
   next_destroy(d, c);
 }

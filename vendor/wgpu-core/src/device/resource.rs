@@ -5468,17 +5468,25 @@ impl Device {
         // initiate movement into those buckets, and it can do that by calling
         // "destroy" on all the resources we know about.
 
+        // BAE: the trackers are let go of before the first one is destroyed. Upstream keeps them
+        // meanwhile, but `destroy` waits for whoever has the snatch lock, and `write_texture` has
+        // it when it waits for the trackers: with several threads at work a lost device hung.
+        let (buffers, textures) = {
+            let trackers = self.trackers.lock();
+            let buffers = trackers.buffers.used_resources();
+            let textures = trackers.textures.used_resources();
+            (
+                buffers.filter_map(Weak::upgrade).collect::<Vec<_>>(),
+                textures.filter_map(Weak::upgrade).collect::<Vec<_>>(),
+            )
+        };
+
         // During these iterations, we discard all errors. We don't care!
-        let trackers = self.trackers.lock();
-        for buffer in trackers.buffers.used_resources() {
-            if let Some(buffer) = Weak::upgrade(buffer) {
-                buffer.destroy();
-            }
+        for buffer in buffers {
+            buffer.destroy();
         }
-        for texture in trackers.textures.used_resources() {
-            if let Some(texture) = Weak::upgrade(texture) {
-                texture.destroy();
-            }
+        for texture in textures {
+            texture.destroy();
         }
     }
 
