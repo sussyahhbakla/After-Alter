@@ -1,15 +1,15 @@
-//! Movies written and cut on Linux, by the `ffmpeg` program of the
-//! distribution (`BAE_FFMPEG` names another). It runs as a process of its own,
-//! so any version of it works, and nothing of it is in BAE. Movies are read by
-//! the decoder component, as on the other systems ([`crate::component`]).
+//! Movies written and cut on Linux, by an `ffmpeg` program: the distribution's, or one that
+//! came with BAE ([`candidates`]). It runs as a process of its own, so any version of it
+//! works, and nothing of it is in BAE. Movies are read by the decoder component, as on the
+//! other systems ([`crate::component`]).
 
-use std::ffi::OsString;
 use std::io::{self, BufWriter, PipeWriter, Read as _, Write as _};
 use std::os::fd::AsRawFd as _;
 use std::os::unix::process::CommandExt as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, Stdio};
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
@@ -27,14 +27,14 @@ use crate::time::FrameRate;
 use crate::trim::{PartSound, TrimMode, TrimPlan, TrimRequest, TrimResult, Trimmer, plan_trim};
 use crate::yuv;
 
-const MISSING: &str = "Exporting H.264 and HEVC needs FFmpeg, which is not installed. Install it and render again. Ubuntu, Debian: sudo apt install ffmpeg. Fedora: sudo dnf install ffmpeg. Arch: sudo pacman -S ffmpeg.";
+const MISSING: &str = "Exporting this format needs FFmpeg, which is not installed. Install it and render again. CachyOS, Arch: sudo pacman -S ffmpeg. Ubuntu, Debian: sudo apt install ffmpeg. Fedora: sudo dnf install ffmpeg.";
 const LIMITED: &str = "The installed FFmpeg cannot write this format. Install a complete FFmpeg (on Fedora the one of RPM Fusion) and render again, or choose another format.";
 const NO_ALPHA: &str =
     "HEVC movies written on Linux have no alpha channel. Choose ProRes 4444, or no alpha channel.";
 
-fn ffmpeg() -> Command {
-    let named = std::env::var_os("BAE_FFMPEG").filter(|v| !v.is_empty());
-    let mut command = Command::new(named.unwrap_or_else(|| OsString::from("ffmpeg")));
+/// The program at `path`, told what every call is told.
+fn ffmpeg(path: &Path) -> Command {
+    let mut command = Command::new(path);
     // Its messages are looked at.
     command
         .env("LC_ALL", "C")
@@ -48,73 +48,135 @@ fn not_started(error: io::Error) -> MediaError {
     MediaError::NoEncoder(MISSING)
 }
 
-/// What is missing to write `codec`.
+/// The encoders BAE uses for `codec`, by their names in the program, the best first.
+fn encoders(codec: VideoCodec) -> &'static [&'static str] {
+    match codec {
+        VideoCodec::H264 => &["libx264", "libopenh264"],
+        VideoCodec::Hevc => &["libx265"],
+        VideoCodec::ProRes(_) => &["prores_ks"],
+        _ => &[],
+    }
+}
+
+/// Every encoder BAE asks for.
+const ENCODERS: [&str; 4] = ["libx264", "libopenh264", "libx265", "prores_ks"];
+
+/// What is missing to write `codec`, as far as is known: asked in every frame, so the programs
+/// are started on a thread.
 pub(crate) fn missing(codec: VideoCodec) -> Option<&'static str> {
-    encoder_of(codec).err()
-}
-
-/// The program's encoder of `codec`, or what is missing.
-fn encoder_of(codec: VideoCodec) -> Result<&'static str, &'static str> {
-    let encoders = Encoders::get().ok_or(MISSING)?;
-    encoders.of(codec).ok_or(LIMITED)
-}
-
-/// The encoders of that program BAE uses, by their names in it.
-#[derive(Clone, Copy, Debug)]
-struct Encoders {
-    h264: Option<&'static str>,
-    hevc: Option<&'static str>,
-    prores: Option<&'static str>,
-}
-
-impl Encoders {
-    /// `None`: there is no program. While anything is missing it is asked again every few
-    /// seconds: that may be installed meanwhile.
-    fn get() -> Option<Self> {
-        static FOUND: Mutex<Option<(Instant, Option<Encoders>)>> = Mutex::new(None);
-        let mut found = FOUND.lock();
-        if let Some((asked, encoders)) = *found
-            && (encoders.is_some_and(Self::all) || asked.elapsed() < Duration::from_secs(3))
-        {
-            return encoders;
+    static ASKING: AtomicBool = AtomicBool::new(false);
+    let known = Programs::known();
+    if known.as_ref().is_none_or(|p| !p.holds()) && !ASKING.swap(true, Ordering::AcqRel) {
+        let had = known.as_ref().map(|p| p.programs.clone());
+        let asked = std::thread::Builder::new()
+            .name("bae-ffmpeg".into())
+            .spawn(move || {
+                let found = Programs::get();
+                ASKING.store(false, Ordering::Release);
+                if had.as_ref() != Some(&found.programs) {
+                    bae_gpu::warm_up::request_redraw();
+                }
+            });
+        if asked.is_err() {
+            ASKING.store(false, Ordering::Release);
         }
-        let list = ffmpeg().arg("-encoders").stdin(Stdio::null()).output();
-        let encoders = list
-            .inspect_err(|error| tracing::debug!("ffmpeg: {error}"))
-            .ok()
-            .map(|list| Self::in_list(&String::from_utf8_lossy(&list.stdout)));
-        *found = Some((Instant::now(), encoders));
-        encoders
+    }
+    known.and_then(|programs| programs.with(encoders(codec)).err())
+}
+
+/// A program, and which of [`ENCODERS`] it has.
+#[derive(Clone, Debug, PartialEq)]
+struct Program {
+    path: PathBuf,
+    encoders: Vec<&'static str>,
+}
+
+/// The programs there are, in the order of [`candidates`].
+struct Programs {
+    asked: Instant,
+    programs: Vec<Program>,
+}
+
+static PROGRAMS: Mutex<Option<Arc<Programs>>> = Mutex::new(None);
+
+impl Programs {
+    /// What was found the last time, however long ago.
+    fn known() -> Option<Arc<Self>> {
+        PROGRAMS.lock().clone()
     }
 
-    fn all(self) -> bool {
-        self.h264.is_some() && self.hevc.is_some() && self.prores.is_some()
-    }
-
-    /// `list`: lines like ` V....D libx264   libx264 H.264 / AVC (codec h264)`.
-    fn in_list(list: &str) -> Self {
-        let first = |names: &[&'static str]| {
-            let has = |name: &&&str| {
-                list.lines()
-                    .any(|l| l.split_whitespace().nth(1) == Some(**name))
-            };
-            names.iter().find(has).copied()
+    /// Asks them, unless that was done; one thread at a time.
+    fn get() -> Arc<Self> {
+        static ONE: Mutex<()> = Mutex::new(());
+        let _one = ONE.lock();
+        if let Some(known) = Self::known().filter(|p| p.holds()) {
+            return known;
+        }
+        let ask = |path: PathBuf| {
+            let list = ffmpeg(&path).arg("-encoders").stdin(Stdio::null()).output();
+            let list = list.inspect_err(|e| tracing::debug!("{}: {e}", path.display()));
+            let encoders = in_list(&String::from_utf8_lossy(&list.ok()?.stdout));
+            Some(Program { path, encoders })
         };
-        Self {
-            h264: first(&["libx264", "libopenh264"]),
-            hevc: first(&["libx265"]),
-            prores: first(&["prores_ks"]),
-        }
+        let named = std::env::var_os("BAE_FFMPEG").filter(|v| !v.is_empty());
+        let candidates = candidates(named.map(PathBuf::from), &crate::component::folders());
+        let found = Arc::new(Self {
+            programs: candidates.into_iter().filter_map(ask).collect(),
+            asked: Instant::now(),
+        });
+        *PROGRAMS.lock() = Some(found.clone());
+        found
     }
 
-    fn of(self, codec: VideoCodec) -> Option<&'static str> {
-        match codec {
-            VideoCodec::H264 => self.h264,
-            VideoCodec::Hevc => self.hevc,
-            VideoCodec::ProRes(_) => self.prores,
-            _ => None,
+    /// While anything is missing they are asked again every few seconds: it may be installed
+    /// meanwhile.
+    fn holds(&self) -> bool {
+        // (OpenH264 only stands in for x264.)
+        let has = |name| name == "libopenh264" || self.with(&[name]).is_ok();
+        ENCODERS.into_iter().all(has) || self.asked.elapsed() < Duration::from_secs(3)
+    }
+
+    /// The program that has the first of `encoders` any of them has, and which that is; or what
+    /// is missing. (One that came with BAE can lack x264, which the system's has.)
+    fn with(&self, encoders: &[&'static str]) -> Result<(&Path, &'static str), &'static str> {
+        let found = encoders.iter().find_map(|name| {
+            let has = |p: &&Program| p.encoders.contains(name);
+            Some((self.programs.iter().find(has)?.path.as_path(), *name))
+        });
+        found.ok_or(match self.programs.is_empty() {
+            true => MISSING,
+            false => LIMITED,
+        })
+    }
+}
+
+/// The programs to ask: the one that is `named` and no other; else those in the `folders`, where
+/// the libraries are looked for, too, and the system's.
+fn candidates(named: Option<PathBuf>, folders: &[PathBuf]) -> Vec<PathBuf> {
+    let within = |folder: &PathBuf| {
+        let places = ["bin/ffmpeg", "ffmpeg"].map(|name| folder.join(name));
+        places.into_iter().find(|p| p.is_file())
+    };
+    if let Some(named) = named {
+        // (A folder can have the libraries only.)
+        match named.is_dir() {
+            true if within(&named).is_none() => {}
+            true => return within(&named).into_iter().collect(),
+            false => return vec![named],
         }
     }
+    let own = folders.iter().filter_map(within);
+    own.chain([PathBuf::from("ffmpeg")]).collect()
+}
+
+/// `list`: lines like ` V....D libx264   libx264 H.264 / AVC (codec h264)`.
+fn in_list(list: &str) -> Vec<&'static str> {
+    let names: Vec<_> = list
+        .lines()
+        .filter_map(|line| line.split_whitespace().nth(1))
+        .collect();
+    let has = |name: &&'static str| names.contains(name);
+    ENCODERS.into_iter().filter(has).collect()
 }
 
 /// A running `ffmpeg`. Dropped, it is ended.
@@ -247,7 +309,10 @@ struct FfmpegEncoder {
 
 impl FfmpegEncoder {
     fn new(settings: &EncodeSettings) -> Result<Self, MediaError> {
-        let encoder = encoder_of(settings.codec).map_err(MediaError::NoEncoder)?;
+        let programs = Programs::get();
+        let (program, encoder) = programs
+            .with(encoders(settings.codec))
+            .map_err(MediaError::NoEncoder)?;
         if settings.codec == VideoCodec::Hevc && settings.has_alpha() {
             return Err(MediaError::NoEncoder(NO_ALPHA));
         }
@@ -259,7 +324,8 @@ impl FfmpegEncoder {
             true => settings.alpha,
             false => AlphaMode::Opaque,
         };
-        let mut command = ffmpeg();
+        tracing::info!("the movie is written by {} ({encoder})", program.display());
+        let mut command = ffmpeg(program);
         arguments(&mut command, settings, layout, encoder);
         command.stdin(Stdio::piped());
         let sound = match &settings.audio {
@@ -644,7 +710,7 @@ impl Trimmer for FfmpegTrimmer {
 
     /// Without the program the movie goes into the package whole.
     fn supports(&self, info: &MediaInfo) -> bool {
-        info.kind == MediaKind::Movie && Encoders::get().is_some()
+        info.kind == MediaKind::Movie && !Programs::get().programs.is_empty()
     }
 
     fn trim(&self, request: &TrimRequest) -> Result<TrimResult, MediaError> {
@@ -717,7 +783,9 @@ fn copy(
     // before would be copied.
     let start = shown + (plan.first_frame as f64 + 0.25) / rate.as_f64();
     let length = count as f64 / rate.as_f64();
-    let mut command = ffmpeg();
+    let programs = Programs::get();
+    let program = programs.programs.first();
+    let mut command = ffmpeg(&program.ok_or(MediaError::NoEncoder(MISSING))?.path);
     command
         .args(["-protocol_whitelist", "file"])
         // (Else it is counted from where the first of the two begins.)
@@ -726,9 +794,21 @@ fn copy(
         .args(["-map", "0:V:0", "-map", "0:a?", "-c", "copy"])
         .args(["-t", &format!("{length:.6}")])
         .args(["-frames:v", &count.to_string()])
-        .args(["-avoid_negative_ts", "make_zero"])
-        .arg(&request.output)
-        .stdin(Stdio::null());
+        .args(["-avoid_negative_ts", "make_zero"]);
+    let quicktime = request.output.extension().is_some_and(|e| {
+        let kinds = ["mp4", "m4v", "mov"];
+        kinds.iter().any(|k| e.eq_ignore_ascii_case(k))
+    });
+    if let Some(sound) = info.audio.first().filter(|_| quicktime)
+        && let Some(scale) = moov.as_deref().and_then(crate::mp4::video_timescale)
+        && let Some(both) = common_scale(scale, sound.sample_rate)
+    {
+        // How much later than the sound the picture begins is rounded, by up to a
+        // millisecond, unless a second has a whole number of samples and of these.
+        let both = both.to_string();
+        command.args(["-movie_timescale", &both, "-video_track_timescale", &both]);
+    }
+    command.arg(&request.output).stdin(Stdio::null());
     Running::start(&mut command)?.end(&request.output)?;
 
     let clip = MediaFormats::builtin().open(&request.output, &OpenOptions::default())?;
@@ -740,6 +820,16 @@ fn copy(
         )));
     }
     PartSound::check(info, plan, rate, &request.output)
+}
+
+/// The smallest time scale both fit into; `None`: more than the program takes.
+fn common_scale(picture: u32, sound: u32) -> Option<i32> {
+    let (mut a, mut b) = (picture, sound);
+    while b != 0 {
+        (a, b) = (b, a % b);
+    }
+    let both = u64::from(picture.checked_div(a)?) * u64::from(sound);
+    i32::try_from(both).ok().filter(|both| *both > 0)
 }
 
 fn encode_again(
@@ -805,11 +895,59 @@ mod tests {
                     V....D h264_nvenc           NVIDIA NVENC H.264 encoder (codec h264)\n \
                     V....D libopenh264          OpenH264 (codec h264)\n \
                     VFS..D prores_ks            Apple ProRes (codec prores)\n";
-        let found = Encoders::in_list(list);
-        assert_eq!(found.of(VideoCodec::H264), Some("libopenh264"));
-        assert_eq!(found.of(VideoCodec::Hevc), None);
-        let prores = VideoCodec::ProRes(ProResProfile::Hq);
-        assert_eq!(found.of(prores), Some("prores_ks"));
+        let program = |path: &str, list: &str| Program {
+            path: path.into(),
+            encoders: in_list(list),
+        };
+        let programs = |programs| Programs {
+            asked: Instant::now(),
+            programs,
+        };
+        let own = program("/own/ffmpeg", list);
+        let prores = encoders(VideoCodec::ProRes(ProResProfile::Hq));
+        let found = programs(vec![own.clone()]);
+        let own_path = Path::new("/own/ffmpeg");
+        let h264 = encoders(VideoCodec::H264);
+        assert_eq!(found.with(h264), Ok((own_path, "libopenh264")));
+        assert_eq!(found.with(encoders(VideoCodec::Hevc)), Err(LIMITED));
+        assert_eq!(found.with(prores), Ok((own_path, "prores_ks")));
+
+        // The better encoder of the system's is taken before the one that came along.
+        let system = program(
+            "ffmpeg",
+            " V....D libx264  H.264\n V....D prores_ks  ProRes\n",
+        );
+        let found = programs(vec![own, system]);
+        assert_eq!(found.with(h264), Ok((Path::new("ffmpeg"), "libx264")));
+        assert_eq!(found.with(prores), Ok((own_path, "prores_ks")));
+        assert_eq!(programs(vec![]).with(h264), Err(MISSING));
+    }
+
+    #[test]
+    fn the_named_program_is_the_only_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = |name: &str, program: &str| {
+            let folder = dir.path().join(name);
+            let program = folder.join(program);
+            std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+            std::fs::write(&program, "").unwrap();
+            (folder, program)
+        };
+        let system = PathBuf::from("ffmpeg");
+        let (user, _) = folder("user", "lib/libavutil.so.60");
+        let (shipped, of_it) = folder("shipped", "bin/ffmpeg");
+        let folders = [dir.path().join("nothing"), user.clone(), shipped];
+        let usual = [of_it, system.clone()];
+        assert_eq!(candidates(None, &[]), [system]);
+        assert_eq!(candidates(None, &folders), usual);
+        // A folder without a program names none.
+        assert_eq!(candidates(Some(user), &folders), usual);
+        let (named, of_it) = folder("named", "ffmpeg");
+        for name in [named, of_it.clone()] {
+            assert_eq!(candidates(Some(name), &folders), [of_it.clone()]);
+        }
+        let gone = PathBuf::from("/nowhere/ffmpeg");
+        assert_eq!(candidates(Some(gone.clone()), &folders), [gone]);
     }
 
     fn told(settings: &EncodeSettings) -> String {
@@ -903,6 +1041,71 @@ mod tests {
         }
     }
 
+    #[test]
+    fn picture_and_sound_have_a_common_scale() {
+        assert_eq!(common_scale(12_800, 48_000), Some(192_000));
+        assert_eq!(common_scale(30_000, 44_100), Some(4_410_000));
+        assert_eq!(common_scale(600, 48_000), Some(48_000));
+        for (picture, sound) in [(0, 0), (0, 48_000), (600, 0), (4_294_967_291, 44_100)] {
+            assert_eq!(common_scale(picture, sound), None);
+        }
+    }
+
+    /// The times of the pictures and of the sound have nothing in common here, and older
+    /// versions count them in milliseconds.
+    #[test]
+    #[cfg(feature = "movie-tests")]
+    fn a_copied_clip_has_its_sound_where_it_was() {
+        const HZ: u32 = 44_100;
+        let rate = FrameRate::new(30_000, 1001);
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("whole.mp4");
+        let mut settings = EncodeSettings::new(&path, VideoCodec::H264, 160, 96, rate);
+        settings.keyframe_interval = Some(10);
+        settings.audio = Some(crate::export::AudioEncodeSettings {
+            sample_rate: HZ,
+            ..crate::export::AudioEncodeSettings::aac_stereo()
+        });
+        let mut encoder = FfmpegWriterFormat.create(&settings).unwrap();
+        let tone = |i: u32| (f64::from(i).powi(2) / 4e6).sin() as f32 * 0.5;
+        let samples = (0..HZ * 4).flat_map(|i| [tone(i); 2]).collect();
+        let sound = AudioBuffer {
+            sample_rate: HZ,
+            channels: 2,
+            samples,
+        };
+        encoder.push_audio(&sound).unwrap();
+        encoder.end_audio().unwrap();
+        for _ in 0..120 {
+            let grey = CpuFrame {
+                width: 160,
+                height: 96,
+                format: PixelFormat::Rgba8,
+                data: vec![128; 160 * 96 * 4],
+                alpha: AlphaMode::Opaque,
+                color: crate::ColorInfo::srgb(),
+                pixel_aspect: crate::PixelAspect::SQUARE,
+            };
+            encoder.push_frame(&grey).unwrap();
+        }
+        encoder.finish().unwrap();
+        for first in [20, 40, 70] {
+            let request = TrimRequest {
+                source: path.clone(),
+                output: folder.path().join(format!("{first}.mp4")),
+                range: crate::TimeRange::new(
+                    rate.frame_to_time(first),
+                    rate.frame_to_time(first + 30),
+                ),
+                handles: crate::Time::ZERO,
+                mode: TrimMode::Passthrough,
+                reencode_codec: None,
+            };
+            let cut = FfmpegTrimmer.trim(&request).unwrap();
+            assert!(cut.passthrough && cut.first_frame <= first, "{cut:?}");
+        }
+    }
+
     /// Three frames of one colour.
     #[cfg(feature = "movie-tests")]
     fn write(settings: &EncodeSettings, [r, g, b]: [u8; 3]) {
@@ -927,7 +1130,7 @@ mod tests {
     /// what a reader makes of them.
     #[cfg(feature = "movie-tests")]
     fn numbers(path: &Path, luma: usize) -> [f64; 3] {
-        let read = ffmpeg()
+        let read = ffmpeg(&Programs::get().programs[0].path)
             .arg("-i")
             .arg(path)
             .args(["-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "yuv420p"])
