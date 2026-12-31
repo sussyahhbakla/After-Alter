@@ -312,7 +312,7 @@ run '/bae-effects/.*/ae_golden-'                                           # 203
 run '/bae-effects/.*/bae_effects-'                                         # 71 s, 2.5 GB of memory
 run '/bae-effects/.*/blur-'                                                # 173 s
 run '/bae-effects/.*/color-'                                               # 157 s
-run '/bae-effects/.*/ink-' --skip an_input_cropped_to_the_ink_draws_the_same_3                 # 85 s with it
+run '/bae-effects/.*/ink-' --skip an_input_cropped_to_the_ink_draws_the_same                   # 85 s with it
 run '/bae-effects/.*/integer_range-' --skip effects_cut_off_what_8_and_16_bpc_cannot_hold      # 351 s with it
 run '/bae-effects/.*/pool_reuse-'                                          # over 150 s, had not finished
 grep '/bae-effects/' target/programs.txt | grep -vE '/(ae_golden|bae_effects|blur|color|ink|integer_range|pool_reuse)-' > target/rest.txt
@@ -382,7 +382,7 @@ a panic behaves differently there, so the window and package checks must use the
 | a_comp_that_shows_one_picture_hands_it_on | bae-render kept_pictures.rs:447 | 0.0085/255 off | smaller still |
 | pictures_beyond_the_cards_memory_are_drawn_a_few_at_a_time | bae-render pictures.rs:133 | 8 pictures kept in memory, 12 expected | all frames before that are right, even after the files are deleted. Cause not found |
 | what_is_around_an_image_does_not_show | bae-effects deep_glow.rs:496 | 0.0011 off, 0.001 allowed | probably the software card's sampling |
-| an_input_cropped_to_the_ink_draws_the_same_3 | bae-effects ink.rs:489 | Smart Blur 0.0071 off, 1.8 of 255 levels | cause not found, worth a look |
+| an_input_cropped_to_the_ink_draws_the_same (was _3: the three share the list of effects) | bae-effects ink.rs:489 | Smart Blur 0.0071 off, 1.8 of 255 levels | cause not found, worth a look |
 | effects_cut_off_what_8_and_16_bpc_cannot_hold | bae-effects integer_range.rs:115 | Bezier Warp leaves values between two levels in 8 bit | cause not found: software card or Vulkan? |
 | effects_get_all_of_a_picture | bae-effects kept_pictures.rs:113 | Box Blur: 3104 pixels with other bits | wants identical bits; probably rounding, not proven |
 | vertical_columns_keep_punctuation_and_combined_digits_together | bae-text layout.rs:460 | too few lines (:473) | after "ICU4X data error: No segmentation model for complex script". Cause not found |
