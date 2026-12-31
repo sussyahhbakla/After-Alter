@@ -22,6 +22,18 @@ fn orientation(c: char) -> VerticalOrientation {
     CodePointMapData::<VerticalOrientation>::new().get(c)
 }
 
+/// Whether `c` lies on its side in a column. A space takes its width along the column, among upright
+/// letters too (AE); one that is combined with the letters around it stands as they do.
+pub(super) fn on_its_side(c: char, is_space: bool, style: &TextStyle) -> bool {
+    type Is = VerticalOrientation;
+    let may = matches!(orientation(c), Is::Rotated | Is::TransformedRotated);
+    may && match style.baseline_direction {
+        BaselineDirection::Default => true,
+        BaselineDirection::UprightRoman => is_space,
+        BaselineDirection::TateChuYoko => false,
+    }
+}
+
 /// How much of the ascenders' height has to fit to the left of a column.
 const FITS: f64 = 0.45;
 
@@ -32,6 +44,8 @@ struct Metrics {
     word_char: bool,
     combine: bool,
     em: f64,
+    /// The em of the font it is in place of: as much room an upright one gets, and is in its middle.
+    room: f64,
     /// Horizontal and Vertical Scale as factors.
     scale: [f64; 2],
     /// Half the height of the font's capitals: a sideways baseline is as far
@@ -60,7 +74,7 @@ struct Cell {
     word_char: bool,
 }
 
-pub(super) fn compose(layout: &mut TextLayout, doc: &TextDocument) {
+pub(super) fn compose(layout: &mut TextLayout, doc: &TextDocument, resized: &[Resized]) {
     let mut bytes: Vec<_> = doc.text.char_indices().map(|(b, _)| b).collect();
     bytes.push(doc.text.len());
     let break_points: Vec<_> = LineSegmenter::new_for_non_complex_scripts(Default::default())
@@ -77,7 +91,7 @@ pub(super) fn compose(layout: &mut TextLayout, doc: &TextDocument) {
         doc.style_at(c.source.start).baseline_direction != BaselineDirection::TateChuYoko
             && vertical_forms(first(c))
     });
-    let metrics = cluster_metrics(layout, doc, first);
+    let metrics = cluster_metrics(layout, doc, resized, first);
     let mut placements = vec![(Affine::IDENTITY, Vec2::ZERO); layout.chars.len()];
     let mut visible = 0;
     let mut paragraph_start = 0;
@@ -296,30 +310,28 @@ fn apple_vertical_forms(runs: &mut [GlyphRun], upright: impl Fn(usize) -> bool) 
 fn cluster_metrics(
     layout: &TextLayout,
     doc: &TextDocument,
+    resized: &[Resized],
     first: impl Fn(&TextChar) -> char,
 ) -> Vec<Metrics> {
+    let larger = |i: usize| {
+        let at = resized.partition_point(|(range, _)| range.end <= i);
+        let here = resized.get(at).filter(|(range, _)| range.start <= i);
+        here.map_or(1., |(_, larger)| *larger)
+    };
     let mut metrics: Vec<_> = layout
         .chars
         .iter()
         .map(|c| {
             let style = doc.style_at(c.source.start);
-            let vo = orientation(first(c));
-            let sideways = matches!(
-                vo,
-                VerticalOrientation::Rotated | VerticalOrientation::TransformedRotated
-            );
             let em = size(style);
             Metrics {
                 word_char: first(c).is_alphanumeric(),
-                // A space takes its width along the column, among upright
-                // letters too (AE).
-                rotate: sideways
-                    && (style.baseline_direction == BaselineDirection::Default
-                        || c.kind == CharKind::Space),
-                combine: vo == VerticalOrientation::Rotated
+                rotate: on_its_side(first(c), c.kind == CharKind::Space, style),
+                combine: orientation(first(c)) == VerticalOrientation::Rotated
                     && c.kind != CharKind::LineBreak
                     && style.baseline_direction == BaselineDirection::TateChuYoko,
                 em,
+                room: em / larger(c.source.start),
                 scale: [style.horizontal_scale, style.vertical_scale]
                     .map(|v| (v / 100.).clamp(0.01, 100.)),
                 middle: em * 0.36,
@@ -395,6 +407,8 @@ fn cluster_metrics(
             if let Some(advance) = vmtx.and_then(|v| v.advance(id)) {
                 m.advance = f64::from(advance) * units;
             }
+            m.advance += m.room - m.em;
+            m.origin_y += (m.room - m.em) / 2.;
             // Tsume takes that much of the space above and below it.
             if let Some(bounds) = gm
                 .bounds(id)
@@ -460,7 +474,7 @@ fn make_cells(
         }
         let c = &layout.chars[begin];
         let group = &metrics[begin..i];
-        let em = group.iter().map(|m| m.em).fold(0., f64::max);
+        let em = group.iter().map(|m| m.room).fold(0., f64::max);
         let leading = group.iter().map(|m| m.leading).fold(0., f64::max);
         let m = metrics[begin];
         let trailing = if c.kind == CharKind::LineBreak {
@@ -568,7 +582,7 @@ fn place_cell(
         let ink_width = (c.advance - m.spacing).max(0.);
         let [h, v] = m.scale;
         let (basis, origin) = if combined {
-            let down = ((cell.em - m.em) / 2. + m.origin_y) * v;
+            let down = ((cell.em - m.room) / 2. + m.origin_y) * v;
             let origin = Point::new(left + shift, y + down);
             c.origin = Point::new(left + shift, y + cell.em * v / 2.);
             left += c.advance;
