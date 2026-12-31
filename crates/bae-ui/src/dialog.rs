@@ -1868,7 +1868,7 @@ pub enum AlertKind {
 pub struct AlertButton {
     pub label: String,
     pub key: Option<char>,
-    /// Enter presses it; it has the focus ring.
+    /// Enter presses it, and it has the focus ring, until the Tab key goes to another.
     pub default: bool,
     /// Esc presses it.
     pub cancel: bool,
@@ -1942,12 +1942,61 @@ impl Alert {
         order
     }
 
-    /// The button a key presses: Enter the default, Esc the cancel button, a
-    /// letter (alone, with Alt or with Cmd/Ctrl) its mnemonic.
-    fn pressed(&self, ctx: &egui::Context) -> Option<usize> {
+    /// The button that has the ring, which Enter presses: the one the Tab key has gone to, or the
+    /// default one.
+    fn ringed(&self, ctx: &egui::Context, id: Id) -> Option<usize> {
+        self.focused(ctx, id)
+            .or_else(|| self.buttons.iter().position(|b| b.default))
+    }
+
+    fn focused(&self, ctx: &egui::Context, id: Id) -> Option<usize> {
+        let focused = ctx.memory(|m| m.focused())?;
+        (0..self.buttons.len()).find(|n| id.with(n) == focused)
+    }
+
+    /// Tab, Shift+Tab and the arrows go from button to button. (Left to egui, they went through
+    /// everything behind the alert too, and nobody saw where they were.)
+    fn move_ring(&self, ctx: &egui::Context, id: Id) {
+        use egui::{Key, Modifiers};
+        let steps = ctx.input_mut(|i| {
+            // (Shift first: a key without it is also one with it.)
+            [
+                (Modifiers::SHIFT, Key::Tab, -1),
+                (Modifiers::NONE, Key::Tab, 1),
+                (Modifiers::NONE, Key::ArrowLeft, -1),
+                (Modifiers::NONE, Key::ArrowUp, -1),
+                (Modifiers::NONE, Key::ArrowRight, 1),
+                (Modifiers::NONE, Key::ArrowDown, 1),
+            ]
+            .map(|(with, key, step)| i.count_and_consume_key(with, key) as isize * step)
+            .iter()
+            .sum::<isize>()
+        });
+        let order = self.order();
+        let from = self.ringed(ctx, id).unwrap_or(0);
+        let from = order.iter().position(|n| *n == from).unwrap_or(0);
+        let to = (from as isize + steps).rem_euclid(order.len().max(1) as isize);
+        ctx.memory_mut(|m| {
+            m.move_focus(egui::FocusDirection::None);
+            if let Some(to) = order.get(to as usize)
+                && steps != 0
+            {
+                m.request_focus(id.with(to));
+            }
+        });
+    }
+
+    /// The button a key presses: Enter the one with the ring, Space too if
+    /// the Tab key put it there, Esc the cancel button, a letter (alone, with
+    /// Alt or with Cmd/Ctrl) its mnemonic.
+    fn pressed(&self, ctx: &egui::Context, id: Id) -> Option<usize> {
+        let (focused, ringed) = (self.focused(ctx, id), self.ringed(ctx, id));
         ctx.input_mut(|i| {
             if i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
-                return self.buttons.iter().position(|b| b.default);
+                return ringed;
+            }
+            if focused.is_some() && i.consume_key(egui::Modifiers::NONE, egui::Key::Space) {
+                return focused;
             }
             if i.consume_key(egui::Modifiers::NONE, egui::Key::Escape) {
                 return self.buttons.iter().position(|b| b.cancel);
@@ -1990,8 +2039,10 @@ fn alert_label(b: &AlertButton) -> String {
 /// Draws `alert` (modal, centred over the window); the index of the button
 /// chosen, by click or key, when one was.
 pub fn alert(ctx: &egui::Context, id: Id, alert: &Alert) -> Option<usize> {
+    alert.move_ring(ctx, id);
     block_background(ctx, id);
-    let mut chosen = alert.pressed(ctx);
+    let mut chosen = alert.pressed(ctx, id);
+    let ringed = alert.ringed(ctx, id);
     let frame = egui::Frame::window(&ctx.global_style())
         .fill(DIALOG_BG)
         .stroke(Stroke::new(1.0, color::DIVIDER))
@@ -2092,8 +2143,8 @@ pub fn alert(ctx: &egui::Context, id: Id, alert: &Alert) -> Option<usize> {
                     ui.spacing_mut().item_spacing = vec2(ALERT_BUTTON_GAP, 0.0);
                     // Right to left: the last button of the platform order first.
                     for n in alert.order().into_iter().rev() {
-                        let b = &alert.buttons[n];
-                        if alert_button(ui, &alert_label(b), b.default).clicked() {
+                        let label = alert_label(&alert.buttons[n]);
+                        if alert_button(ui, &label, id.with(n), ringed == Some(n)).clicked() {
                             chosen = Some(n);
                         }
                     }
@@ -2108,14 +2159,21 @@ pub fn alert(ctx: &egui::Context, id: Id, alert: &Alert) -> Option<usize> {
         ctx.move_to_top(layer);
         ctx.set_sublayer(blocker_layer(id), layer);
     }
+    if chosen.is_some() {
+        // The next alert may be under the same id.
+        if let Some(n) = alert.focused(ctx, id) {
+            ctx.memory_mut(|m| m.surrender_focus(id.with(n)));
+        }
+    }
     chosen
 }
 
-/// An alert's round button: outlined, the default one with AE's blue focus
-/// ring around it.
-fn alert_button(ui: &mut Ui, label: &str, default: bool) -> egui::Response {
+/// An alert's round button: outlined, the one Enter presses with AE's blue
+/// focus ring around it.
+fn alert_button(ui: &mut Ui, label: &str, id: Id, ringed: bool) -> egui::Response {
     let (galley, width) = alert_button_galley(ui, label);
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, CONTROL_H), Sense::click());
+    let (rect, _) = ui.allocate_exact_size(vec2(width, CONTROL_H), Sense::hover());
+    let resp = ui.interact(rect, id, Sense::click());
     let resp = resp.labeled(egui::WidgetType::Button, label);
     let p = ui.painter();
     let hovered = resp.hovered();
@@ -2124,7 +2182,7 @@ fn alert_button(ui: &mut Ui, label: &str, default: bool) -> egui::Response {
     } else {
         BUTTON_BORDER
     };
-    if default {
+    if ringed {
         p.rect_filled(rect, CONTROL_H / 2.0, Color32::from_rgb(0x3a, 0x3a, 0x3a));
         p.rect_stroke(
             rect.expand(2.0),
@@ -2146,7 +2204,7 @@ fn alert_button(ui: &mut Ui, label: &str, default: bool) -> egui::Response {
             egui::StrokeKind::Inside,
         );
     }
-    let ink = if hovered || default {
+    let ink = if hovered || ringed {
         color::TEXT_STRONG
     } else {
         color::TEXT
@@ -2232,6 +2290,115 @@ mod alert_tests {
             None
         );
         assert_eq!(run(Vec::new(), &a), None);
+    }
+
+    /// The frames of an alert, one after the other.
+    struct Frames {
+        ctx: egui::Context,
+        time: f64,
+        /// A button behind the alert was pressed.
+        behind: bool,
+    }
+
+    impl Frames {
+        fn new(alert: &Alert) -> Self {
+            let mut frames = Frames {
+                ctx: crate::testing::ctx_with_fonts(),
+                time: 0.0,
+                behind: false,
+            };
+            frames.ctx.enable_accesskit();
+            // (It comes at once, in its own colours.)
+            frames.ctx.all_styles_mut(|s| s.animation_time = 0.0);
+            // (Nothing is seen of the very first one: egui measures the box.)
+            frames.draw(alert, Vec::new());
+            frames
+        }
+
+        fn draw(
+            &mut self,
+            alert: &Alert,
+            events: Vec<egui::Event>,
+        ) -> (Option<usize>, egui::FullOutput) {
+            let input = egui::RawInput {
+                events,
+                time: Some(self.time),
+                ..Default::default()
+            };
+            let mut chosen = None;
+            let mut out = self.ctx.run_ui(input, |ui| {
+                // (As the workspace draws them: the alert first.)
+                chosen = super::alert(ui.ctx(), Id::new("alert-test"), alert);
+                self.behind |= ui.button("behind").clicked();
+            });
+            out.textures_delta.clear();
+            (chosen, out)
+        }
+
+        /// The button that a key chooses, pressed (or still held) so many seconds after the last.
+        fn press(&mut self, alert: &Alert, after: f64, event: egui::Event) -> Option<usize> {
+            self.time += after;
+            self.draw(alert, vec![event]).0
+        }
+
+        /// The label of the button that has the ring.
+        fn ringed(&mut self, alert: &Alert) -> String {
+            let (_, out) = self.draw(alert, Vec::new());
+            let rings: Vec<Rect> = out
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Rect(rect) if rect.stroke.color == ALERT_RING => Some(rect.rect),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(rings.len(), 1, "one button has the ring");
+            let nodes = out.platform_output.accesskit_update.unwrap().nodes;
+            let ringed = nodes.iter().find_map(|(_, node)| {
+                let at = node.bounds()?;
+                let middle = pos2((at.x0 + at.x1) as f32, (at.y0 + at.y1) as f32) / 2.0;
+                let is_button = node.role() == egui::accesskit::Role::Button;
+                (is_button && rings[0].contains(middle)).then(|| node.label().unwrap().to_owned())
+            });
+            ringed.expect("the ring is around a button")
+        }
+    }
+
+    /// The Tab key goes from button to button as in After Effects, and whoever presses Space or
+    /// Enter then has seen which one it is on. Nothing behind the question hears of it.
+    #[test]
+    fn the_tab_key_moves_the_ring_that_everybody_sees() {
+        use egui::{Key, Modifiers};
+        let alert = save_alert();
+        let order = alert.order();
+        for (tab, step) in [
+            (key(Key::Tab, Modifiers::NONE), 1),
+            (key(Key::Tab, Modifiers::SHIFT), 2),
+            (key(Key::ArrowRight, Modifiers::NONE), 1),
+            (key(Key::ArrowLeft, Modifiers::NONE), 2),
+        ] {
+            for (times, answer) in [Key::Space, Key::Enter]
+                .into_iter()
+                .flat_map(|answer| (0..5).map(move |times| (times, answer)))
+            {
+                let mut frames = Frames::new(&alert);
+                for _ in 0..times {
+                    assert_eq!(frames.press(&alert, 0.1, tab.clone()), None);
+                }
+                let start = order.iter().position(|n| *n == 0).unwrap();
+                let there = order[(start + times * step) % 3];
+                assert_eq!(frames.ringed(&alert), alert.buttons[there].label);
+                let chosen = frames.press(&alert, 0.1, key(answer, Modifiers::NONE));
+                // (Space alone answers nothing: it is for the preview.)
+                let is_answer = times > 0 || answer == Key::Enter;
+                assert_eq!(chosen, is_answer.then_some(there), "{answer:?}, {times}");
+                // The next question under the same id begins at its own default button.
+                if is_answer {
+                    assert_eq!(frames.ringed(&alert), "Save");
+                }
+                assert!(!frames.behind, "{answer:?} went behind the question");
+            }
+        }
     }
 
     /// macOS: Cancel, Don't Save, Save left to right; Windows the other way.
