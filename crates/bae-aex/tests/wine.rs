@@ -14,7 +14,7 @@ use bae_aex_host::testing::{InWine, crashing_library, effect_pipl_windows, hangi
 use bae_model::{PrimPath, Value};
 use bae_plugin::{AppEffectRegistries, Notices};
 use bae_render::effect::registry_id;
-use bae_render::{EffectParams, IRect, RenderEffect, testing};
+use bae_render::{EffectParams, GpuImage, IRect, RenderEffect, testing};
 
 /// Letters of other languages, and what a shell, Windows or a list of files would trip over.
 const ODD: &str = "Größe 效果 & Co's {1}, a: b;c";
@@ -203,6 +203,72 @@ fn a_plug_in_is_an_effect() {
         let far = out.iter().zip(pixel).any(|(a, b)| (a - b).abs() > 3e-3);
         assert!(!far, "{out:?} is not {pixel:?}");
     }
+}
+
+/// The viewer, the playback and the thumbnails draw at the same time, with one runner: a frame is
+/// read from its memory before the next one is written there, or gets larger memory in its place.
+#[test]
+fn every_frame_is_read_before_the_next_one_is_drawn() {
+    let Some(wine) = InWine::find() else {
+        return;
+    };
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let folder = tempfile::tempdir().unwrap();
+    wine.install("takes_memory", &folder.path().join("TakesMemory.aex"));
+    let (registries, problems) = registered(folder.path(), &wine.runner);
+    assert!(problems.is_empty(), "{problems:?}");
+    let id = registry_id("BAE Takes Memory");
+    let megabytes = registries.definitions.get(&id).unwrap().params[0].id;
+    let effect = registries.effects.get(&id).unwrap();
+    let instance = RenderEffect {
+        path: PrimPath::new("/comp/layers/solid/effects/memory").unwrap(),
+        effect: "BAE Takes Memory".into(),
+        enabled: true,
+        params: vec![(megabytes, Value::Int(1))],
+    };
+    let square = |size: i32| IRect::new(0, 0, size, size);
+    let grey = |size: i32, grey: f32| {
+        let pixels = vec![[grey, grey, grey, 1.0]; (size * size) as usize];
+        testing::upload(&gpu, square(size), 1.0, &pixels).unwrap()
+    };
+    let check = |drawn: &GpuImage, grey: f32| {
+        let drawn = testing::read_pixels(&gpu, drawn).unwrap();
+        let other = drawn.iter().find(|pixel| (pixel[0] - grey).abs() > 3e-3);
+        assert_eq!(other, None, "in a frame of {grey}");
+    };
+
+    // Another frame is drawn while what this one is made of is not on its way to the graphics
+    // card yet.
+    let drawn = testing::with_encode_context(&gpu, |ctx| {
+        let params = EffectParams::new(&instance);
+        let first = effect.render(ctx, &params, &grey(64, 0.25), square(64))?;
+        let second = grey(64, 0.75);
+        let second = testing::render_effect(&gpu, &*effect, &params, &second, square(64))?;
+        Ok([first, second])
+    });
+    let [first, second] = drawn.unwrap();
+    check(&first, 0.25);
+    check(&second, 0.75);
+
+    // Three at once, each larger than those before.
+    std::thread::scope(|threads| {
+        for shade in [0.2, 0.5, 0.8] {
+            let (gpu, effect, instance) = (&gpu, &effect, &instance);
+            let (square, grey, check) = (&square, &grey, &check);
+            threads.spawn(move || {
+                let params = EffectParams::new(instance);
+                for size in (32..=640).step_by(32) {
+                    let input = grey(size, shade);
+                    let drawn =
+                        testing::render_effect(gpu, &**effect, &params, &input, square(size));
+                    check(&drawn.unwrap(), shade);
+                }
+            });
+        }
+    });
+    assert_eq!(bae_render::effect::take_effect_failures().len(), 0);
 }
 
 /// A runner that has nothing to do for a while is still there: it has ten seconds only once BAE
