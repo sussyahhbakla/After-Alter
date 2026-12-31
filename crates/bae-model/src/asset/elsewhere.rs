@@ -5,13 +5,13 @@
 //! footage is remembered for the next project from there ([`remember`]). The project goes on
 //! saying what it said: it opens on the other computer as before.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant};
 
-use super::{PathMapping, on_disk};
+use super::{PathMapping, infer_mapping, is_of_windows, on_disk, to_slash};
 use crate::file_key;
 
 /// Where the file at a path of another computer may be on this one, the likeliest first.
@@ -20,15 +20,18 @@ pub type Places = fn(&str) -> Vec<PathBuf>;
 /// What the disks said is believed this long: a project asks for all its missing footage at
 /// once, and again every few seconds.
 const BELIEVED: Duration = Duration::from_secs(10);
-/// So many folders in which the user found footage are remembered.
+/// So many folders in which footage was found are remembered.
 const REMEMBERED: usize = 200;
 
 static SEARCH: RwLock<Search> = RwLock::new(Search {
     places: None,
     list: None,
     found: Vec::new(),
+    seen: Vec::new(),
 });
 static ASKED: Mutex<Asked> = Mutex::new(Asked(None));
+/// Where files were found last, by the paths that were asked for.
+static FOUND: Mutex<BTreeMap<String, PathBuf>> = Mutex::new(BTreeMap::new());
 
 /// From now on footage that is not where a project says is also looked for at `places`. For the
 /// whole process.
@@ -51,13 +54,16 @@ pub fn remember(found: &PathMapping) {
     *ASKED.lock().unwrap() = Asked(None);
 }
 
-/// The file that another computer has at `original` and that is `size` bytes long (0: not
+/// The file that another computer has at `original` and that was `size` bytes long (0: not
 /// known), if it is in another place on this one. Blocks on the disks.
 pub fn elsewhere(original: &str, size: u64) -> Option<PathBuf> {
-    let search = SEARCH.read().unwrap().clone();
-    if search.places.is_none() && search.found.is_empty() {
-        return None;
-    }
+    let search = {
+        let search = SEARCH.read().unwrap();
+        if search.places.is_none() && search.found.is_empty() {
+            return None;
+        }
+        search.clone()
+    };
     let key = (original.to_owned(), size);
     let known = Asked::now(&ASKED, |asked| asked.files.get(&key).cloned());
     if let Some(known) = known
@@ -65,9 +71,25 @@ pub fn elsewhere(original: &str, size: u64) -> Option<PathBuf> {
     {
         return known;
     }
-    let found = search.find(original, size, &ASKED);
+    let found = search.find(original, size, &ASKED).map(|(path, sure)| {
+        // What was not found before may have been changed: now others tell where it is.
+        if sure && !search.leads(original, &path) && SEARCH.write().unwrap().saw(original, &path) {
+            Asked::now(&ASKED, |a| a.files.retain(|_, file| file.is_some()));
+        }
+        FOUND
+            .lock()
+            .unwrap()
+            .insert(original.to_owned(), path.clone());
+        path
+    });
     Asked::now(&ASKED, |asked| asked.files.insert(key, found.clone()));
     found
+}
+
+/// Where [`elsewhere`] found the file last that another computer has at `original`. Asks no
+/// disk.
+pub fn found_at(original: &str) -> Option<PathBuf> {
+    FOUND.lock().unwrap().get(original).cloned()
 }
 
 /// Whether the file at `now` is the one another computer has at `original`, in the place it has
@@ -89,6 +111,8 @@ struct Search {
     list: Option<PathBuf>,
     /// Where the user found footage, the last first.
     found: Vec<PathMapping>,
+    /// Where files were that are as long as they were on the other computer, since BAE began.
+    seen: Vec<PathMapping>,
 }
 
 impl Search {
@@ -102,15 +126,24 @@ impl Search {
         )
     }
 
-    fn find(&self, original: &str, size: u64, asked: &Mutex<Asked>) -> Option<PathBuf> {
-        let there = |place: &PathBuf| {
+    /// The file, and whether its length says that it is the one.
+    fn find(&self, original: &str, size: u64, asked: &Mutex<Asked>) -> Option<(PathBuf, bool)> {
+        // Of another length than the project says.
+        let mut others = Vec::new();
+        let mut there = |place: &PathBuf| {
             let path = Asked::file(asked, place)?;
             let length = fs::metadata(&path).ok()?.len();
-            (size == 0 || length == size).then_some(path)
+            if size == 0 || length == size {
+                return Some(path);
+            }
+            if !others.contains(&path) {
+                others.push(path);
+            }
+            None
         };
         let (user, system) = self.of(original);
-        if let Some(path) = user.iter().find_map(there) {
-            return Some(path);
+        if let Some(path) = user.iter().find_map(&mut there) {
+            return Some((path, size > 0));
         }
         // One that is spelled as the project says before one that is not.
         let (mut exact, mut similar) = (Vec::new(), Vec::new());
@@ -133,7 +166,39 @@ impl Search {
         let paths = if exact.is_empty() { similar } else { exact };
         // Without a length to go by nothing tells which of several it is.
         let one = size > 0 || paths.len() == 1;
-        paths.into_iter().next().filter(|_| one)
+        if let Some(path) = paths.into_iter().next().filter(|_| one) {
+            return Some((path, size > 0));
+        }
+        // Rendered again or edited since: it is where others from there are.
+        let mut changed = others.into_iter().filter(|p| self.leads(original, p));
+        let path = changed.next()?;
+        changed.next().is_none().then_some((path, false))
+    }
+
+    /// Whether other files of the folder of `original`, or of one above it, are where `path` is.
+    fn leads(&self, original: &str, path: &Path) -> bool {
+        let path = file_key(&to_slash(path));
+        let known = self.found.iter().chain(&self.seen);
+        let mut there = known.filter_map(|m| m.apply(original));
+        there.any(|there| file_key(&there) == path)
+    }
+
+    /// The file at `path` is as long as another computer's at `original`: others from there are
+    /// here as well. Whether that is new.
+    fn saw(&mut self, original: &str, path: &Path) -> bool {
+        if self.seen.len() == REMEMBERED || self.leads(original, path) {
+            return false;
+        }
+        let original = match is_of_windows(Path::new(original)) {
+            true => original.replace('\\', "/"),
+            false => original.to_owned(),
+        };
+        let Some(folder) = infer_mapping(&original, path) else {
+            return false;
+        };
+        tracing::info!("footage from {} is in {}", folder.from, folder.to);
+        self.seen.push(folder);
+        true
     }
 
     fn remember(&mut self, found: &PathMapping) {
@@ -248,19 +313,24 @@ mod tests {
             places: None,
             list: None,
             found,
+            seen: Vec::new(),
         }
     }
 
     /// Found where the user found others, if it is as long as it was; the last place first.
     #[test]
     fn where_the_user_found_footage_is_looked_first() {
-        let dir = disks(&[("one/a/x.mov", "1234"), ("two/a/x.mov", "12345678")]);
+        let dir = disks(&[
+            ("one/a/x.mov", "1234"),
+            ("two/a/x.mov", "12345678"),
+            ("one/a/only.mov", "1"),
+        ]);
         let search = search(vec![
             mapping("D:/film/", &dir.path().join("two")),
             mapping("D:/film/", &dir.path().join("one")),
         ]);
         let find = |original: &str, size| {
-            let found = search.find(original, size, &Mutex::new(Asked(None)))?;
+            let (found, _) = search.find(original, size, &Mutex::new(Asked(None)))?;
             Some(found.strip_prefix(dir.path()).unwrap().to_owned())
         };
         for original in ["D:/film/a/x.mov", r"D:\film\a\x.mov", r"d:\FILM\a\x.mov"] {
@@ -270,6 +340,11 @@ mod tests {
             assert_eq!(find(original, 0), Some("two/a/x.mov".into()));
             assert_eq!(find(original, 5), None);
         }
+        // Changed since.
+        assert_eq!(
+            find(r"D:\film\a\only.mov", 9),
+            Some("one/a/only.mov".into())
+        );
         assert_eq!(find(r"D:\films\a\x.mov", 4), None);
         assert_eq!(find(r"E:\film\a\x.mov", 4), None);
         assert_eq!(find(r"D:\film", 4), None);
@@ -302,7 +377,7 @@ mod tests {
         let asked = Mutex::new(Asked(None));
         let find = |rest: &str, size| {
             let original = format!("{}|{rest}", dir.path().display());
-            let found = search.find(&original, size, &asked)?;
+            let (found, _) = search.find(&original, size, &asked)?;
             Some(found.strip_prefix(dir.path()).unwrap().to_owned())
         };
         assert_eq!(find("film/x.mov", 4), Some("B/film/x.mov".into()));
@@ -316,6 +391,47 @@ mod tests {
         assert_eq!(find("Bilder/Cafe\u{301}.png", 1), cafe);
         assert_eq!(find("gone/x.mov", 0), None);
         assert_eq!(find("film", 0), None);
+    }
+
+    /// A file that was rendered again since the project was saved is not as long as it says. Where
+    /// others from that disk have their length it is the one all the same.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_changed_file_is_known_by_others_from_its_disk() {
+        static DISKS: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+        let files = [
+            ("A/film/same.mov", "1234"),
+            ("A/film/changed.mov", "12345678"),
+            ("A/film/twice.mov", "1"),
+            ("B/film/twice.mov", "12"),
+            ("B/film/other.mov", "1"),
+        ];
+        let dir = DISKS.get_or_init(|| disks(&files)).path();
+        look_also(|original| {
+            let rest = original
+                .strip_prefix(r"W:\")
+                .map(|rest| rest.replace('\\', "/"));
+            let on = |disk| Some(DISKS.get()?.path().join(disk).join(rest.as_ref()?));
+            ["A", "B"].into_iter().filter_map(on).collect()
+        });
+        let find = |name: &str, size| {
+            let found = elsewhere(&format!(r"W:\film\{name}"), size)?;
+            Some(found.strip_prefix(dir).unwrap().to_owned())
+        };
+        // Any disk could have a file of that name.
+        assert_eq!(find("changed.mov", 4), None);
+        assert_eq!(find("same.mov", 4), Some("A/film/same.mov".into()));
+        assert_eq!(find("changed.mov", 4), Some("A/film/changed.mov".into()));
+        assert_eq!(find("twice.mov", 4), Some("A/film/twice.mov".into()));
+        assert_eq!(find("other.mov", 4), None);
+        assert_eq!(find("gone.mov", 4), None);
+        // Where they were is known without a look at the disks.
+        let at = |name: &str| found_at(&format!(r"W:\film\{name}"));
+        assert_eq!(at("changed.mov"), Some(dir.join("A/film/changed.mov")));
+        assert_eq!(at("other.mov"), None);
+        // The length goes before that. From then on it can be either disk.
+        assert_eq!(find("twice.mov", 2), Some("B/film/twice.mov".into()));
+        assert_eq!(find("twice.mov", 5), None);
     }
 
     /// Kept for the next start, the last found first, and once for each folder.
