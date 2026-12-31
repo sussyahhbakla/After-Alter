@@ -785,6 +785,8 @@ pub struct Session {
     /// That no device is there was said to somebody who played sound.
     no_sound_said: bool,
     opening_audio: bool,
+    /// The next frame opens the device ([`SharedSession::warm_up_audio`]).
+    open_sound: bool,
     audio_clock: bool,
     mute_slow_preview: bool,
     /// Nobody sees BAE's windows ([`Session::set_window_seen`]).
@@ -1004,6 +1006,7 @@ impl Session {
             master_db,
             retry_audio_after,
             opening_audio,
+            open_sound,
             no_sound_said,
             mute_slow_preview,
             unwatched,
@@ -1148,6 +1151,7 @@ impl Session {
             master_db,
             retry_audio_after,
             opening_audio,
+            open_sound,
             no_sound_said,
             mute_slow_preview,
             unwatched,
@@ -1200,7 +1204,7 @@ impl SharedSession {
     /// session is held only between driver calls: an app dropped meanwhile
     /// frees its session, and the device opened for it is closed.
     fn open_audio(session: &WeakSession) -> Result<(), String> {
-        bae_gpu::warm_up::lower_priority();
+        lower_priority();
         let devices = bae_media::playback::OutputDevices::enumerate();
         let Some(shared) = session.upgrade() else {
             return Ok(());
@@ -1293,7 +1297,7 @@ impl SharedSession {
         if std::thread::Builder::new()
             .name("bae-audio-endpoints".into())
             .spawn(move || {
-                bae_gpu::warm_up::lower_priority();
+                lower_priority();
                 let devices = Arc::new(bae_media::playback::OutputDevices::enumerate());
                 if let Some(shared) = session.upgrade() {
                     let mut s = shared.lock();
@@ -1394,11 +1398,41 @@ impl SharedSession {
     /// Every frame: the device of a preview that plays went away (a headset switched off or
     /// taken by a phone, another one plugged in). It is opened again, and the sound comes back by itself.
     pub fn keep_sound(&self) {
-        let gone = self.lock().lacks_sound();
-        if gone {
+        let (gone, asked) = {
+            let mut s = self.lock();
+            (s.lacks_sound(), std::mem::take(&mut s.open_sound))
+        };
+        if asked {
+            self.start_audio();
+        } else if gone {
             self.retry_audio();
         }
     }
+
+    /// Opens a device that is still not there, or lost.
+    fn warm_up_audio(&self) {
+        if !cfg!(target_os = "linux") {
+            self.start_audio();
+            return;
+        }
+        let mut s = self.lock();
+        // The next frame does it: this thread's priority is a low one ([`lower_priority`]).
+        s.open_sound = true;
+        // (When the sound was opened there was no log yet.)
+        let system = &s.output_devices.system;
+        if !system.is_empty() {
+            tracing::info!("sound goes through {system}");
+        }
+        drop(s);
+        bae_gpu::warm_up::request_redraw();
+    }
+}
+
+/// For a thread that opens the sound. Not on Linux, where a thread is as low as the one that
+/// starts it: those that hand over the sound are started from here.
+fn lower_priority() {
+    #[cfg(not(target_os = "linux"))]
+    bae_gpu::warm_up::lower_priority();
 }
 
 /// Whether the sound goes where it should: the device is there, and is the default one if that
@@ -1422,7 +1456,7 @@ impl bae_gpu::WarmUp for WeakSession {
 
     fn run(&self, _gpu: &Arc<bae_gpu::GpuContext>) -> Result<(), String> {
         if let Some(session) = self.upgrade() {
-            session.start_audio();
+            session.warm_up_audio();
         }
         Ok(())
     }
@@ -3629,6 +3663,7 @@ mod tests {
                 ..Default::default()
             });
             (s.refreshing_devices, s.opening_audio) = (true, true);
+            s.open_sound = true;
             s.audio_mapping = (true, true);
             s.master_db = -12.0;
             s.retry_audio_after = Some(Instant::now());
@@ -3692,6 +3727,7 @@ mod tests {
             "output_devices",
             "refreshing_devices",
             "opening_audio",
+            "open_sound",
             "audio_mapping",
             "master_db",
             "retry_audio_after",
@@ -3764,5 +3800,20 @@ mod tests {
         let s = shared.lock();
         assert!(s.open_comps.is_empty());
         assert_eq!(s.output.is_some(), opened);
+    }
+
+    /// On Linux the threads that hand over the sound would have the low priority of the one
+    /// that warms up.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn what_warms_up_leaves_the_sound_to_the_next_frame() {
+        let shared = SharedSession::default();
+        let tried =
+            |s: &Session| s.opening_audio || s.output.is_some() || s.retry_audio_after.is_some();
+        shared.warm_up_audio();
+        assert!(!tried(&shared.lock()));
+        shared.keep_sound();
+        assert!(tried(&shared.lock()));
+        settle(&shared);
     }
 }
