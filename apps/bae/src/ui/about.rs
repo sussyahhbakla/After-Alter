@@ -127,6 +127,7 @@ pub fn page() -> HostPage {
 struct About {
     group: Option<TextureHandle>,
     face: Option<TextureHandle>,
+    loaded: bae_ui::LoadedInto,
     /// What was copied last, and when.
     copied: Option<(&'static str, f64)>,
 }
@@ -327,6 +328,9 @@ impl About {
     /// Draws the page; what was pressed that the shell runs.
     fn ui(&mut self, ui: &mut Ui) -> Option<&'static str> {
         let mut pressed = None;
+        if self.loaded.another(ui.ctx()) {
+            (self.group, self.face) = (None, None);
+        }
         // (The scroll bar comes over the right edge.)
         ui.set_max_width(ui.available_width() - 8.0);
         ui.add_space(6.0);
