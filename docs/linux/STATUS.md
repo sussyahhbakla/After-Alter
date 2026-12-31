@@ -16,6 +16,7 @@ a real Plasma session, a pen or a loudspeaker does is still to be seen on the ow
 | Keyboard | 569 of 622 After Effects shortcuts are marked as working in the program's own table, with the Windows keys. Seven more that the table calls missing were pressed and work: 1, 2, 3, 4, 5, 6 and Ctrl+T. All can be changed in Edit > Keyboard Shortcuts |
 | Export | H.264, HEVC and ProRes movies, picture sequences |
 | Scripts | `.jsx`, `.jsxbin`, ScriptUI panels |
+| English manual | 21 pages, [docs/user/en](../user/en/index.md), each checked against the code by two others. They describe the program with the parts that are being built now. The program does not open them yet: F1 still leads to the original's Chinese pages |
 
 ## Does not work yet
 
@@ -25,6 +26,7 @@ a real Plasma session, a pen or a loudspeaker does is still to be seen on the ow
 | Extension panels (CEP, `.zxp`) | Not shown |
 | Cineware, Mocha AE, mocha shape, Camera-Shake Deblur | These four effects are missing; a project that uses them opens, the effect does nothing and is kept when saving |
 | Decoding and encoding movies on the graphics card | The processor does it |
+| Some words of expressions | What came with After Effects 25 and 26 (`nextKey`, `layerByComment`, `replaceText`, newer text style settings …) ends in an error, and the property keeps its own value |
 | The Tracker panel's own keys (arrow keys, Alt+[ and Alt+]) | They do nothing; the panel itself works with the mouse |
 
 ## Missing in the original, too
@@ -32,4 +34,5 @@ a real Plasma session, a pen or a loudspeaker does is still to be seen on the ow
 BetterEffects does not have these on any system yet: Layer > New > Content-Aware Fill Layer (the Content-Aware Fill panel is there), Align Video to Data, the
 two film looks in View > Simulate Output, and the script console (Ctrl+F12). Track Mask has no face tracking.
 
-What else was found and is being repaired: [audit/](audit/README.md).
+What else was found and is being repaired: [audit/](audit/README.md), and 44 smaller and larger faults of the original that turned up while the manual was
+written: [audit/manual-faults.md](audit/manual-faults.md). The worst: named versions of an After Effects project are gone after closing it (the project itself is safe).

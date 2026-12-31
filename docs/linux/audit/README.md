@@ -12,3 +12,5 @@ What has been done since: `../STATUS.md` and the history of the files.
 
 [PLAN.md](PLAN.md) puts the eight notes together: what was corrected in them, who does what in which order, what the first
 version needs, and a list of ten minutes for the owner's own computer.
+
+[manual-faults.md](manual-faults.md) (`man-1` to `man-44`) came later: what turned out to be wrong while the English manual was written, on every system.
