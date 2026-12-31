@@ -16,3 +16,9 @@ Decisions:
 Files you own: `crates/bae-gpu/src/surface.rs` and what is around it, frame waiting in `apps/bae/src/shell/*`, pipeline
 creation and warm-up in `crates/bae-render`, `bae-effects`, thread start-up helpers. The package `gpu` (memory, lost devices) may have been
 merged before you: build on it.
+
+**A trap found while `media` was checked:** `open_audio` (`crates/bae-ui-motion/src/session.rs:1203`) first lowers the priority of its own thread and then opens
+the sound. On Linux a new thread inherits the priority of the one that starts it, and the sound server's connection, `bae-audio-clock` and `bae-audio-mix`
+are all started from there. As soon as `lower_this_thread` does something on Linux (this package), the sound would run at low priority and get gaps on a busy
+computer. So: do not lower that thread on Linux, or start these three from a thread with normal priority. Look at every other place that calls `lower_this_thread`
+with the same question: which threads and child programs are started from it afterwards, and should those be slow as well?
