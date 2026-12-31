@@ -3399,7 +3399,10 @@ impl Shell {
         {
             market.read_again();
         }
-        if self.plugin_failures.collect(&mut notices) {
+        self.plugin_failures.collect(&mut notices);
+        // (They are told of once, so not while Home or a dialog covers it.)
+        let covered = self.workspace.modal_open(self.app.resources());
+        if !covered && self.plugin_failures.take_news() {
             let (text, action) = self.plugin_failures.notice();
             self.set_notice(text);
             if let Some(view) = &mut self.view {

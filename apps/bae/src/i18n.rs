@@ -732,6 +732,10 @@ const ZH: &[(&str, &str)] = &[
         "它是给别的电脑用的：32 位系统，或者另一种处理器。请安装适合这台电脑的版本。",
     ),
     (
+        crate::plugin_failures::NOT_ON_LINUX,
+        "这个版本的 BAE 不能运行 After Effects 插件（.aex）。",
+    ),
+    (
         crate::plugin_failures::FORBIDDEN,
         "Windows 或杀毒软件不让它运行。请在那里允许它（Windows 11 还要看“智能应用控制”），然后到“首选项 > 插件和脚本文件夹”里点“重新查找”，或者重新打开 BAE。",
     ),
