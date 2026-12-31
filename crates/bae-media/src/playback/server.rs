@@ -267,7 +267,9 @@ impl Playing {
         let source = move |bytes: &mut [u8]| {
             let frames = bytes.len() / FRAME;
             samples.resize(frames * 2, 0.0);
-            sound.pull(&mut samples, 2, at.heard(given, rate));
+            let heard = at.heard(given, rate);
+            sound.pull(&mut samples, 2, heard);
+            sound.monitor.given(heard, frames, rate);
             bytes[..frames * FRAME].copy_from_slice(bytemuck::cast_slice(&samples));
             given += frames as u64;
             bytes.len()

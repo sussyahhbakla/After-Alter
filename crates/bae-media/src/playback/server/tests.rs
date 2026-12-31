@@ -289,6 +289,26 @@ fn the_clock_is_where_the_sound_is() {
     soon("the clock did not follow", || right(server.off(&output, 0)));
 }
 
+/// A wireless headset, and a loudspeaker in the network.
+#[test]
+fn an_output_says_how_much_later_it_is_heard() {
+    for latency in [20, 400, 2000] {
+        let server = Server::start();
+        locked(&server.state).latency = Duration::from_millis(latency);
+        let output = server.open("system_default");
+        let _file = prepare(&output);
+        play(&output);
+        soon("it does not wake up", || output.ready());
+        // (On top of what waits in the server.)
+        let least = Duration::from_millis(latency + u64::from(LATENCY_MS) / 2);
+        let most = Duration::from_millis(latency + u64::from(LATENCY_MS) + 30);
+        soon("it does not say so", || output.later() > least);
+        assert!(output.later() < most, "{latency}: {:?}", output.later());
+        let right = |off: Option<f64>| off.is_some_and(|off| off.abs() < 0.008);
+        soon("the clock is off", || right(server.off(&output, 0)));
+    }
+}
+
 #[test]
 fn an_output_sleeps_while_there_is_nothing_to_hear() {
     let server = Server::start();
