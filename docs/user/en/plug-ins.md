@@ -160,3 +160,5 @@ If the key does nothing, another program may use it. Choose another one in **Set
 | `bae plugin rollback org.bae.halftone` | Goes back to the version before |
 | `bae plugin disable org.bae.halftone` | Turns it off; `enable` turns it on |
 | `bae plugin remove org.bae.quick-fade` | Removes it |
+
+A plug-in with a script asks for permission here, too: the command prints what it wants and a code. If you agree, run the command again with `--approve` and this code.
