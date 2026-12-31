@@ -268,3 +268,75 @@ fn a_part_of_the_frame() {
     // (To a step of the half floats: so far a clip without any effect is off as well.)
     common::assert_close(&got, &want, want.rect, 0.5 / 1024. / 4., "a part");
 }
+
+#[test]
+fn zz_time() {
+    let gpu = context().unwrap();
+    let _ = clips();
+    let dir = tempfile::tempdir().unwrap();
+    let big = |name: &str| {
+        for t in 0..FRAMES {
+            let from = clips().dir.path().join(format!("{name}_{t}.png"));
+            let mut reader = png::Decoder::new(std::io::BufReader::new(std::fs::File::open(from).unwrap())).read_info().unwrap();
+            let mut data = vec![0; reader.output_buffer_size().unwrap()];
+            reader.next_frame(&mut data).unwrap();
+            let p = Pixels::new(IRect::from_size(1920, 1080), |x, y| {
+                let i = 4 * ((y / 5) * 384 + x / 5) as usize;
+                std::array::from_fn(|k| f32::from(data[i + k]) / 255.)
+            });
+            write(&dir.path().join(format!("{name}_{t}.png")), &p);
+        }
+    };
+    big("shaken");
+    for (what, effect, params) in [
+        ("none", None, vec![]),
+        ("deblur 5", Some("ADBE CameraShakeDeblur"), vec![]),
+        ("deblur 9", Some("ADBE CameraShakeDeblur"), vec![(1, Value::Int(3))]),
+        ("deblur 5 high", Some("ADBE CameraShakeDeblur"), vec![(2, Value::Int(2))]),
+        ("deblur off", Some("ADBE CameraShakeDeblur"), vec![(3, Value::Float(0.))]),
+        ("pixel motion blur", Some("ADBE OFMotionBlur"), vec![]),
+        ("echo 4", Some("ADBE Echo"), vec![(2, Value::Int(4))]),
+        ("gaussian blur 20", Some("ADBE Gaussian Blur 2"), vec![(1, Value::Float(20.))]),
+    ] {
+        let mut r = renderer().unwrap();
+        for round in 0..2 {
+            let mut times = Vec::new();
+            for t in 0..FRAMES {
+                let shown = Shown {
+                    clip: dir.path().join("shaken_0.png"),
+                    params: None,
+                    above: false,
+                    scale: 1.,
+                };
+                let at = |time: Time| {
+                    let mut comp = shown.at(time);
+                    comp.width = 1920;
+                    comp.height = 1080;
+                    if let LayerContent::Footage(f) = &mut comp.layers[0].content {
+                        f.size = Some([1920, 1080]);
+                    }
+                    if let Some(effect) = effect {
+                        comp.layers[0].effects = vec![RenderEffect {
+                            path: comp.layers[0].path.child("effects").unwrap().child("fx").unwrap(),
+                            ..instance(effect, params.clone())
+                        }];
+                    }
+                    comp
+                };
+                struct At<F>(F);
+                impl<F: Fn(Time) -> RenderComp> CompFrames for At<F> {
+                    fn comp_at(&mut self, _: &PrimPath, time: Time) -> Result<Option<RenderComp>, RenderError> {
+                        Ok(Some((self.0)(time)))
+                    }
+                }
+                let start = std::time::Instant::now();
+                let request = RenderRequest { purpose: RenderPurpose::Final, ..RenderRequest::full() };
+                let comp = at(RATE.frame_to_time(t as i64));
+                let _frame = r.render_frame_with(&comp, &request, Some(&mut At(at))).unwrap();
+                gpu.wait_idle().unwrap();
+                times.push(start.elapsed().as_millis());
+            }
+            eprintln!("{what}, round {round}: {times:?} ms");
+        }
+    }
+}
