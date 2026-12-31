@@ -9,6 +9,7 @@ use crate::i18n::tr;
 const CRASHED: &str = "BAE stopped while it was starting:";
 const NO_WINDOW: &str = "BAE cannot open a window:";
 const SILENT: &str = "BAE is running already (process {pid}) and does not answer. Wait a moment, or end that process, then start BAE again.";
+const NOT_AGAIN: &str = "BAE could not start again: {reason}. Start it from the menu.";
 
 pub(crate) const ZH: &[(&str, &str)] = &[
     (CRASHED, "BAE 在启动时出错退出："),
@@ -16,6 +17,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     (
         SILENT,
         "BAE 已经在运行（进程 {pid}），但没有回应。请稍等，或者结束这个进程，再打开 BAE。",
+    ),
+    (
+        NOT_AGAIN,
+        "BAE 没能重新启动：{reason}。请从菜单中打开它。",
     ),
 ];
 
@@ -49,6 +54,11 @@ fn reason(why: &str) -> &str {
 pub(super) fn other_is_silent(pid: Option<u32>) {
     let pid = pid.map_or("?".to_owned(), |pid| pid.to_string());
     message::say(APP_NAME, &tr(SILENT).replace("{pid}", &pid));
+}
+
+/// BAE ended to start again, and does not.
+pub(super) fn not_again(why: &str) {
+    message::say(APP_NAME, &tr(NOT_AGAIN).replace("{reason}", why));
 }
 
 #[cfg(test)]

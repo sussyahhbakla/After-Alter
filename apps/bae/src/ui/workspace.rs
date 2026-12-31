@@ -498,6 +498,8 @@ pub struct Workspace {
     /// The report of a problem, where it is only shown.
     report: Option<super::report::Report>,
     report_asked: bool,
+    /// What the user wrote into the last one and did not copy.
+    report_written: Option<super::report::Written>,
     /// Import from After Effects.
     ae_import: Option<crate::ae_import::Window>,
     /// It is to be opened in the next frame.
@@ -602,6 +604,7 @@ impl Workspace {
             clear_cache: None,
             report: None,
             report_asked: false,
+            report_written: None,
             ae_import: None,
             ae_import_asked: false,
             ae_put_back_asked: false,
@@ -976,12 +979,16 @@ impl Workspace {
     /// The report of a problem, where nobody takes one over the web ([`super::report`]).
     fn show_report(&mut self, ctx: &egui::Context, resources: &Resources) {
         if std::mem::take(&mut self.report_asked) && self.report.is_none() {
-            self.report = Some(super::report::Report::new(ctx, resources));
+            let written = self.report_written.take();
+            self.report = Some(super::report::Report::new(ctx, resources, written));
         }
         use super::report::Pressed;
         match self.report.as_mut().and_then(|report| report.show(ctx)) {
             Some(Pressed::Logs) => self.host_requests.push(super::about::LOGS.to_owned()),
-            Some(Pressed::Close) => self.report = None,
+            Some(Pressed::Close) => {
+                let report = self.report.take();
+                self.report_written = report.and_then(super::report::Report::written);
+            }
             None => {}
         }
     }

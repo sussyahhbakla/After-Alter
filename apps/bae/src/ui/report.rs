@@ -15,8 +15,10 @@ use egui::vec2;
 
 use crate::i18n::tr;
 
+mod names;
+
 const TITLE: &str = "Report a Problem";
-const HOW: &str = "Write down what you did and what came of it, then copy all of it and give it to whoever looks after this copy of BAE. Nothing is sent from here.";
+const HOW: &str = "Write down what you did and what came of it, then copy all of it and give it to whoever looks after this copy of BAE. Nothing is sent from here. The names of your files are left out; names of compositions and layers can still be in it.";
 const QUESTIONS: &str = "What I did:
 
 
@@ -32,6 +34,8 @@ What happened instead:
 const COPIED: f64 = 1.5;
 /// What is taken of the log and of a crash report, in lines.
 const LINES: usize = 40;
+/// What is taken of one message in the log, in lines.
+const MESSAGE: usize = 10;
 /// So much of the log's end is looked at for them.
 const LOG_END: u64 = 512 * 1024;
 /// No line of them is longer, in characters.
@@ -43,7 +47,7 @@ pub const ZH: &[(&str, &str)] = &[
     (TITLE, "报告问题"),
     (
         HOW,
-        "写下你做了什么、出了什么问题，然后全部复制，发给维护这个 BAE 的人。这里什么都不会发出去。",
+        "写下你做了什么、出了什么问题，然后全部复制，发给维护这个 BAE 的人。这里什么都不会发出去。文件名已经去掉，但里面可能还有合成和图层的名称。",
     ),
     (
         QUESTIONS,
@@ -80,10 +84,22 @@ pub enum Pressed {
 /// The window while it is open.
 pub struct Report {
     text: String,
-    /// The text comes from a thread: it has parts of files in it.
+    /// The part of it that BAE found out, from a thread: it has parts of files in it.
     comes: Option<mpsc::Receiver<String>>,
-    /// When it was copied.
-    copied: Option<f64>,
+    known: String,
+    /// What the user wrote into the last one, until the text is there.
+    written: Option<Written>,
+    /// When it was copied, and what.
+    copied: Option<(f64, String)>,
+}
+
+/// What the user wrote into the window and did not copy before it was closed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Written {
+    /// Above what BAE found out, which is looked up again.
+    Above(String),
+    /// In that part, too (a name taken out of it, say): all of the text, as it was left.
+    All(String),
 }
 
 /// What the text is made of.
@@ -98,7 +114,8 @@ struct Known {
 }
 
 impl Report {
-    pub fn new(ctx: &egui::Context, resources: &Resources) -> Self {
+    /// `written`: what [`Self::written`] was when the last one was closed.
+    pub fn new(ctx: &egui::Context, resources: &Resources, written: Option<Written>) -> Self {
         let scale = ctx.pixels_per_point();
         let size = ctx.content_rect().size() * scale;
         let known = Known {
@@ -112,7 +129,7 @@ impl Report {
         let thread = std::thread::Builder::new().name("bae-report".into());
         let read = move || {
             bae_platform::logging::flush();
-            let _ = say.send(tr(QUESTIONS).to_owned() + &known.text());
+            let _ = say.send(known.text());
         };
         if let Err(error) = thread.spawn(read) {
             tracing::warn!("no text for the report: {error}");
@@ -120,7 +137,34 @@ impl Report {
         Self {
             text: String::new(),
             comes: Some(comes),
+            known: String::new(),
+            written,
             copied: None,
+        }
+    }
+
+    /// The text is complete, but for what the user writes: `known` is what BAE found out.
+    fn begin(&mut self, known: String) {
+        self.text = match self.written.take() {
+            Some(Written::All(text)) => text,
+            Some(Written::Above(text)) => text + &known,
+            None => tr(QUESTIONS).to_owned() + &known,
+        };
+        (self.known, self.comes) = (known, None);
+    }
+
+    /// What the user wrote into it and did not copy, for the next one.
+    pub fn written(self) -> Option<Written> {
+        if self.comes.is_some() {
+            return self.written;
+        }
+        if self.copied.is_some_and(|(_, text)| text == self.text) {
+            return None;
+        }
+        match self.text.strip_suffix(&*self.known) {
+            Some(above) if above == tr(QUESTIONS) => None,
+            Some(above) => Some(Written::Above(above.to_owned())),
+            None => Some(Written::All(self.text)),
         }
     }
 
@@ -128,12 +172,12 @@ impl Report {
     pub fn show(&mut self, ctx: &egui::Context) -> Option<Pressed> {
         if let Some(comes) = &self.comes {
             match comes.try_recv() {
-                Ok(text) => (self.text, self.comes) = (text, None),
+                Ok(known) => self.begin(known),
                 Err(mpsc::TryRecvError::Empty) => {
                     ctx.request_repaint_after(Duration::from_millis(50));
                 }
                 // (There was no thread: the user writes all of it.)
-                Err(mpsc::TryRecvError::Disconnected) => self.comes = None,
+                Err(mpsc::TryRecvError::Disconnected) => self.begin(String::new()),
             }
         }
         let id = egui::Id::new("bae.report-a-problem");
@@ -190,14 +234,15 @@ impl Report {
         }
         if copy {
             ui.ctx().copy_text(self.text.clone());
-            self.copied = Some(ui.input(|i| i.time));
+            self.copied = Some((ui.input(|i| i.time), self.text.clone()));
         }
         pressed
     }
 
     fn say_copied(&self, ui: &mut egui::Ui) {
         let left = |at: f64| at + COPIED - ui.input(|i| i.time);
-        if let Some(left) = self.copied.map(left).filter(|left| *left > 0.0) {
+        let left = self.copied.as_ref().map(|(at, _)| left(*at));
+        if let Some(left) = left.filter(|left| *left > 0.0) {
             ui.label(egui::RichText::new(tr("Copied")).color(color::TEXT_DIM));
             ui.ctx()
                 .request_repaint_after(Duration::from_secs_f64(left));
@@ -295,89 +340,9 @@ impl Known {
                 text += &format!("\n{}\n{}\n", tr(title), lines.join("\n"));
             }
         }
-        match self.home.as_ref().and_then(|home| home.to_str()) {
-            Some(home) => without_names(&text, home),
-            None => text,
-        }
+        let home = self.home.as_ref().and_then(|home| home.to_str());
+        names::left_out(&text, home.unwrap_or_default())
     }
-}
-
-/// Whose folders they are and what is in them is nobody's business. Of a path in the `home` folder
-/// or on a disk that was plugged in only the kind of file stays (`~/….mov`), but for BAE's own
-/// folders (`~/.cache/bae/media/…`).
-fn without_names(text: &str, home: &str) -> String {
-    let home = home.trim_end_matches('/');
-    let mut text = match home {
-        "" => text.to_owned(),
-        _ => masked(text, home, "~"),
-    };
-    for disks in ["/run/media", "/media", "/mnt"] {
-        text = masked(&text, disks, disks);
-    }
-    text
-}
-
-/// `text` without what the paths below the folder `place` say; it is called `name` there.
-fn masked(text: &str, place: &str, name: &str) -> String {
-    let mut clean = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find(place) {
-        clean.push_str(&rest[..at]);
-        let before = clean.chars().next_back();
-        rest = &rest[at + place.len()..];
-        // (`/home/ann` is not the beginning of `/home/anna`, and `/usr/share/media` no disk.)
-        let longer = rest.starts_with(|c: char| c.is_alphanumeric() || "-_".contains(c));
-        let deeper = before.is_some_and(|c| c.is_alphanumeric() || "~._-…".contains(c));
-        if longer || deeper && name != "~" {
-            clean.push_str(place);
-            continue;
-        }
-        clean.push_str(name);
-        if !rest.starts_with('/') {
-            continue;
-        }
-        // It ends with the quote or the bracket it began with. (The last one: a name can have
-        // some, too.) Else where the line does, or where it goes on with a reason.
-        let line = &rest[..rest.find('\n').unwrap_or(rest.len())];
-        let closes = match before {
-            Some(quote @ ('"' | '\'' | '`')) => Some(quote),
-            Some('“') => Some('”'),
-            Some('‘') => Some('’'),
-            Some('(') => Some(')'),
-            _ => None,
-        };
-        let closed = closes.and_then(|closes| line.rfind(closes));
-        let end = closed.or_else(|| line.find(": ")).unwrap_or(line.len());
-        clean.push_str(&kept(&rest[..end]));
-        rest = &rest[end..];
-    }
-    clean.push_str(rest);
-    clean
-}
-
-/// What stays of `path`, which begins with `/` below such a folder.
-fn kept(path: &str) -> String {
-    let parts: Vec<&str> = path.split('/').skip(1).collect();
-    let hidden = parts.first().is_some_and(|part| part.starts_with('.'));
-    let own = parts.iter().position(|part| *part == "bae");
-    let keep = match (hidden, own) {
-        (true, Some(own)) => (own + 2).min(parts.len()),
-        (true, None) => 1,
-        (false, _) => 0,
-    };
-    let mut kept: String = parts[..keep]
-        .iter()
-        .map(|part| format!("/{part}"))
-        .collect();
-    if keep < parts.len() {
-        kept.push_str("/…");
-        let kind = Path::new(path).extension().and_then(|kind| kind.to_str());
-        let known = |kind: &&str| kind.len() <= 8 && kind.chars().all(char::is_alphanumeric);
-        if let Some(kind) = kind.filter(known) {
-            kept.push_str(&format!(".{kind}"));
-        }
-    }
-    kept
 }
 
 /// The file in `folder` that was written last, of those with such a name.
@@ -409,7 +374,7 @@ fn last_crash(reports: &Path) -> Vec<String> {
     lines.take(2 * LINES).map(cut).collect()
 }
 
-/// The last warnings and errors of a log.
+/// The last warnings and errors of a log, each with the lines that belong to it.
 fn problems(log: &Path) -> Vec<String> {
     use std::io::{Read as _, Seek as _, SeekFrom};
     let read = || -> std::io::Result<Vec<u8>> {
@@ -422,16 +387,37 @@ fn problems(log: &Path) -> Vec<String> {
     };
     let text = read().unwrap_or_default();
     let text = String::from_utf8_lossy(&text);
-    // (`2026-12-31T09:44:54.293581Z  WARN bae_ui::theme: …`)
-    let is_problem = |line: &&str| {
-        let level = line.split_whitespace().nth(1);
-        level.is_some_and(|level| matches!(level, "WARN" | "ERROR"))
-    };
-    let mut last: Vec<String> = (text.lines().rev().filter(is_problem).take(LINES))
-        .map(cut)
-        .collect();
-    last.reverse();
-    last
+    // (`2026-12-31T09:44:54.293581Z  WARN bae_ui::theme: …`; further lines of a message come as
+    // they are, and what was wrong is often in them.)
+    let mut problems: Vec<Vec<&str>> = Vec::new();
+    let mut in_one = false;
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        let mut words = line.split_whitespace();
+        if words.next().is_some_and(is_time) {
+            in_one = matches!(words.next(), Some("WARN" | "ERROR"));
+            if in_one {
+                problems.push(vec![line]);
+            }
+        } else if let Some(problem) = problems.last_mut().filter(|_| in_one)
+            && problem.len() < MESSAGE
+        {
+            problem.push(line);
+        }
+    }
+    let mut lines = 0;
+    let last = problems.iter().rev().take_while(|problem| {
+        lines += problem.len();
+        lines <= LINES
+    });
+    let last = last.count();
+    let last = problems[problems.len() - last..].iter().flatten();
+    last.map(|line| cut(line)).collect()
+}
+
+/// Whether a line of the log begins with this word: `2026-12-31T09:44:54.293581Z`.
+fn is_time(word: &str) -> bool {
+    let (day, time) = word.split_once('T').unwrap_or_default();
+    day.len() == 10 && time.ends_with('Z') && word.starts_with(|c: char| c.is_ascii_digit())
 }
 
 fn cut(line: &str) -> String {
@@ -497,6 +483,12 @@ mod tests {
             "2026-12-31T09:44:56Z  WARN long: {}\n",
             "长".repeat(2 * LINE)
         );
+        // What was wrong is in the lines after the first.
+        log += "2026-12-31T09:44:57Z  WARN vulkan: GENERAL [Loader Message (0x0)]\n";
+        log += "\tvkCreateInstance: Found no drivers!\n";
+        log += "2026-12-31T09:44:57Z  INFO vulkan: some\n\tthat nobody asked for\n";
+        log += "2026-12-31T09:44:58Z ERROR gpu: Validation Error\n\nCaused by:\n";
+        log += &(0..60).map(|n| format!("  step {n}\n")).collect::<String>();
         std::fs::write(path.join("bae.log"), log).unwrap();
         let said = known(path).text();
         assert!(said.contains("the newer one") && !said.contains("the older one"));
@@ -506,49 +498,53 @@ mod tests {
             !said.contains("INFO") && !said.contains("too old"),
             "{said}"
         );
-        assert_eq!(said.matches("trouble").count(), LINES - 1);
+        assert!(said.contains("Found no drivers!"), "{said}");
+        assert!(!said.contains("nobody asked for"), "{said}");
+        assert!(said.contains("\nCaused by:\n  step 0\n"), "{said}");
+        assert_eq!(said.matches("  step").count(), MESSAGE - 2);
+        assert_eq!(said.matches("trouble").count(), LINES - 1 - 2 - MESSAGE);
         assert!(!said.contains(&*path.to_string_lossy()), "{said}");
     }
 
+    /// What the user wrote is there again until it was copied, also when the window is closed once
+    /// more before BAE knows the rest.
     #[test]
-    fn a_report_does_not_say_whose_files_they_are() {
-        for (line, clean) in [
-            ("/home/ann", "~"),
-            ("nothing in /home/ann.", "nothing in ~."),
-            ("/home/anna/a.mov", "/home/anna/a.mov"),
-            ("/home/ann/.local/state/bae/logs", "~/.local/state/bae/logs"),
-            (
-                "/home/ann/.local/share/bae/autosave/For Anna.bae: full",
-                "~/.local/share/bae/autosave/….bae: full",
-            ),
-            (
-                "/home/ann/.cache/bae/media/a.pcm",
-                "~/.cache/bae/media/….pcm",
-            ),
-            ("/home/ann/.wine/drive_c/Anna.aex", "~/.wine/….aex"),
-            (
-                "cannot open /home/ann/My Films/Film (Anna).aep: No such file",
-                "cannot open ~/….aep: No such file",
-            ),
-            (
-                "\"/home/ann/Tom's \\\"b\\\".mov\" is gone",
-                "\"~/….mov\" is gone",
-            ),
-            ("'/home/ann/Tom's film' is gone", "'~/…' is gone"),
-            ("(/home/ann/a (1) b)", "(~/…)"),
-            ("“/home/ann/长/片.MOV”\n/home/ann/x", "“~/….MOV”\n~/…"),
-            ("/home/ann/notes. all of them", "~/…"),
-            ("file:///home/ann/a%20b.mov", "file://~/….mov"),
-            ("/run/media/ann/Disk/a.mov", "/run/media/….mov"),
-            ("/mnt/nas/Anna/a.mov: gone", "/mnt/….mov: gone"),
-            ("/usr/share/media/a.mov", "/usr/share/media/a.mov"),
-        ] {
-            assert_eq!(without_names(line, "/home/ann"), clean, "{line}");
-        }
-        // (Who has no home folder of their own.)
-        for home in ["", "/"] {
-            assert_eq!(without_names("/a/b", home), "/a/b");
-        }
+    fn what_was_written_stays_until_it_is_copied() {
+        let new = |written| Report {
+            text: String::new(),
+            comes: Some(mpsc::channel().1),
+            known: String::new(),
+            written,
+            copied: None,
+        };
+        let open = |written, known: &str| {
+            let mut report = new(written);
+            report.begin(known.to_owned());
+            report
+        };
+        let report = open(None, "Log: one\n");
+        assert_eq!(report.text, tr(QUESTIONS).to_owned() + "Log: one\n");
+        assert_eq!(report.written(), None);
+
+        let mut report = open(None, "Log: one\n");
+        report.text.insert_str(0, "It fell over.\n");
+        let written = new(report.written()).written();
+        let mut report = open(written, "Log: two\n");
+        let begins = format!("It fell over.\n{}", tr(QUESTIONS));
+        assert_eq!(report.text, format!("{begins}Log: two\n"));
+
+        report.copied = Some((0.0, report.text.clone()));
+        report.text.insert_str(0, "Twice. ");
+        let written = report.written();
+        assert_eq!(written, Some(Written::Above(format!("Twice. {begins}"))));
+
+        // A name was taken out below: it does not come again.
+        let mut report = open(written, "Log: Anna, two\n");
+        report.text = report.text.replace("Anna", "...");
+        let mut report = open(report.written(), "Log: Anna, three\n");
+        assert_eq!(report.text, format!("Twice. {begins}Log: ..., two\n"));
+        report.copied = Some((0.0, report.text.clone()));
+        assert_eq!(report.written(), None);
     }
 
     /// What the user wrote into it is copied with the rest, and nothing is opened.
@@ -565,7 +561,7 @@ mod tests {
                     pressed.extend(report.show(ui.ctx()));
                 },
                 (
-                    Report::new(&egui::Context::default(), &Resources::default()),
+                    Report::new(&egui::Context::default(), &Resources::default(), None),
                     Vec::new(),
                 ),
             );
