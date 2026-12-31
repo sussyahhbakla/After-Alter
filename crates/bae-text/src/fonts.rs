@@ -1050,8 +1050,12 @@ impl FontSystem {
                 continue;
             };
             for face in faces_of(info.name(), font, data.as_ref()) {
-                let there = |o: &FontFace| o.postscript_name == face.postscript_name;
-                if face.instance.is_none() || !out.iter().any(there) {
+                // (A file that lies in two folders gives each of its faces twice.)
+                let there = |o: &FontFace| match face.instance {
+                    None => *o == face,
+                    Some(_) => o.postscript_name == face.postscript_name,
+                };
+                if !out.iter().any(there) {
                     out.push(face);
                 }
             }

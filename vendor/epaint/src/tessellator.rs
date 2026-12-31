@@ -2074,10 +2074,7 @@ impl Tessellator {
 
                         if let Some(override_text_color) = override_text_color {
                             // Only override the glyph color (not background color, strike-through color, etc)
-                            // BAE: nor that of emoji.
-                            if row.visuals.glyph_vertex_range.contains(&i)
-                                && color != crate::text::pictures::WHITE
-                            {
+                            if row.visuals.glyph_vertex_range.contains(&i) {
                                 color = *override_text_color;
                             }
                         } else if color == Color32::PLACEHOLDER {
@@ -2103,6 +2100,14 @@ impl Tessellator {
                         }
                     }),
             );
+
+            // BAE: emoji keep their colors, and are as opaque as the text would be.
+            for first in &row.visuals.pictures {
+                let first = (index_offset + first) as usize;
+                for vertex in &mut out.vertices[first..first + 4] {
+                    vertex.color = crate::text::pictures::white(vertex.color.a());
+                }
+            }
 
             if *underline != Stroke::NONE {
                 self.tessellate_line_segment(

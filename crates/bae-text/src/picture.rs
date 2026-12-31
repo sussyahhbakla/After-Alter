@@ -5,6 +5,8 @@
 //! they were cut off where the letters end.
 
 #[cfg(feature = "render")]
+mod colors;
+#[cfg(feature = "render")]
 mod draw;
 #[cfg(all(feature = "render", target_os = "linux"))]
 pub use draw::{Drawn, drawn, is_drawn};
