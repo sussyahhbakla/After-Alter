@@ -21,6 +21,7 @@ mod native_drag;
 mod zones;
 
 use bae_model::ColdSort as _;
+pub(crate) use native_drag::point_on_desktop;
 pub use native_drag::{ScreenPointer, dragging, set_desktop_unit, set_pointer, translucent_window};
 
 use egui::{
@@ -3277,6 +3278,13 @@ pub fn set_screens(ctx: &egui::Context, screens: Vec<Rect>) {
 
 fn screens_id() -> Id {
     Id::new("bae-dock-screens")
+}
+
+/// The screen at `place` ([`set_screens`]), or the first where none is.
+pub(crate) fn screen_at(ctx: &egui::Context, place: Pos2) -> Option<Rect> {
+    let screens: Vec<Rect> = ctx.data(|d| d.get_temp(screens_id())).unwrap_or_default();
+    let there = screens.iter().find(|s| s.contains(place));
+    there.or(screens.first()).copied()
 }
 
 /// Where a native floating window of `size` opens: at `corner` when its
