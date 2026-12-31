@@ -1041,7 +1041,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             tracing::error!("the new version is not installed: {problem:?}");
             leaving::step(OTHER_STARTS, TAKEN_DOWN_WITHIN);
             drop(instance);
-            let again = std::env::current_exe()
+            let again = bae_platform::own_program::to_start_anew()
                 .and_then(|exe| std::process::Command::new(exe).args(project).spawn());
             if let Err(error) = again {
                 tracing::error!("cannot start again: {error}");
@@ -1057,7 +1057,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         drop(shell);
         leaving::step(OTHER_STARTS, TAKEN_DOWN_WITHIN);
         drop(instance);
-        let launched = std::env::current_exe().and_then(|exe| {
+        let launched = bae_platform::own_program::to_start_anew().and_then(|exe| {
             let mut command = std::process::Command::new(exe);
             if safe {
                 command.arg("--safe-mode");
