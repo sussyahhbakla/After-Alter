@@ -1,5 +1,6 @@
 //! What stands in for missing fonts and has their other characters, where fontconfig has rules of
-//! the user's. (A test of its own: they are read from the environment, once.)
+//! the user's, and fonts that come and go. (A test of its own: the rules are read from the
+//! environment, once.)
 
 #![cfg(target_os = "linux")]
 
@@ -82,5 +83,34 @@ fn the_rules_of_the_system_count() {
         assert_eq!(runs, [drawn], "{font}");
         assert_eq!(layout.font, FontMatch::Missing, "{font}");
     }
+
+    // A font that is installed meanwhile is drawn itself, and its stand-in again when it is gone.
+    let mut drawn = || {
+        let (done, is_done) = std::sync::mpsc::channel();
+        let version = bae_text::fonts_version();
+        bae_text::reload_system_fonts(move || done.send(()).unwrap());
+        is_done.recv().unwrap();
+        assert_ne!(
+            bae_text::fonts_version(),
+            version,
+            "texts are laid out again"
+        );
+        let layout = layout_text(&mut fonts, &TextDocument::new("Text", "ArialMT", 40.));
+        (name(&layout.runs[0]), layout.font != FontMatch::Missing)
+    };
+    let folder = dir.join("own");
+    assert!(bae_text::font_folders().contains(&dir));
+    std::fs::create_dir_all(&folder).unwrap();
+    let arial = Made {
+        family: "Arial",
+        postscript_name: "ArialMT",
+        weight: 400,
+        size: [600, 700],
+        ..Made::default()
+    };
+    std::fs::write(folder.join("ARIAL.TTF"), arial.file()).unwrap();
+    assert_eq!(drawn(), ("ArialMT".to_owned(), true));
+    std::fs::remove_dir_all(&folder).unwrap();
+    assert_eq!(drawn(), ("LiberationSans".to_owned(), false));
     std::fs::remove_dir_all(&dir).unwrap();
 }
