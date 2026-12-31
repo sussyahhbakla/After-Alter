@@ -941,10 +941,14 @@ fn nudge(
         if any(q < vec2f(1.5)) || any(q > vec2f(size) - 1.5) { continue; }
         let mine = textureLoad(t0, cell, 0);
         let other = calm_at(q, size);
-        // What moves on its own does not count.
+        // What moves on its own does not count, nor what was smeared into the
+        // picture from beyond its edges (more than a tenth of the smear).
         let off = (load_flow_in(t1, cell, vec2i(0), size) - by) / step;
         let odd = 1.0 + dot(off, off);
-        let w = min(mine.z, other.w) / (odd * odd);
+        let m = abs(smear_at((vec2f(cell) + 0.5) * step)) / step;
+        let beyond = (0.5 * m - min(q, vec2f(size) - q)) / max(m, vec2f(1e-3));
+        let whole = saturate(1.0 - 10.0 * max(max(beyond.x, beyond.y), 0.0));
+        let w = whole * min(mine.z, other.w) / (odd * odd);
         let g = 0.5 * other.yz + 0.25 * vec2f(
             level(cell + vec2i(1, 0)) - level(cell - vec2i(1, 0)),
             level(cell + vec2i(0, 1)) - level(cell - vec2i(0, 1)));
@@ -989,7 +993,9 @@ fn settle(@builtin(global_invocation_id) id: vec3u) {
 
 // The other frame brought here: its colours and how much of it there is
 // (left), and to the right how far this frame's are from them when they are
-// smeared like it, and this frame's brightness.
+// smeared like it, and this frame's brightness. Where a part of that smear
+// comes from beyond its edges the two cannot be compared: there it is as much
+// less than nothing.
 @compute @workgroup_size(8, 8)
 fn bring(@builtin(global_invocation_id) id: vec3u) {
     let size = u.grid.xy;
@@ -1011,18 +1017,16 @@ fn bring(@builtin(global_invocation_id) id: vec3u) {
     let sharp = small(1 + source, q, size);
     let m = smear_at(p) / step;
     let b = smeared(1 + source, q, m, size);
-    // Past its edges there is nothing. No hard line there: the farther the
-    // smear, the more it would show. Nor is there anything where a mask hides
-    // it.
+    // Past its edges there is nothing, nor is there where a mask hides it.
     let inside = min(q, vec2f(size) - q);
-    let edge = clamp(0.5 * length(m), 0.5, 4.0);
-    var there = smoothstep(0.75, 0.75 + edge, min(inside.x, inside.y));
+    let whole = all(inside > 0.5 * abs(m));
+    var there = smoothstep(0.0, 0.5, min(inside.x, inside.y));
     there *= mix(smoothstep(0.3, 0.7, sharp.a / max(a.a, 1e-3)), 1.0, hollow);
     there *= smear_in(p).w;
     let ground = vec3f(behind() * hollow);
     let here = mix(ground, seen(a, 1.0), a.a);
     let other = mix(ground, seen(b, gain), mix(a.a, b.a, hollow));
-    textureStore(out, cell, vec4f(seen(sharp, gain), there));
+    textureStore(out, cell, vec4f(seen(sharp, gain), select(-there, there, whole)));
     textureStore(out, right, vec4f(here - other, fx_luma(here)));
 }
 
@@ -1042,7 +1046,7 @@ fn lows(
     var each = vec4f(0.0);
     var product = 0.0;
     if go && all(cell < u.grid.xy) {
-        let there = textureLoad(t0, cell, 0).a;
+        let there = max(textureLoad(t0, cell, 0).a, 0.0);
         let d = textureLoad(t0, cell + vec2i(u.grid.x, 0), 0);
         let v = (vec2f(d.a, d.a - fx_luma(d.rgb)) - state[1].z) * state[1].w;
         c = there * vec4f(d.rgb, 1.0);
@@ -1097,13 +1101,15 @@ fn between_fields(source: i32, which: i32, p: vec2f) -> vec4f {
 }
 
 // How far the other frame can be trusted in a cell: it differs by less than a
-// part of the contrast there, and shows the same around it.
+// part of the contrast there, and shows the same around it. At its edges the
+// cells beside it tell, and where a smear is so long that they do not either,
+// what is around it does alone.
 @compute @workgroup_size(8, 8)
 fn judge(@builtin(global_invocation_id) id: vec3u) {
     let size = u.grid.xy;
     let cell = vec2i(id.xy);
     if any(cell >= size) || state[0].x <= 0.0 { return; }
-    let there = textureLoad(t0, cell, 0).a;
+    let there = abs(textureLoad(t0, cell, 0).a);
     if there <= 0.0 {
         textureStore(out, cell, vec4f(0.0));
         return;
@@ -1118,10 +1124,10 @@ fn judge(@builtin(global_invocation_id) id: vec3u) {
             if any(p < vec2i(0)) || any(p >= size) { continue; }
             let r = f32(x * x + y * y);
             let c = textureLoad(t0, p, 0);
-            let w = c.a * exp(-r / 18.0);
+            let w = abs(c.a) * exp(-r / 18.0);
             mean += w * vec4f(c.rgb, 1.0);
             square += w * dot(c.rgb, c.rgb);
-            if max(abs(x), abs(y)) <= 4 {
+            if c.a > 0.0 && max(abs(x), abs(y)) <= 4 {
                 let d = textureLoad(t0, p + vec2i(size.x, 0), 0);
                 let e = d.rgb - region.rgb;
                 off += c.a * exp(-r / 4.5) * vec2f(dot(e, e), 1.0);
@@ -1130,7 +1136,7 @@ fn judge(@builtin(global_invocation_id) id: vec3u) {
     }
     mean = vec4f(mean.rgb / mean.a, mean.a);
     let contrast = sqrt(max(square / mean.a - dot(mean.rgb, mean.rgb), 0.0) / 1.5) * state[1].w;
-    let wrong = sqrt(off.x / off.y / 1.5) * state[1].w;
+    let wrong = sqrt(off.x / max(off.y, 1e-30) / 1.5) * state[1].w;
     // (What is smeared far was not smeared along quite a straight line.)
     let far = length(smear_at((vec2f(cell) + 0.5) * f32(u.steps.x))) / f32(u.steps.x);
     let limit = 0.02 + 0.25 * contrast * (1.0 + 0.6 * saturate((far - 4.0) / 8.0));
@@ -1261,9 +1267,8 @@ fn mend(@builtin(global_invocation_id) id: vec3u) {
             mix(textureLoad(fits, i, 0).xy, textureLoad(fits, vec2i(j.x, i.y), 0).xy, f.x),
             mix(textureLoad(fits, vec2i(i.x, j.y), 0).xy, textureLoad(fits, j, 0).xy, f.x),
             f.y);
-        trust.y *= 1.0 - trust.x;
-        trust *= state[0].x * min(u.look.y, 1.0);
     }
+    var left = state[0].x * min(u.look.y, 1.0);
     var change = vec4f(0.0);
     for (var source = 0; source < 2; source++) {
         if trust[source] < 1e-3 { continue; }
@@ -1271,8 +1276,14 @@ fn mend(@builtin(global_invocation_id) id: vec3u) {
         let source_at = p + motion(source, 1, p / field_size());
         let c = sharp_at(k, source_at);
         let there = mix(smoothstep(0.25, 0.75, c.a / max(own.a, 1e-3)), 1.0, state[0].w);
-        let weight = trust[source] * there;
+        // Where it ends and this frame goes on, no hard line.
+        let size = vec2f(u.area.zw);
+        let inside = vec4f(source_at, size - source_at);
+        let on = clamp(vec4f(p, size - p) - inside, vec4f(0.0), vec4f(4.0 * f32(u.steps.x)));
+        let near = saturate((inside + 0.5) / (on + 1.0));
+        let weight = left * trust[source] * there * min(min(near.x, near.y), min(near.z, near.w));
         if weight <= 0.0 { continue; }
+        left -= weight;
         var rgb = c.rgb;
         // Above 100 %: the finest detail a little stronger.
         if u.look.y > 1.0 {

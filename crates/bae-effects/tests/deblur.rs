@@ -173,6 +173,33 @@ fn a_smeared_frame_gets_its_detail_back() {
     }
 }
 
+/// A tripod that is hit: the frames beside show all of this one, and up to its edges it is
+/// mended, although a part of what was smeared over them came from beyond.
+#[test]
+fn up_to_the_edges() {
+    if context().is_none() {
+        return;
+    }
+    let shot = |jolt| scene().shot(SIZE, way(Camera::at(0., 0.), jolt), nothing);
+    let truth = shot(([0.; 2], 0.));
+    let rim = |p: &Pixels| {
+        let [all, inner] = [0, 16].map(|edge| {
+            let area = truth.rect.inflate(-edge).area() as f32;
+            (apart(p, &truth, edge).powi(2) * area, area)
+        });
+        ((all.0 - inner.0) / (all.1 - inner.1)).sqrt()
+    };
+    for (what, jolt, better) in [("large", LARGE, 3.), ("middle", MIDDLE, 6.)] {
+        let mut clip = vec![truth.clone(); 5];
+        clip[2] = shot(jolt);
+        let got = draw(&clip, 2, vec![], PLAIN);
+        let [before, after] = [&clip[2], &got].map(rim);
+        let times = before / after;
+        eprintln!("{what}, its rim: {before:.4} -> {after:.4}: 1/{times:.1}");
+        assert!(times > better, "{what}: the rim stays smeared");
+    }
+}
+
 /// What is sharp, or as smeared as the frames around it, comes back to the last bit.
 #[test]
 fn frames_without_a_jolt_stay_as_they_are() {
