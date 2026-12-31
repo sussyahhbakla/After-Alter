@@ -26,7 +26,10 @@ use winit::event::{ElementState, Ime, WindowEvent};
 use winit::raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
 use winit::window::Window;
 use x11rb::connection::Connection as _;
-use x11rb::protocol::xproto::{AtomEnum, ConfigureWindowAux, ConnectionExt as _, PropMode};
+use x11rb::protocol::xproto::{
+    AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux,
+    ConnectionExt as _, CreateGCAux, EventMask, PropMode,
+};
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
@@ -195,7 +198,7 @@ impl FileDialog {
         let places = Places(dirs.map(|dirs| dirs.state_file("dialog-folders.json")));
         let start = self.start(wanted, &places);
         let program = OsStr::new("kdialog");
-        let is_there = |process| open.has_one_of(process);
+        let is_there = |process| open.look_after(process);
         let chosen = self.shown_by(program, wanted, &start, COMES_WITHIN, is_there)?;
         if let Some(first) = chosen.first() {
             places.note(&self.kind(wanted), folder_of(first, wanted));
@@ -370,7 +373,8 @@ fn in_a_line(text: &str) -> String {
 }
 
 /// Runs `command`, which ends with BAE: how it ended, what it said and what it complained about.
-/// One whose dialog does not come (`is_there`, asked with the number of its process) is ended.
+/// One whose dialog does not come is ended. (`is_there` is asked with the number of its process
+/// until it has ended.)
 fn run(
     mut command: Command,
     comes_within: Duration,
@@ -407,22 +411,23 @@ fn run(
         });
     }
     let mut child = command.spawn()?;
-    let began = Instant::now();
+    let (began, mut came) = (Instant::now(), false);
     let ended = loop {
         if let Some(ended) = child.try_wait()? {
             break ended;
         }
-        // It is the user's turn, for as long as they like.
-        if is_there(child.id()) {
-            break child.wait()?;
-        }
-        if began.elapsed() > comes_within {
+        came |= is_there(child.id());
+        if !came && began.elapsed() > comes_within {
             let _ = child.kill();
             child.wait()?;
             return Err(io::ErrorKind::TimedOut.into());
         }
-        // (Soon, so that nobody sees the dialog in the place it leaves then.)
-        std::thread::sleep(Duration::from_millis(5));
+        std::thread::sleep(Duration::from_millis(match came {
+            // It is the user's turn, for as long as they like.
+            true => 30,
+            // (Soon, so that nobody sees the dialog in the place it leaves then.)
+            false => 5,
+        }));
     };
     let mut texts = [Vec::new(), Vec::new()];
     for (file, text) in [&mut said, &mut complained].into_iter().zip(&mut texts) {
@@ -550,6 +555,7 @@ impl Places {
 x11rb::atom_manager! {
     Atoms: AtomsCookie {
         WM_PROTOCOLS,
+        _NET_ACTIVE_WINDOW,
         _NET_CLIENT_LIST,
         _NET_WM_PID,
         _NET_WM_PING,
@@ -561,6 +567,10 @@ struct Open {
     server: Option<Server>,
     /// What each of BAE's windows takes part in, to be told again.
     protocols: Vec<(u32, Vec<u32>)>,
+    /// The dialog's window, once it is there.
+    dialog: Cell<Option<u32>>,
+    /// The window that had the keyboard when it was looked last.
+    active: Cell<u32>,
 }
 
 /// The X server, asked about the window `owner` of BAE's.
@@ -584,18 +594,29 @@ impl Open {
             if all.contains(&ping) {
                 let others: Vec<_> = all.iter().copied().filter(|p| *p != ping).collect();
                 server.set_protocols(window, &others);
+                server.keep_picture(window);
                 protocols.push((window, all));
             }
         }
-        Open { server, protocols }
+        Open {
+            server,
+            protocols,
+            dialog: Cell::default(),
+            active: Cell::default(),
+        }
     }
 
     /// Whether the dialog is there by now: a window of `process`, or another's that belongs to
-    /// BAE's. (Nobody knows without the server: then it is taken to be.)
-    fn has_one_of(&self, process: u32) -> bool {
+    /// BAE's. (Nobody knows without the server: then it is taken to be.) It stays in front of BAE
+    /// for as long as this is asked.
+    fn look_after(&self, process: u32) -> bool {
         let Some(server) = &self.server else {
             return true;
         };
+        if let Some(dialog) = self.dialog.get() {
+            self.keep_in_front(server, dialog);
+            return true;
+        }
         let all = server.numbers(server.root, server.atoms._NET_CLIENT_LIST);
         let mut others = all.into_iter().filter(|window| !server.is_baes(*window));
         let dialog = others.find(|window| {
@@ -607,7 +628,20 @@ impl Open {
             server.tie(dialog);
             server.center(dialog);
         }
+        self.dialog.set(dialog);
         dialog.is_some()
+    }
+
+    /// Hands the keyboard on to `dialog` where a window of BAE's gets it. KDE does that for the one
+    /// the dialog belongs to, but not for a floating panel: a click into that put it over the
+    /// dialog, and BAE, which waits for the answer, looked as if it hung again.
+    fn keep_in_front(&self, server: &Server, dialog: u32) {
+        let active = server.numbers(server.root, server.atoms._NET_ACTIVE_WINDOW);
+        let active = active.first().copied().unwrap_or_default();
+        // (Once each time: it does not fight with a desktop that will not.)
+        if self.active.replace(active) != active && server.is_baes(active) {
+            server.activate(dialog);
+        }
     }
 }
 
@@ -616,6 +650,7 @@ impl Drop for Open {
         if let Some(server) = &self.server {
             for (window, protocols) in &self.protocols {
                 server.set_protocols(*window, protocols);
+                server.set_background(*window, x11rb::NONE);
             }
         }
         // The rest of this round, and the next.
@@ -652,6 +687,18 @@ impl Server {
     fn tie(&self, dialog: u32) {
         let (name, owner) = (AtomEnum::WM_TRANSIENT_FOR, [self.owner.window]);
         self.set(dialog, name.into(), AtomEnum::WINDOW, &owner);
+    }
+
+    /// Asks for `window` to come to the front and get the keyboard, as a task bar does for the
+    /// user. (A program that asks for itself may be refused.)
+    fn activate(&self, window: u32) {
+        let (kind, for_the_user) = (self.atoms._NET_ACTIVE_WINDOW, [2_u32, 0, 0, 0, 0]);
+        let asks = ClientMessageEvent::new(32, window, kind, for_the_user);
+        let to = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
+        let asked = self.connection.send_event(false, self.root, to, asks);
+        if let Some(error) = asked.ok().and_then(|asked| asked.check().err()) {
+            tracing::debug!("the X server refuses: {error}");
+        }
     }
 
     /// Puts `dialog` in the middle of BAE's window. (It comes in the middle of the screen the
@@ -691,6 +738,34 @@ impl Server {
 
     fn set_protocols(&self, window: u32, protocols: &[u32]) {
         self.set(window, self.atoms.WM_PROTOCOLS, AtomEnum::ATOM, protocols);
+    }
+
+    /// Has `window` come back with the picture it has now if it is minimised: BAE paints none while
+    /// a dialog is open, and it came back empty.
+    fn keep_picture(&self, window: u32) -> Option<()> {
+        let x11 = &self.connection;
+        let now = x11.get_geometry(window).ok()?.reply().ok()?;
+        let (width, height) = (now.width, now.height);
+        let (picture, pen) = (x11.generate_id().ok()?, x11.generate_id().ok()?);
+        let quiet = CreateGCAux::new().graphics_exposures(0);
+        x11.create_pixmap(now.depth, picture, window, width, height)
+            .ok()?;
+        x11.create_gc(pen, picture, &quiet).ok()?;
+        x11.copy_area(window, picture, pen, 0, 0, 0, 0, width, height)
+            .ok()?;
+        self.set_background(window, picture);
+        // (The window has it now.)
+        x11.free_gc(pen).ok()?;
+        x11.free_pixmap(picture).ok()?;
+        Some(())
+    }
+
+    fn set_background(&self, window: u32, picture: u32) {
+        let picture = ChangeWindowAttributesAux::new().background_pixmap(picture);
+        let set = self.connection.change_window_attributes(window, &picture);
+        if let Some(error) = set.ok().and_then(|set| set.check().err()) {
+            tracing::debug!("the X server refuses: {error}");
+        }
     }
 
     fn set(&self, window: u32, property: u32, kind: AtomEnum, numbers: &[u32]) {
@@ -914,6 +989,26 @@ mod tests {
         let chosen = shown(&leaves, Wanted::Folder, folder);
         assert_eq!(chosen, Some(vec![folder.to_owned()]));
         assert!(began.elapsed() < Duration::from_secs(20));
+    }
+
+    /// It is looked after until its program has ended, which has its window go before it says what
+    /// was chosen: that is no dialog that does not come.
+    #[test]
+    fn a_dialog_that_was_there_may_take_its_time() {
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path();
+        let slow = format!("sleep 0.5; echo '{}/'", folder.display());
+        let program = stand_in(folder, &slow);
+        let looks = Cell::new(0);
+        let is_there = |_| {
+            looks.set(looks.get() + 1);
+            looks.get() < 3
+        };
+        let soon = Duration::from_millis(100);
+        let dialog = a_dialog();
+        let chosen = dialog.shown_by(program.as_os_str(), Wanted::Folder, folder, soon, is_there);
+        assert_eq!(chosen, Some(vec![folder.to_owned()]));
+        assert!(looks.get() > 3);
     }
 
     /// What BAE's thread holds back (for its own end) or has for its own libraries is not the
