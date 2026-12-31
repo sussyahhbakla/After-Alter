@@ -123,7 +123,6 @@ fn audio_preferences_select_a_native_device_and_reopen_it_at_the_requested_laten
     assert!(find_text(&h, "50").is_some());
 }
 
-#[cfg(any(windows, target_os = "macos"))]
 #[test]
 fn audio_hardware_settings_request_the_system_panel_without_applying_preferences() {
     let mut h = gui();
@@ -137,9 +136,19 @@ fn audio_hardware_settings_request_the_system_panel_without_applying_preferences
         .to_owned();
     h.get_by_label("Settings...").click();
     settle(&mut h);
+    // (Grey on a Linux without such a page.)
+    #[cfg(target_os = "linux")]
+    let there = crate::sound_settings::there();
+    #[cfg(not(target_os = "linux"))]
+    let there = true;
     assert_eq!(
         h.state_mut().workspace.take_settings_requests(),
-        ["audio.audio_hardware_settings"]
+        ["audio.audio_hardware_settings"][usize::from(!there)..]
+    );
+    // The classes of its devices are those of Windows.
+    assert_eq!(
+        find_text(&h, "Device Class:").is_some(),
+        cfg!(any(windows, target_os = "macos"))
     );
     assert_eq!(
         h.state().prefs.current().str("audio.audio_default_output"),

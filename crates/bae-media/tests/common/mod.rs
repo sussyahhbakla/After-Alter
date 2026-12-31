@@ -63,4 +63,7 @@ pub fn assert_close(actual: [f32; 4], expected: [f32; 4], tolerance: f32) {
 
 #[cfg(target_vendor = "apple")]
 pub mod movie;
+#[cfg(target_os = "linux")]
+#[path = "movie_linux.rs"]
+pub mod movie;
 pub mod pattern;

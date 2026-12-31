@@ -415,7 +415,7 @@ pub struct ShortcutRow {
 
 /// Preferences > Startup & Repair > Reveal Preferences in Explorer / Finder.
 pub const REVEAL_PREFERENCES: &str = "startup_repair.reveal_preferences_in_explorer";
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub(crate) const AUDIO_HARDWARE: &str = "audio.audio_hardware_settings";
 pub const MEMORY_DETAILS: &str = "memory_cpu.show_memory_usage_details";
 pub const GPU_INFORMATION: &str = "memory_cpu.gpu_information";
@@ -619,7 +619,7 @@ impl Workspace {
                     "appearance.reset_coachmarks",
                     REVEAL_PREFERENCES,
                     "startup_repair.start_in_safe_mode",
-                    #[cfg(any(windows, target_os = "macos"))]
+                    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
                     AUDIO_HARDWARE,
                     MEMORY_DETAILS,
                     GPU_INFORMATION,
@@ -1300,6 +1300,9 @@ impl Workspace {
             let audio_page = self.settings.is_open() && self.settings.page() == "audio";
             if audio_page && !self.audio_page_visible {
                 session.refresh_output_devices();
+                #[cfg(target_os = "linux")]
+                self.settings
+                    .set_button_enabled(AUDIO_HARDWARE, crate::sound_settings::there());
             }
             self.audio_page_visible = audio_page;
             session.keep_sound();

@@ -1,7 +1,11 @@
-//! macOS hardware video decoding: metadata, frame-accurate random access on the
-//! CPU and GPU paths, alpha. Movies are generated with AVAssetWriter.
+//! macOS hardware video decoding, and that of Linux (the decoder component, BAE's
+//! own ProRes): metadata, frame-accurate random access on the CPU and GPU paths,
+//! alpha. Movies are generated with AVAssetWriter, or the `ffmpeg` program.
 
-#![cfg(target_vendor = "apple")]
+#![cfg(any(
+    target_vendor = "apple",
+    all(target_os = "linux", feature = "movie-tests")
+))]
 
 mod common;
 
@@ -33,7 +37,11 @@ fn h264_metadata_and_random_access() {
     let mut source = open(&path);
     let info = source.info().clone();
     assert_eq!(info.kind, MediaKind::Movie);
-    assert_eq!(info.format, "avfoundation");
+    let [format, pixels] = match cfg!(target_os = "linux") {
+        true => ["ffmpeg", "Rgba8"],
+        false => ["avfoundation", "Bgra8"],
+    };
+    assert_eq!(info.format, format);
     let video = info.video.unwrap();
     assert_eq!(video.codec, "h264");
     assert_eq!((video.width, video.height), (64, 48));
@@ -45,7 +53,7 @@ fn h264_metadata_and_random_access() {
     // Forward, repeated, backward, across GOPs, last frame.
     for index in [0_i64, 1, 2, 2, 13, 37, 5, 39, 20, 21, 0] {
         let frame = source.decode_cpu(&FrameRequest::new(index)).unwrap();
-        assert_eq!(frame.format, PixelFormat::Bgra8);
+        assert_eq!(format!("{:?}", frame.format), pixels);
         let decoded = frame_of(64, |x| frame.pixel_f32(x, 10));
         assert_eq!(decoded, index as u32, "frame {index}");
     }
@@ -315,6 +323,9 @@ fn comparison_movies(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Shows)> 
         ("hevc-pq.mov", 10, AlphaMode::Opaque),
     ] {
         use bae_media::{EncodeSettings, MediaEncoders, VideoCodec};
+        if alpha.has_alpha() && cfg!(target_os = "linux") {
+            continue;
+        }
         let path = dir.join(name);
         let mut settings = EncodeSettings::new(&path, VideoCodec::Hevc, 128, 64, FrameRate::FPS_30);
         settings.bit_depth = bit_depth;
@@ -352,26 +363,46 @@ fn comparison_movies(dir: &std::path::Path) -> Vec<(std::path::PathBuf, Shows)> 
     movies
 }
 
+/// Every picture of these movies is the right one, whichever way the decoder gets there.
+#[test]
+fn every_picture_is_found() {
+    let dir = tempfile::tempdir().unwrap();
+    for (path, shows) in comparison_movies(dir.path()) {
+        let name = path.file_name().unwrap().to_string_lossy();
+        let mut source = open(&path);
+        let count = source.info().video.as_ref().unwrap().frame_count.unwrap() as i64;
+        let jumps = (0..count).map(|n| (n * 11 + 7) % count);
+        for index in (0..count).chain((0..count).rev()).chain(jumps) {
+            let frame = source.decode_cpu(&FrameRequest::new(index)).unwrap();
+            assert_shows(&frame, shows, index, &name);
+        }
+    }
+}
+
 /// How long the reference reader of a comparison may take for one request
 /// before the comparison gives up on it. On a very busy machine an
 /// `AVAssetReader` sometimes never returns from `copyNextSampleBuffer`
 /// (#1099). Readers are only the reference here (the direct path under test
 /// uses none), so a stuck one must neither hang nor fail the test. A frame
 /// takes milliseconds; 30 s leaves ample room on a loaded machine.
+#[cfg(target_vendor = "apple")]
 const REFERENCE_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(30);
 
+#[cfg(target_vendor = "apple")]
 type ReferenceJob = Box<dyn FnOnce(&mut bae_media::apple::AvSource) + Send>;
 
 /// A source decoding with readers only, on its own thread: the reference of
 /// a comparison. A request it does not answer within [`REFERENCE_TIMEOUT`] is
 /// logged and given up, and so is everything after it (the thread stays
 /// blocked in AVFoundation until the process exits).
+#[cfg(target_vendor = "apple")]
 struct Reference {
     jobs: std::sync::mpsc::Sender<ReferenceJob>,
     name: String,
     stuck: bool,
 }
 
+#[cfg(target_vendor = "apple")]
 impl Reference {
     fn open(path: &std::path::Path) -> Self {
         let mut source = bae_media::apple::AvSource::open(path).unwrap();
@@ -434,6 +465,7 @@ impl Reference {
 /// decoder's run. Every picture is also checked against what the movie shows,
 /// including the open GOPs' leading pictures (9, 17–19), which a single-frame
 /// reader cannot start at.
+#[cfg(target_vendor = "apple")]
 #[test]
 fn direct_seeks_match_new_readers() {
     use bae_media::MediaSource as _;
@@ -514,6 +546,7 @@ fn direct_seeks_match_new_readers() {
 
 /// A movie the direct path does not read (Photo-JPEG) seeks with a new
 /// reader each time, as before.
+#[cfg(target_vendor = "apple")]
 #[test]
 fn other_codecs_seek_with_new_readers() {
     use bae_media::MediaSource as _;
@@ -536,6 +569,7 @@ fn other_codecs_seek_with_new_readers() {
 /// reordered, open GOPs, an edit list, 10-bit, alpha): every frame from the
 /// first, every second frame, and playing on from a seek into a GOP
 /// (including the open GOPs' leading pictures). No reader runs.
+#[cfg(target_vendor = "apple")]
 #[test]
 fn direct_playback_matches_readers() {
     use bae_media::MediaSource as _;
@@ -590,6 +624,7 @@ fn direct_playback_matches_readers() {
 /// same to the byte, on the CPU and the GPU path. VideoToolbox's own
 /// conversion of 10-bit HEVC to half floats returned one of two results under
 /// load (#1082); 10-bit HEVC now converts in BAE's shader.
+#[cfg(target_vendor = "apple")]
 #[test]
 fn the_same_frame_decodes_identically_under_load() {
     use bae_media::MediaSource as _;
@@ -689,10 +724,8 @@ fn the_same_frame_decodes_identically_under_load() {
 /// the byte on every frame.
 #[test]
 fn ten_bit_hevc_converts_by_its_tags() {
-    use bae_media::apple::AvSource;
     use bae_media::{
-        ColorPrimaries as P, ColorRange as R, MatrixCoefficients as M, MediaSource as _,
-        TransferFunction as T,
+        ColorPrimaries as P, ColorRange as R, MatrixCoefficients as M, TransferFunction as T,
     };
 
     // The bars below the gray stripe (fixtures/generate_hevc10.py).
@@ -735,7 +768,7 @@ fn ten_bit_hevc_converts_by_its_tags() {
             true,
         ),
     ] {
-        let mut source = AvSource::open(&fixtures.join(name)).unwrap();
+        let mut source = open(&fixtures.join(name));
         let video = source.info().video.clone().unwrap();
         let color = &video.color;
         assert_eq!(
@@ -822,6 +855,7 @@ fn prores4444_keeps_alpha_and_precision() {
 /// VideoToolbox: every profile, 4444 and 4444 XQ with alpha, written by
 /// AVFoundation at a size that is not a multiple of 16, decodes to the same
 /// pixels (measured: under 0.15/255 apart at worst).
+#[cfg(target_vendor = "apple")]
 #[test]
 fn prores_decoder_matches_videotoolbox() {
     let dir = tempfile::tempdir().unwrap();

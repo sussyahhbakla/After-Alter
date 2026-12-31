@@ -1,7 +1,7 @@
 //! Movies whose edit lists say when picture and sound begin: a click stays with the picture it was
 //! made with, also in what is cut out without encoding again. Each picture says which one it is, and
 //! with every tenth comes a click (`fixtures/generate_uneven.py`).
-#![cfg(any(windows, target_os = "macos"))]
+#![cfg(any(windows, target_os = "macos", feature = "movie-tests"))]
 
 use std::path::{Path, PathBuf};
 
