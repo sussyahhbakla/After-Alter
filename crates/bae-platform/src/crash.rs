@@ -138,6 +138,10 @@ pub fn install(config: CrashConfig) {
         {
             std::thread::park();
         }
+        let real_cause = REAL_CAUSE.try_lock().ok().and_then(|cause| *cause);
+        if let Some(looks) = real_cause {
+            looks();
+        }
         // A panic while handling a panic (or two threads panicking at once): do the
         // minimum and let the previous hook print the message.
         if !IN_HOOK.swap(true, Ordering::SeqCst) {
@@ -269,7 +273,23 @@ pub fn report_fatal(message: &str) -> Vec<EmergencyOutcome> {
     report_end(
         message,
         &format!("{}:{}:{}", l.file(), l.line(), l.column()),
+        true,
     )
+}
+
+/// The same for an end that is no fault of BAE's: the system or the desktop ends it. The report
+/// says so and what was saved, not where in its code BAE was.
+pub fn report_closed(message: &str) -> Vec<EmergencyOutcome> {
+    state().last_save_run = None;
+    report_end(message, "", false)
+}
+
+static REAL_CAUSE: Mutex<Option<fn()>> = Mutex::new(None);
+
+/// From now on a crash asks `looks` first, on the thread that crashed, whether it is only the
+/// consequence of something else, as of a desktop that is gone. It does not come back if it is.
+pub fn set_real_cause(looks: fn()) {
+    *REAL_CAUSE.lock().unwrap_or_else(|p| p.into_inner()) = Some(looks);
 }
 
 static ENDING: OnceLock<std::thread::ThreadId> = OnceLock::new();
@@ -307,19 +327,27 @@ fn handle_panic(info: &PanicHookInfo<'_>) {
         .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
         .unwrap_or_else(|| "<unknown>".into());
     let message = payload_str(info.payload());
-    let outcomes = report_end(message, &location);
+    let outcomes = report_end(message, &location, true);
     let farewell = FAREWELL.try_lock().ok().and_then(|f| *f);
     if let Some(farewell) = farewell {
         farewell(message, &outcomes);
     }
 }
 
-fn report_end(message: &str, location: &str) -> Vec<EmergencyOutcome> {
+fn report_end(message: &str, location: &str, crashed: bool) -> Vec<EmergencyOutcome> {
     let thread = std::thread::current();
     let thread_name = thread.name().unwrap_or("<unnamed>").to_owned();
-    let frames = crate::stack::frames();
+    let frames = match crashed {
+        true => crate::stack::frames(),
+        false => Vec::new(),
+    };
 
-    tracing::error!(target: "bae::crash", thread = %thread_name, %location, "panic: {message}");
+    match crashed {
+        true => {
+            tracing::error!(target: "bae::crash", thread = %thread_name, %location, "panic: {message}");
+        }
+        false => tracing::warn!("{message}"),
+    }
 
     // Snapshot state without blocking (this thread may hold the lock).
     let (config, context, saves) = match try_state() {
@@ -353,7 +381,10 @@ fn report_end(message: &str, location: &str) -> Vec<EmergencyOutcome> {
         crate::logging::flush();
         return outcomes;
     };
-    let backtrace = std::backtrace::Backtrace::force_capture().to_string();
+    let backtrace = match crashed {
+        true => std::backtrace::Backtrace::force_capture().to_string(),
+        false => String::new(),
+    };
     let log_file = crate::logging::current_log_file();
     let report = |outcomes: &[EmergencyOutcome], saves_running: usize| {
         format_report(&ReportInput {
@@ -382,9 +413,13 @@ fn report_end(message: &str, location: &str) -> Vec<EmergencyOutcome> {
         let _ = std::fs::write(&path, report(&outcomes, 0));
     }
     // (`eprintln!` panics where nobody reads it, and that ends the process here and now.)
+    let what = match crashed {
+        true => "BAE crashed. Crash report",
+        false => message,
+    };
     let _ = std::io::Write::write_fmt(
         &mut std::io::stderr(),
-        format_args!("BAE crashed. Crash report: {}\n", path.display()),
+        format_args!("{what}: {}\n", path.display()),
     );
     if let Some(mut state) = try_state() {
         state.last_report = Some(path);
@@ -425,7 +460,9 @@ fn format_report(input: &ReportInput<'_>) -> String {
     );
     let _ = writeln!(out, "pid:      {}", std::process::id());
     let _ = writeln!(out, "thread:   {}", input.thread);
-    let _ = writeln!(out, "location: {}", input.location);
+    if !input.location.is_empty() {
+        let _ = writeln!(out, "location: {}", input.location);
+    }
     if let Some(log) = &input.log_file {
         let _ = writeln!(out, "log:      {}", log.display());
     }
@@ -463,7 +500,9 @@ fn format_report(input: &ReportInput<'_>) -> String {
         }
         out.push('\n');
     }
-    let _ = writeln!(out, "backtrace:\n{}", input.backtrace);
+    if !input.backtrace.is_empty() {
+        let _ = writeln!(out, "backtrace:\n{}", input.backtrace);
+    }
     out
 }
 
@@ -595,6 +634,21 @@ mod tests {
         let report = std::fs::read_to_string(&report_path).unwrap();
         assert!(report.contains("\nmessage:\nno graphics card"), "{report}");
         assert_eq!(report_outcomes(&report), outcomes);
+
+        // One that is no fault of BAE's is told the same way, without where in its code it was.
+        saved.store(false, Ordering::SeqCst);
+        let outcomes = report_closed("closed from outside");
+        assert!(saved.load(Ordering::SeqCst));
+        let report_path = take_previous_crash(dir.path()).expect("a third report");
+        let report = std::fs::read_to_string(&report_path).unwrap();
+        assert!(
+            report.contains("\nmessage:\nclosed from outside\n"),
+            "{report}"
+        );
+        assert_eq!(report_outcomes(&report), outcomes);
+        for of_a_crash in ["location:", "backtrace:", "frames ("] {
+            assert!(!report.contains(of_a_crash), "{report}");
+        }
         drop(guard);
     }
 
