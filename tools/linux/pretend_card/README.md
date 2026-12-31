@@ -28,7 +28,8 @@ The variables that change them (`PRETEND_VRAM_MB`, `PRETEND_VRAM_OTHERS_MB`, `PR
 - `PRETEND_BAR_OTHERS_MB=240` or `256` with `nvidia` and `amd`: it starts and draws.
 - `PRETEND_BAR_MB=246` and a picture of 8K with 16 bits per channel: `PRETEND_LOG=1` shows its block in heap 1, and the frame is
   the same as with `nvidia-rebar`.
-- `PRETEND_VRAM_MB=2048 PRETEND_VRAM_OTHERS_MB=1500`: large comps are drawn, slower.
+- `PRETEND_VRAM_MB=2048 PRETEND_VRAM_OTHERS_MB=1500`: a comp of eight 4K pictures is drawn, and BAE says who has the
+  card's memory. With `BAE_GPU_LEND=1` so are larger ones, slower; without it the error says why not.
 - `PRETEND_VRAM_OTHERS_MB=@/tmp/others`, then other numbers written into that file while BAE runs: Preferences ▸ Memory & CPU
   follows them.
 - `PRETEND_LOSE=/tmp/lose`, then `touch /tmp/lose` while it draws: the window comes back, also with `PRETEND_LOST_FOR=3`,

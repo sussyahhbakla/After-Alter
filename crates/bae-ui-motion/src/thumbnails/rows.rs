@@ -94,6 +94,7 @@ struct Of {
 #[derive(Default)]
 pub(crate) struct RowPictures {
     pages: Vec<TextureHandle>,
+    loaded: bae_ui::LoadedInto,
     /// Whose picture is in each cell, and the frame of the panel it was seen in last.
     cells: Vec<(PrimPath, u64)>,
     of: HashMap<PrimPath, Of>,
@@ -119,10 +120,11 @@ impl RowPictures {
             return;
         };
         let project = crate::common::session(cx.resources).lock().project;
-        if project != self.project {
+        if self.loaded.another(ctx) || project != self.project {
             thumbnails.rows.wanted.lock().unwrap().clear();
             *self = Self {
                 project,
+                loaded: std::mem::take(&mut self.loaded),
                 ..Self::default()
             };
         }

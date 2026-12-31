@@ -65,8 +65,18 @@ pub fn graphics_memory_used_on(luid: (i32, u32)) -> Option<u64> {
 pub fn graphics_card_users() -> Vec<(u32, u64)> {
     #[cfg(windows)]
     return platform::graphics_card_users();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return graphics_card_users_at(None);
+    #[cfg(not(any(windows, target_os = "linux")))]
     Vec::new()
+}
+
+/// [`graphics_card_users`] of the card at this address of the PCI bus (`0000:01:00.0`), of all
+/// where none is given: what the drivers of Linux itself say, AMD's and Intel's, and for a given
+/// card NVIDIA's. Programs of other users may be left out.
+#[cfg(target_os = "linux")]
+pub fn graphics_card_users_at(card: Option<&str>) -> Vec<(u32, u64)> {
+    linux::graphics_card_users(card)
 }
 
 /// [`crate::process::graphics_memory`].
@@ -564,8 +574,237 @@ mod platform {
     }
 }
 
+/// Who has how much of a graphics card's memory: Linux says it in `/proc/<pid>/fdinfo` for each
+/// card a program has open (the kernel's Documentation/gpu/drm-usage-stats.rst).
+#[cfg(target_os = "linux")]
+mod linux {
+    use std::collections::HashSet;
+    use std::path::Path;
+
+    pub(super) fn graphics_card_users(card: Option<&str>) -> Vec<(u32, u64)> {
+        // (A program may have one opening of a card several times, or share it with another.)
+        let mut counted = HashSet::new();
+        let mut users = Vec::new();
+        for process in std::fs::read_dir("/proc").into_iter().flatten().flatten() {
+            let name = process.file_name();
+            let Some(pid) = name.to_str().and_then(|name| name.parse::<u32>().ok()) else {
+                continue;
+            };
+            let mut bytes = 0;
+            for open in open_cards(&process.path()) {
+                if card.is_none_or(|card| card == open.card)
+                    && counted.insert((open.card, open.client))
+                {
+                    bytes += open.bytes;
+                }
+            }
+            if bytes > 0 {
+                users.push((pid, bytes));
+            }
+        }
+        if let Some(card) = card.filter(|_| users.is_empty()) {
+            users = nvidia::users(card).unwrap_or_default();
+        }
+        users.sort_by_key(|&(_, bytes)| std::cmp::Reverse(bytes));
+        users
+    }
+
+    /// NVIDIA's own driver has no such lines. The library that comes with it knows.
+    mod nvidia {
+        use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
+        use std::sync::OnceLock;
+
+        type Card = *mut c_void;
+
+        /// `nvmlProcessInfo_t`.
+        #[repr(C)]
+        #[derive(Clone, Copy, Default)]
+        struct Program {
+            pid: c_uint,
+            bytes: u64,
+            _instances: [c_uint; 2],
+        }
+
+        type Programs = unsafe extern "C" fn(Card, *mut c_uint, *mut Program) -> c_int;
+
+        struct Library {
+            find: unsafe extern "C" fn(*const c_char, *mut Card) -> c_int,
+            /// Those that draw, and those that calculate.
+            programs: [Programs; 2],
+        }
+
+        /// Loaded once; it stays. `None`: there is none, or an older one.
+        fn library() -> Option<&'static Library> {
+            static LIBRARY: OnceLock<Option<Library>> = OnceLock::new();
+            let load = || {
+                // SAFETY: the driver's library, which nothing closes again.
+                let library = unsafe {
+                    libc::dlopen(
+                        c"libnvidia-ml.so.1".as_ptr(),
+                        libc::RTLD_NOW | libc::RTLD_LOCAL,
+                    )
+                };
+                if library.is_null() {
+                    return None;
+                }
+                let function = |name: &CStr| {
+                    // SAFETY: a library that is open, and a name that ends in 0.
+                    let found = unsafe { libc::dlsym(library, name.as_ptr()) };
+                    (!found.is_null()).then_some(found)
+                };
+                let begin = function(c"nvmlInit_v2")?;
+                let find = function(c"nvmlDeviceGetHandleByPciBusId_v2")?;
+                let draw = function(c"nvmlDeviceGetGraphicsRunningProcesses_v3")?;
+                let calculate = function(c"nvmlDeviceGetComputeRunningProcesses_v3")?;
+                // SAFETY: the functions of these names have these types (nvml.h).
+                unsafe {
+                    let begin: unsafe extern "C" fn() -> c_int = std::mem::transmute(begin);
+                    let library = Library {
+                        find: std::mem::transmute::<
+                            *mut c_void,
+                            unsafe extern "C" fn(*const c_char, *mut Card) -> c_int,
+                        >(find),
+                        programs: [draw, calculate]
+                            .map(|f| std::mem::transmute::<*mut c_void, Programs>(f)),
+                    };
+                    (begin() == 0).then_some(library)
+                }
+            };
+            LIBRARY.get_or_init(load).as_ref()
+        }
+
+        pub(super) fn users(card: &str) -> Option<Vec<(u32, u64)>> {
+            let library = library()?;
+            let (address, mut card) = (CString::new(card).ok()?, std::ptr::null_mut());
+            // SAFETY: a text that ends in 0, and an out value.
+            if unsafe { (library.find)(address.as_ptr(), &mut card) } != 0 {
+                return None;
+            }
+            let mut users: Vec<(u32, u64)> = Vec::new();
+            for programs in library.programs {
+                let mut list = [Program::default(); 256];
+                let mut count = list.len() as c_uint;
+                // SAFETY: the list has room for `count` of them, and the call says how many it
+                // wrote.
+                if unsafe { programs(card, &mut count, list.as_mut_ptr()) } != 0 {
+                    continue;
+                }
+                for program in &list[..list.len().min(count as usize)] {
+                    // (All bits set: it does not know. Who draws and calculates is in both.)
+                    let known = program.bytes != u64::MAX;
+                    if known && users.iter().all(|(pid, _)| *pid != program.pid) {
+                        users.push((program.pid, program.bytes));
+                    }
+                }
+            }
+            Some(users)
+        }
+    }
+
+    /// What `process`, a folder in `/proc`, has of the cards it opened. (Nothing where it is
+    /// another user's.)
+    fn open_cards(process: &Path) -> Vec<Open> {
+        let files = std::fs::read_dir(process.join("fd"));
+        let cards = files.into_iter().flatten().flatten().filter(|file| {
+            std::fs::read_link(file.path()).is_ok_and(|to| to.starts_with("/dev/dri"))
+        });
+        let said = cards.filter_map(|file| {
+            let said = process.join("fdinfo").join(file.file_name());
+            Open::of(&std::fs::read_to_string(said).ok()?)
+        });
+        said.collect()
+    }
+
+    /// An opening of a card.
+    #[derive(Debug, PartialEq, Eq)]
+    pub(super) struct Open {
+        pub card: String,
+        pub client: u64,
+        /// Of the card's own memory.
+        pub bytes: u64,
+    }
+
+    impl Open {
+        pub(super) fn of(fdinfo: &str) -> Option<Self> {
+            let lines = || fdinfo.lines().filter_map(|line| line.split_once(':'));
+            let value = |key| lines().find(|(k, _)| *k == key).map(|(_, value)| value.trim());
+            // AMD's driver calls its card's memory vram, Intel's two local0 and vram0. What is
+            // there of a program is "resident"; older ones of AMD's have the name "memory" for it.
+            let there = |prefix: &str| {
+                let regions = lines().filter_map(|(key, value)| {
+                    let region = key.strip_prefix(prefix)?;
+                    let own = region.starts_with("vram") || region.starts_with("local");
+                    bytes(value).filter(|_| own)
+                });
+                regions.reduce(u64::saturating_add)
+            };
+            Some(Self {
+                card: value("drm-pdev")?.to_owned(),
+                client: value("drm-client-id")?.parse().ok()?,
+                bytes: there("drm-resident-").or_else(|| there("drm-memory-"))?,
+            })
+        }
+    }
+
+    fn bytes(value: &str) -> Option<u64> {
+        let mut parts = value.split_whitespace();
+        let number: u64 = parts.next()?.parse().ok()?;
+        let unit = match parts.next() {
+            None => 1,
+            Some("KiB") => 1 << 10,
+            Some("MiB") => 1 << 20,
+            Some(_) => return None,
+        };
+        number.checked_mul(unit)
+    }
+}
+
 #[cfg(test)]
 mod tests {
+    /// What the kernel's drivers write for a program that has a card open.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn programs_on_a_card_are_counted_by_what_the_driver_says() {
+        use super::linux::Open;
+        let open = |bytes| {
+            Some(Open {
+                card: "0000:03:00.0".into(),
+                client: 42,
+                bytes,
+            })
+        };
+        let head = "pos:\t0\nflags:\t02100002\nmnt_id:\t27\nino:\t790\ndrm-driver:\tamdgpu\n\
+                    drm-client-id:\t42\ndrm-pdev:\t0000:03:00.0\n";
+        let kib = 1 << 10;
+        // Linux 6.1 for AMD.
+        let old = "pasid:\t32771\ndrm-memory-vram:\t2097152 KiB\ndrm-memory-gtt: \t4096 KiB\n\
+                   drm-memory-cpu: \t0 KiB\namd-requested-vram:\t2099000 KiB\n";
+        assert_eq!(Open::of(&format!("{head}{old}")), open(2_097_152 * kib));
+        // Newer ones say it twice, and what is elsewhere at the moment.
+        let new = "drm-total-vram:\t500 MiB\ndrm-shared-vram:\t0\ndrm-resident-vram:\t400 MiB\n\
+                   drm-memory-vram:\t409600 KiB\ndrm-resident-gtt:\t7 MiB\n";
+        assert_eq!(Open::of(&format!("{head}{new}")), open(400 << 20));
+        // Intel's: i915, and xe with two tiles.
+        let i915 = "drm-total-system0:\t90 MiB\ndrm-resident-system0:\t80 MiB\n\
+                    drm-resident-local0:\t300 MiB\ndrm-resident-stolen-local0:\t1 MiB\n";
+        assert_eq!(Open::of(&format!("{head}{i915}")), open(300 << 20));
+        let xe = "drm-resident-gtt:\t5 MiB\ndrm-resident-vram0:\t200 MiB\ndrm-resident-vram1:\t100 MiB\n";
+        assert_eq!(Open::of(&format!("{head}{xe}")), open(300 << 20));
+        // Graphics in the processor, a driver that says nothing of it, nonsense.
+        let none = [
+            "drm-resident-system0:\t80 MiB\n",
+            "drm-engine-render:\t99 ns\n",
+            "drm-memory-vram:\tmany\n",
+        ];
+        for none in none {
+            assert_eq!(Open::of(&format!("{head}{none}")), None);
+        }
+        assert_eq!(Open::of("pos:\t0\n"), None);
+        // (Whatever there is on this computer.)
+        let users = super::graphics_card_users();
+        assert!(users.is_sorted_by(|a, b| a.1 >= b.1));
+    }
+
     /// What a look at the memory costs, once a second in the background: the numbers, and the
     /// program in front.
     #[test]
