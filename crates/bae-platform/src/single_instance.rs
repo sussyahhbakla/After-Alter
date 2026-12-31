@@ -41,7 +41,7 @@ pub enum SingleInstanceError {
 /// Holds the instance lock until dropped.
 #[derive(Debug)]
 pub struct SingleInstance {
-    _lock: File,
+    lock: File,
     lock_path: PathBuf,
     pid_path: PathBuf,
     /// Where later launches reach this one.
@@ -89,7 +89,7 @@ impl SingleInstance {
             let _ = write!(file, "{}", std::process::id());
         }
         Ok(Self {
-            _lock: lock,
+            lock,
             lock_path,
             pid_path,
             channel: Channel::new(dir, name),
@@ -126,6 +126,14 @@ impl SingleInstance {
         let _ = std::fs::remove_file(&self.channel.0);
     }
 
+    /// The lock. Unlocked, the next launch is the one, though this process is still there. That is
+    /// for one that has saved all it had to and only has to end, which may take long: Linux writes
+    /// away the memory of a process that crashed, and none ends while a thread of it waits for a
+    /// disk that is gone.
+    pub fn lock(&self) -> io::Result<File> {
+        self.lock.try_clone()
+    }
+
     /// Path of the lock file.
     pub fn lock_path(&self) -> &Path {
         &self.lock_path
@@ -138,7 +146,8 @@ impl Drop for SingleInstance {
         // is released.
         self.stop_serving();
         let _ = std::fs::remove_file(&self.pid_path);
-        // The lock itself is released when `_lock` is closed.
+        // (Somebody may still have it as [`Self::lock`].)
+        let _ = self.lock.unlock();
     }
 }
 
@@ -420,6 +429,30 @@ mod tests {
         drop(first);
         let again = SingleInstance::acquire(dir.path(), "bae-test");
         assert!(again.is_ok(), "{again:?}");
+    }
+
+    /// A process whose end takes long makes room for the next one.
+    #[test]
+    fn one_that_only_has_to_end_is_not_in_the_way() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut ends = SingleInstance::acquire(dir.path(), "bae-test").unwrap();
+        ends.serve(|_| panic!("it ends")).unwrap();
+        let lock = ends.lock().unwrap();
+        assert!(SingleInstance::acquire(dir.path(), "bae-test").is_err());
+        lock.unlock().unwrap();
+        let mut next = SingleInstance::acquire(dir.path(), "bae-test").unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        next.serve(move |paths| tx.send(paths).is_ok()).unwrap();
+        let film = [dir.path().join("Film.bae")];
+        forward(dir.path(), "bae-test", &film).unwrap();
+        assert_eq!(rx.recv().unwrap(), film);
+        // (Its process never comes to that.)
+        std::mem::forget(ends);
+        // Whoever has the lock's file does not keep it.
+        let lock = next.lock().unwrap();
+        drop(next);
+        assert!(SingleInstance::acquire(dir.path(), "bae-test").is_ok());
+        drop(lock);
     }
 
     /// A later launch's paths (Chinese, spaces, none) reach the running
