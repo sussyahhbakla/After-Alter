@@ -1,7 +1,7 @@
 # Going on with the plug-ins
 
-The build folder of `/home/user/w/aex` is packed to save room: `mkdir -p /home/user/overlay/aex/work && tar -C /home/user/overlay/aex --zstd -xpf /home/user/keep/aex-build-folder.tar.zst`,
-then `tools/mount_target.sh aex /home/user/w/aex/target`. (Its Linux libraries of our own crates were deleted, the Windows part is complete.)
+The build folder of `/home/user/w/aex` is gone (31 December, 17:15 UTC: the disk was full, and after the merges nearly all of it is built anew anyway). An empty one:
+`rm -rf /home/user/overlay/aex && mkdir -p /home/user/w/aex/target && tools/mount_target.sh aex /home/user/w/aex/target`: it begins with the newest shared layer (`tools/newbase.sh`).
 
 State: `work/aex` holds the finished foundation (part A). B1 (`aex-install`), B2 (`aex-windows`), B3 (`aex-real`) have not begun, apart from one small change of B3:
 `0001-examiner-...patch` here, on top of 14fbbcd, and its little scripts in `scripts-real/`.
