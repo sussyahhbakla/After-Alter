@@ -109,12 +109,15 @@ fn floating_windows_follow_the_preference_and_recovery_override_on_any_display()
     assert!(as_preferred(&prefs, Some(true), false));
 }
 
+/// Whether the places of windows on the desktop are pixels.
+pub(super) const PLACED_IN_PIXELS: bool = cfg!(any(windows, target_os = "linux"));
+
 /// How many pixels a unit of the desktop is, in which the dock has the places of windows and
-/// of the pointer: a point of the main window on Windows, where windows are placed in pixels
-/// and each has the scale of its screen (at 150 % beside one at 100 % the points of each start
-/// elsewhere). `None` on macOS, whose desktop has points of its own.
+/// of the pointer: a point of the main window on Windows and Linux, where windows are placed in
+/// pixels and each has the scale of its screen (at 150 % beside one at 100 % the points of each
+/// start elsewhere). `None` on macOS, whose desktop has points of its own.
 fn desktop_unit(root: &ViewportInfo, zoom: f32) -> Option<f32> {
-    let scale = root.native_pixels_per_point.filter(|_| cfg!(windows))?;
+    let scale = (root.native_pixels_per_point).filter(|_| PLACED_IN_PIXELS)?;
     Some(scale * zoom)
 }
 
@@ -146,6 +149,8 @@ pub(super) struct Float {
     pub state: egui_winit::State,
     info: ViewportInfo,
     builder: ViewportBuilder,
+    /// When it last had the keyboard: windows that lie one on the other are in this order.
+    in_front: std::time::Instant,
     /// A text field had the keyboard in the window's last pass: its keys
     /// stay in it (otherwise the app's shortcuts hear them too).
     pub typing: bool,
@@ -277,6 +282,9 @@ impl Floats {
         let mut input = match self.windows.get_mut(&id) {
             Some(f) => {
                 look_at(&mut f.info, ctx, &f.window, self.unit, false);
+                if f.info.focused == Some(true) {
+                    f.in_front = std::time::Instant::now();
+                }
                 viewports.insert(id, f.info.clone());
                 #[cfg_attr(not(target_os = "macos"), expect(unused_mut))]
                 let mut input = f.state.take_egui_input(&f.window);
@@ -486,16 +494,18 @@ impl Floats {
         self.windows.values().map(|f| &f.window)
     }
 
-    /// The floating window at `pos` (points on the screen) and `pos` in it.
+    /// The floating window at `pos` (points on the screen) and `pos` in it; of several the one
+    /// in front.
     pub fn at(&self, ctx: &egui::Context, pos: egui::Pos2) -> Option<(ViewportId, egui::Pos2)> {
-        self.windows.iter().find_map(|(id, f)| {
+        let there = self.windows.iter().filter_map(|(id, f)| {
             let own = egui_winit::pixels_per_point(ctx, &f.window);
             let unit = self.unit.unwrap_or(own);
             let inner = egui_winit::inner_rect_in_points(&f.window, unit)?;
-            inner
-                .contains(pos)
-                .then(|| (*id, ((pos - inner.min) * unit / own).to_pos2()))
-        })
+            let at = ((pos - inner.min) * unit / own).to_pos2();
+            inner.contains(pos).then_some((f.in_front, *id, at))
+        });
+        let (_, id, at) = there.max_by_key(|(in_front, ..)| *in_front)?;
+        Some((id, at))
     }
 
     /// The user closed a floating window: the dock hears it in the next
@@ -530,7 +540,7 @@ fn window_commands(
     let (commands, _recreate) = previous.patch(requested);
     // The dock saves the observed client size and outer position in this
     // pass. The next builder echoes both, even during a native frame drag.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     {
         if let Some(inner) = _info.inner_rect {
             previous.inner_size = Some(inner.size());
@@ -574,13 +584,29 @@ fn make_window(
             None => attributes,
         }
     };
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    let attributes = {
+        use winit::platform::x11::{WindowAttributesExtX11 as _, WindowType};
+        let attributes =
+            super::window_system::named(attributes).with_x11_window_type(vec![WindowType::Utility]);
+        // A place that is not asked for from the start is not heeded.
+        match corner {
+            Some(at) => attributes.with_position(winit::dpi::PhysicalPosition::new(at.x, at.y)),
+            None => attributes,
+        }
+    };
+    #[cfg(not(any(target_os = "linux", windows)))]
     let _ = new.owner;
     let window = Arc::new(
         event_loop
             .create_window(attributes)
             .context("cannot create the window")?,
     );
+    #[cfg(target_os = "linux")]
+    {
+        super::x11::set_icon(&window);
+        super::x11::belong(&window, new.owner);
+    }
     if let Some(corner) = corner {
         window.set_outer_position(winit::dpi::PhysicalPosition::new(corner.x, corner.y));
     }
@@ -616,6 +642,7 @@ fn make_window(
         state,
         info,
         builder: builder.clone(),
+        in_front: std::time::Instant::now(),
         typing: false,
         held: super::numpad::Held::default(),
         #[cfg(target_os = "macos")]
@@ -674,7 +701,18 @@ pub(super) fn os_pointer(window: &Window, zoom: f32) -> Option<bae_ui::dock::Scr
     })
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+/// `None` on Wayland, where no program is told.
+#[cfg(target_os = "linux")]
+pub(super) fn os_pointer(window: &Window, zoom: f32) -> Option<bae_ui::dock::ScreenPointer> {
+    let (x, y, down) = super::x11::pointer()?;
+    let scale = window.scale_factor() as f32 * zoom;
+    Some(bae_ui::dock::ScreenPointer {
+        pos: egui::pos2(f32::from(x) / scale, f32::from(y) / scale),
+        down,
+    })
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "linux", windows)))]
 pub(super) fn os_pointer(_window: &Window, _zoom: f32) -> Option<bae_ui::dock::ScreenPointer> {
     None
 }
@@ -721,7 +759,7 @@ impl Floats {
     }
 }
 
-#[cfg(all(test, windows))]
+#[cfg(all(test, any(windows, target_os = "linux")))]
 mod tests {
     use super::*;
     use egui::{Pos2, Rect, Vec2, ViewportCommand, vec2};

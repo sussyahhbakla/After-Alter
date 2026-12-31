@@ -5692,7 +5692,10 @@ fn feed_event(
 /// (`bae_ui::dock::set_screens`); on Windows in those of the main window, whose
 /// scale is `main` (`floating::desktop_unit`).
 fn screens(event_loop: &ActiveEventLoop, main: f64, zoom: f32) -> Vec<egui::Rect> {
-    let scale = |own| if cfg!(windows) { main } else { own };
+    let scale = |own| match floating::PLACED_IN_PIXELS {
+        true => main,
+        false => own,
+    };
     event_loop
         .available_monitors()
         .map(|m| screen_rect(m.position(), m.size(), scale(m.scale_factor()), zoom))
