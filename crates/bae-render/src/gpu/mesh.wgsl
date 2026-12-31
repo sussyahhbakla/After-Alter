@@ -1,0 +1,287 @@
+// 3D model layers (graph::MeshNode): triangles through the comp's camera with
+// a depth buffer (reversed: 1 near, 0 far), shaded with the metallic-roughness
+// model (GGX) under the comp's lights. Lights follow the Classic 3D records of
+// light.rs (kind, falloff, cone); a diffuse of 100 % matches Lambert. An
+// environment light with a picture (exec/env.rs) adds image-based light:
+// diffuse from its irradiance map, reflections from its mip chain (rougher
+// surfaces read smaller levels). Without lights, or under an environment light
+// without a picture, the model stands in a studio (`studio`), as in After
+// Effects. What a surface makes of the light is in surface.wgsl.
+
+struct Light {
+    // Position (comp space) and kind (0 ambient, 1 parallel, 2 point, 3 spot).
+    p: vec4<f32>,
+    // Direction the light points and falloff (0 none, 1 smooth, 2 inverse square).
+    d: vec4<f32>,
+    // Colour × intensity and radius.
+    c: vec4<f32>,
+    // cos outer, cos inner, falloff distance.
+    k: vec4<f32>,
+    // Comp space → the light's shadow map clip space.
+    shadow: mat4x4<f32>,
+    // Shadow map layer (−1: none), shadow darkness, depth bias, texel size.
+    s: vec4<f32>,
+}
+
+struct Frame {
+    // Camera space → clip space of the target.
+    clip: mat4x4<f32>,
+    // Comp space → camera space.
+    view: mat4x4<f32>,
+    // Model space → comp space, and its normal matrix.
+    model: mat4x4<f32>,
+    normal: mat4x4<f32>,
+    // Eye (comp space) and light count.
+    eye: vec4<f32>,
+    // x: display-encode the shading (a non-linear working space), y: opacity.
+    out: vec4<f32>, // z: metal scale, w: placement parity
+    layer: vec4<f32>, // ambient (-1: unlit), diffuse, specular, roughness scale
+    // Comp directions → environment picture directions.
+    env_rot: mat4x4<f32>,
+    // Environment light colour × intensity and its level count (0: it has no
+    // picture, and is the hidden light, as bright as the colour says).
+    env: vec4<f32>,
+    lights: array<Light, 8>,
+}
+
+@group(0) @binding(0) var<uniform> f: Frame;
+@group(2) @binding(0) var t_env: texture_2d<f32>;
+@group(2) @binding(1) var t_irr: texture_2d<f32>;
+@group(2) @binding(2) var s_env: sampler;
+// Light-view depth of the models that cast shadows (one layer per light).
+@group(2) @binding(3) var t_shadow: texture_depth_2d_array;
+@group(2) @binding(4) var s_shadow: sampler_comparison;
+// The hidden light of a comp without lights (exec/studio.rs): what a surface
+// mirrors by direction and roughness, and last what a matt one gets.
+@group(2) @binding(5) var t_studio: texture_3d<f32>;
+
+struct VsIn {
+    @location(0) pos: vec3<f32>,
+    @location(1) normal: vec3<f32>,
+    @location(2) uv: vec2<f32>,
+    @location(3) uv1: vec2<f32>,
+    @location(4) tangent: vec4<f32>,
+    @location(5) color: vec4<f32>,
+}
+
+// Shaded once per pixel, inside the triangle also where that covers only part
+// of the pixel; the four samples are for the outline. What is finer than a
+// pixel on the surface itself is averaged by the textures' smaller levels and
+// by `highlight_width`.
+struct VsOut {
+    @builtin(position) clip: vec4<f32>,
+    @interpolate(perspective, centroid) @location(0) world: vec3<f32>,
+    @interpolate(perspective, centroid) @location(1) normal: vec3<f32>,
+    @interpolate(perspective, centroid) @location(2) uv: vec4<f32>,
+    @interpolate(perspective, centroid) @location(4) tangent: vec4<f32>,
+    @interpolate(perspective, centroid) @location(5) color: vec4<f32>,
+    // Camera depth.
+    @interpolate(perspective, centroid) @location(3) depth: f32,
+}
+
+// Samples per pixel of the target.
+override SAMPLES: u32 = 1u;
+
+struct FsOut {
+    @location(0) color: vec4<f32>,
+    // Camera depth as two halves (hi + lo: a half-float texture keeps it
+    // to ~1e-3 px), alpha and the fraction of covered samples. Clear
+    // samples contribute zero to all four channels.
+    @location(1) depth: vec4<f32>,
+    // The samples a cut-out texture leaves.
+    @builtin(sample_mask) samples: u32,
+}
+
+@vertex
+fn vs_mesh(v: VsIn) -> VsOut {
+    let world = f.model * vec4<f32>(v.pos, 1.0);
+    var o: VsOut;
+    let camera = f.view * world;
+    o.clip = f.clip * camera;
+    o.depth = camera.z;
+    o.world = world.xyz;
+    o.normal = (f.normal * vec4<f32>(v.normal, 0.0)).xyz;
+    o.uv = vec4<f32>(v.uv,v.uv1);
+    o.tangent = vec4<f32>((f.model * vec4<f32>(v.tangent.xyz,0.0)).xyz,v.tangent.w * f.out.w);
+    o.color = v.color;
+    return o;
+}
+
+fn smooth01(e0: f32, e1: f32, x: f32) -> f32 {
+    if e0 == e1 { return select(0.0, 1.0, x >= e0); }
+    let t = clamp((x - e0) / (e1 - e0), 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
+
+const PI: f32 = 3.14159265;
+
+// How much of a light reaches `world` past the models casting shadows
+// (3×3 percentage-closer filtering of its shadow map).
+fn shadowed(l: Light, world: vec3<f32>) -> f32 {
+    let c = l.shadow * vec4<f32>(world, 1.0);
+    if c.w <= 0.0 { return 1.0; }
+    let ndc = c.xyz / c.w;
+    let uv = vec2<f32>(0.5 + 0.5 * ndc.x, 0.5 - 0.5 * ndc.y);
+    if any(uv < vec2<f32>(0.0)) || any(uv > vec2<f32>(1.0)) || ndc.z > 1.0 { return 1.0; }
+    let layer = i32(l.s.x);
+    var lit = 0.0;
+    for (var y = -1; y <= 1; y++) {
+        for (var x = -1; x <= 1; x++) {
+            let at = uv + vec2<f32>(f32(x), f32(y)) * l.s.w;
+            lit += textureSampleCompareLevel(t_shadow, s_shadow, at, layer, ndc.z - l.s.z);
+        }
+    }
+    return lit / 9.0;
+}
+
+// Equirectangular uv of a direction (see env.wgsl).
+fn equirect(d: vec3<f32>) -> vec2<f32> {
+    let n = normalize(d);
+    return vec2<f32>(0.5 + atan2(n.x, n.z) / (2.0 * PI), 0.5 + asin(clamp(n.y, -1.0, 1.0)) / PI);
+}
+
+// Split-sum environment BRDF, analytic fit (Karis 2014): the share of the
+// reflected picture that leaves toward the eye.
+fn env_brdf(f0: vec3<f32>, rough: f32, nv: f32) -> vec3<f32> {
+    let r = rough * vec4<f32>(-1.0, -0.0275, -0.572, 0.022) + vec4<f32>(1.0, 0.0425, 1.04, -0.04);
+    let a004 = min(r.x * r.x, exp2(-9.28 * nv)) * r.x + r.y;
+    let ab = vec2<f32>(-1.04, 1.04) * a004 + r.zw;
+    return f0 * ab.x + ab.y;
+}
+
+// Where `t_studio` has direction `d`: an octahedron folded out, with the outer
+// texels on its edge. 96 texels a side, 24 slices and the matt one.
+fn studio(d: vec3<f32>, slice: f32) -> f32 {
+    let p = d.xy / (abs(d.x) + abs(d.y) + abs(d.z));
+    let folded = (1.0 - abs(p.yx)) * select(vec2<f32>(-1.0), vec2<f32>(1.0), p >= vec2<f32>(0.0));
+    let at = select(p, folded, d.z < 0.0) * (0.5 * 95.0 / 96.0) + 0.5;
+    return textureSampleLevel(t_studio, s_env, vec3<f32>(at, (slice + 0.5) / 25.0), 0.0).r;
+}
+
+// The squared GGX width of a light's highlight, widened by how much the surface
+// turns within the pixel (after Tokuyoshi and Kaplanyan 2019): one thinner
+// than a pixel keeps its light instead of breaking up.
+fn highlight_width(rough: f32, normal: vec3<f32>) -> f32 {
+    let n = normalize(normal);
+    let dx = dpdx(n);
+    let dy = dpdy(n);
+    // The variance of a step as wide as the pixel is a twelfth of its square,
+    // GGX's is half its squared width, and the two axes are averaged.
+    let turn = min((dot(dx, dx) + dot(dy, dy)) / 12.0, 0.18);
+    return min(rough * rough * rough * rough + turn, 1.0);
+}
+
+@fragment
+fn fs_mesh(i: VsOut, @builtin(front_facing) front: bool) -> FsOut {
+    let facing = front == (f.out.w > 0.0);
+    // The inside of a closed shape is behind it: nothing to work out.
+    if !facing && m.surface.z < 0.5 { discard; }
+    let base = albedo(i.uv, i.color);
+    let mr = metal_rough(i.uv);
+    let metallic = clamp(mr.x * f.out.z, 0.0, 1.0);
+    let rough = clamp(mr.y * f.layer.w, 0.04, 1.0);
+    var samples = 15u;
+    var alpha = base.a;
+    if m.surface.x >= 0.0 && SAMPLES == 4u {
+        // The cut's edge through the pixel, from how fast alpha changes.
+        let part = clamp((alpha - m.surface.x) / max(fwidth(alpha), 1e-4) + 0.5, 0.0, 1.0);
+        var some = array<u32, 5>(0u, 1u, 9u, 11u, 15u);
+        samples = some[u32(round(part * 4.0))];
+        alpha = select(0.0, 1.0, samples != 0u);
+    }
+    let a = coverage(i.uv, alpha, metallic) * f.out.y;
+    var n = normalize(i.normal);
+    if m.maps[2].y.w > 0.5 {
+        let map = 2.0 * textureSample(t_normal, s_mat, coord(2u,i.uv)).xyz - 1.0;
+        let tangent = i.tangent.xyz - n * dot(n,i.tangent.xyz);
+        if dot(tangent,tangent) > 1e-10 {
+            let t = normalize(tangent);
+            let b = cross(n,t) * i.tangent.w;
+            n = normalize((t * map.x + b * map.y) * m.pbr.z + n * map.z);
+        }
+    }
+    if !facing { n = -n; }
+    var emission = m.emissive.rgb;
+    if m.maps[3].y.w > 0.5 {
+        emission *= textureSample(t_emission, s_mat, coord(3u,i.uv)).rgb;
+    }
+    var ao = 1.0;
+    if m.maps[4].y.w > 0.5 {
+        ao = mix(1.0,textureSample(t_ao, s_mat, coord(4u,i.uv)).r,m.pbr.w);
+    }
+    let a2 = highlight_width(rough, i.normal);
+    if a <= 0.0 { discard; }
+    let v = normalize(f.eye.xyz - i.world);
+    let dielectric = (m.emissive.w - 1.0) / (m.emissive.w + 1.0);
+    let f0 = mix(vec3<f32>(dielectric * dielectric), base.rgb, metallic);
+    let nv = max(dot(n, v), 1e-4);
+    // After Effects 26.2.1's material, from its pictures of spheres of 14
+    // materials under a lamp (mean difference at most one 8-bit level).
+    let rough2 = rough * rough;
+    let shiny = mirror_front(base.rgb, metallic, dielectric * dielectric, 1.0, rough2);
+    let mirror = mirror_at(shiny, rough2, nv);
+    var color = emission;
+    let count = u32(f.eye.w);
+    let levels = f.env.w;
+    if f.layer.x < 0.0 {
+        color += base.rgb;
+    } else if levels == 0.0 && any(f.env.rgb > vec3<f32>(0.0)) {
+        let got = from_studio(studio(n, 24.0), studio(reflect(-v, n), sqrt(sqrt(a2)) * 23.0), rough2);
+        color += ((1.0 - mirror) * (1.0 - metallic) * base.rgb * got.matte * f.layer.y + mirror * got.mirrored * f.layer.z) * f.env.rgb * ao * f.layer.x;
+    }
+    if levels > 0.0 && f.layer.x >= 0.0 {
+        let irr = textureSampleLevel(t_irr, s_env, equirect((f.env_rot * vec4<f32>(n, 0.0)).xyz), 0.0).rgb;
+        let r = reflect(-v, n);
+        // The GGX lobe's width in level-0 texels picks the level.
+        let width = f32(textureDimensions(t_env).x);
+        let lod = clamp(log2(max(rough * rough * width / PI, 1.0)), 0.0, levels - 1.0);
+        let pre = textureSampleLevel(t_env, s_env, equirect((f.env_rot * vec4<f32>(r, 0.0)).xyz), lod).rgb;
+        let fe = env_brdf(f0, rough, nv);
+        color += ((1.0 - fe) * (1.0 - metallic) * base.rgb * irr * f.layer.y + fe * pre * f.layer.z) * f.env.rgb * ao * f.layer.x;
+    }
+    for (var li = 0u; li < count && f.layer.x >= 0.0; li++) {
+        let l = f.lights[li];
+        let kind = u32(l.p.w);
+        if kind == 0u {
+            color += base.rgb * lamp(l.c.rgb) * ao * f.layer.x;
+            continue;
+        }
+        var to_light: vec3<f32>;
+        var dist: f32;
+        if kind == 1u {
+            to_light = -l.d.xyz;
+            dist = dot(i.world - l.p.xyz, l.d.xyz);
+        } else {
+            let t = l.p.xyz - i.world;
+            dist = length(t);
+            to_light = t / max(dist, 1e-6);
+        }
+        let nl = dot(n, to_light);
+        if nl <= 0.0 { continue; }
+        var atten = 1.0;
+        let falloff = u32(l.d.w);
+        if falloff == 1u {
+            atten = 1.0 - smooth01(l.c.w, l.c.w + l.k.z, dist);
+        } else if falloff == 2u && dist > l.c.w {
+            atten = (l.c.w / dist) * (l.c.w / dist);
+        }
+        if kind == 3u {
+            atten *= smooth01(l.k.x, l.k.y, dot(l.d.xyz, -to_light));
+        }
+        if l.s.x >= 0.0 {
+            atten *= 1.0 - l.s.y * (1.0 - shadowed(l, i.world));
+        }
+        let h = normalize(to_light + v);
+        let got = from_lamp(l.c.rgb * (atten * nl), max(dot(n, h), 0.0), a2, rough2);
+        color += (1.0 - mirror) * (1.0 - metallic) * base.rgb * got.matte * f.layer.y + mirror * got.mirrored * f.layer.z;
+    }
+    if f.out.x > 0.5 {
+        color = to_display(color);
+    }
+    var o: FsOut;
+    o.color = vec4<f32>(color * a, a);
+    o.samples = samples;
+    let hi = unpack2x16float(pack2x16float(vec2<f32>(i.depth, 0.0))).x;
+    o.depth = vec4<f32>(hi, i.depth - hi, a, 1.0);
+    return o;
+}

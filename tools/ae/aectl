@@ -1,0 +1,716 @@
+#!/usr/bin/env bash
+# aectl — drive Adobe After Effects (macOS) from scripts and agents without a human.
+#
+#   aectl status                 running? pid, owned by aectl, modal dialog, ready
+#   aectl start                  clean crash flags, launch in background, wait until scripting works
+#   aectl eval '<jsx>' [opts]    run ExtendScript source in AE; result JSON on stdout
+#   aectl run file.jsx [opts]    run an ExtendScript file in AE; result JSON on stdout
+#   aectl stop                   close the project without saving and quit (force-kill if stuck)
+#   aectl diagnose               main-thread stack, last error-dialog text, crash flags
+#   aectl free                   may files be opened in it? 0 when AE is not running, or was started by
+#                                aectl and has no dialog, no running script and no unsaved changes;
+#                                else 6, and what is on the screen
+#   aectl clean                  clear crash / force-quit flags (AE must not be running)
+#   aectl install                install the startup "ready" script and enable script file access
+#   aectl lock [--lock-timeout <s>] -- command [args...]
+#                                reserve the shared AE session for a command or batch
+#
+# A project that scripts built and left with unsaved changes is closed without saving when
+# their lock ends (of `aectl lock`, or of a single eval/run), for the next caller to find
+# After Effects free. Only when it was empty when the lock began and nobody else touched it.
+#
+# Exit codes of eval/run: 0 ok, 1 script error, 3 dialog recovered, 4 timeout,
+# 5 osascript failed before the script ran, 6 (free) someone has to look at After Effects first.
+# Options for eval/run: --timeout <s> (default 300), --force (also recover an AE instance
+# that aectl did not start; that may discard someone's unsaved work), --lock-timeout <s>
+# (default 1800: how long to wait while another caller is using After Effects).
+#
+# How it works (see tools/ae/README.md):
+# - A startup script (Scripts/Startup/bae_automation_ready.jsx) writes $STATE/ready.json
+#   once AE has loaded its scripting plugin; DoScript is only sent after that, otherwise AE
+#   shows "Unable to execute script file. Scripting Plugin is not installed." and hangs.
+# - Every script runs inside app.beginSuppressDialogs() with try/catch; results and errors
+#   go to a JSON file, never to alert().
+# - A hang is detected by sampling AE's main thread for dvaui::ui::OS_Dialog::ModalLoop (no
+#   Accessibility permission needed). Recovery: kill, clear the "crash in last session"
+#   flags (CrashOccurred / ForceQuitOccured in com.Adobe.After Effects.<ver>.plist) and the
+#   stale session records, relaunch.
+set -uo pipefail
+
+die() { echo "aectl: $*" >&2; exit 1; }
+log() { echo "aectl: $*" >&2; }
+nap() { perl -e "select(undef,undef,undef,$1)"; }
+
+# This is the host-wide lock used by workers. Keep it separate from STATE/lock.d,
+# which serializes individual aectl calls, including calls made inside this scope.
+SHARED_LOCK="${BAE_AE_LOCK_DIR:-/private/tmp/bae-locks}/ae.lock"
+shared_owner=""
+closed_leftover=""
+
+release_shared_lock() {
+  # Nothing may end this before the lock is gone. With SIGPIPE a word written to a pipe that
+  # nobody reads any more (`aectl eval ... | head -1`) did, and everyone waited (2026-12-23).
+  trap '' PIPE HUP INT TERM
+  [[ -z "$shared_owner" ]] || close_leftover
+  if [[ -n "$shared_owner" && "$(cat "$SHARED_LOCK/owner" 2>/dev/null)" == "$shared_owner" ]]; then
+    rm "$SHARED_LOCK/owner" && rmdir "$SHARED_LOCK"
+  fi
+  [[ -z "$closed_leftover" ]] || log "closed the unsaved project the script built (to keep one between calls, run them in 'aectl lock -- ...')"
+}
+
+# Whether the process that took the shared lock is gone (killed: it could not release it).
+abandoned() {
+  local owner; owner=$(cat "$SHARED_LOCK/owner" 2>/dev/null)
+  [[ "$owner" =~ ^[0-9]+-[0-9]+$ ]] && ! kill -0 "${owner%-*}" 2>/dev/null
+}
+
+acquire_shared_lock() {
+  if [[ -n "${BAE_AE_LOCK_OWNER:-}" && "$(cat "$SHARED_LOCK/owner" 2>/dev/null)" == "$BAE_AE_LOCK_OWNER" ]]; then
+    return 0
+  fi
+  local deadline=$((SECONDS + lock_timeout)) waiting=0
+  mkdir -p "$(dirname "$SHARED_LOCK")" || die "cannot create the shared lock directory"
+  while ! mkdir "$SHARED_LOCK" 2>/dev/null; do
+    (( SECONDS < deadline )) || die "After Effects still reserved after ${lock_timeout}s (lock: $SHARED_LOCK)"
+    if (( ! waiting )); then
+      log "waiting for the shared After Effects lock ($SHARED_LOCK)"
+      waiting=1
+    fi
+    # Its command may still use AE: a person decides, but does not have to find it out.
+    if (( waiting == 1 )) && abandoned; then
+      log "the process that holds it (pid $(cut -d- -f1 "$SHARED_LOCK/owner" 2>/dev/null)) is gone. When what it started has ended too: rm -r '$SHARED_LOCK'"
+      waiting=2
+    fi
+    sleep 1
+  done
+  shared_owner="$$-$RANDOM"
+  trap release_shared_lock EXIT
+  trap 'exit 129' HUP
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+  if ! printf '%s\n' "$shared_owner" > "$SHARED_LOCK/owner"; then
+    rmdir "$SHARED_LOCK"
+    die "cannot record ownership of $SHARED_LOCK"
+  fi
+  export BAE_AE_LOCK_OWNER="$shared_owner"
+}
+
+cmd="${1:-status}"; shift || true
+force=0; timeout=300; lock_timeout=1800; args=()
+while (( $# )); do
+  case "$1" in
+    --force) force=1 ;;
+    --timeout) [[ $# -ge 2 ]] || die "--timeout requires seconds"; timeout="$2"; shift ;;
+    --lock-timeout)
+      [[ "${2:-}" =~ ^[0-9]{1,9}$ ]] || die "--lock-timeout requires seconds"
+      lock_timeout=$((10#$2)); shift ;;
+    --) shift; args+=("$@"); break ;;
+    *) args+=("$1") ;;
+  esac
+  shift
+done
+# Until it is defined below, no script has run.
+close_leftover() { :; }
+if [[ "$cmd" == lock ]]; then
+  [[ ${#args[@]} -gt 0 ]] || die "usage: aectl lock [--lock-timeout <s>] -- command [args...]"
+fi
+case "$cmd" in
+  lock|start|stop|eval|run|clean|install) acquire_shared_lock ;;
+esac
+
+STATE="${BAE_AE_STATE:-/tmp/bae-ae-automation}"
+mkdir -p "$STATE"
+# Physical path: ExtendScript's Folder.create() fails through symlinks such as /tmp ->
+# /private/tmp, so every path handed to After Effects must be resolved.
+STATE="$(cd "$STATE" && pwd -P)"
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+find_app() {
+  if [[ -n "${AE_APP:-}" ]]; then echo "$AE_APP"; return; fi
+  local app
+  # "Adobe After Effects 2026.app", not "Adobe After Effects Render Engine 2026.app".
+  app=$(ls -d "/Applications/Adobe After Effects "*/"Adobe After Effects "[0-9][0-9][0-9][0-9].app 2>/dev/null | sort | tail -1)
+  [[ -n "$app" ]] || die "After Effects not found in /Applications (set AE_APP)"
+  echo "$app"
+}
+APP="$(find_app)"
+BUNDLE_ID=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$APP/Contents/Info.plist")
+VERSION=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$APP/Contents/Info.plist")
+MAJMIN=$(echo "$VERSION" | cut -d. -f1-2)
+PREFS_DIR="$HOME/Library/Preferences/Adobe/After Effects/$MAJMIN"
+PREFS_FILE="$PREFS_DIR/Adobe After Effects $MAJMIN Prefs.txt"
+# AE writes "Prefs" in its own language (Chinese: 设置). The names with a hyphen are its other files.
+for f in "$PREFS_DIR/Adobe After Effects $MAJMIN "*.txt; do
+  [[ -e "$f" && "${f##*/}" != *-* ]] && [[ ! -e "$PREFS_FILE" || "$f" -nt "$PREFS_FILE" ]] && PREFS_FILE="$f"
+done
+STARTUP_DIR="$PREFS_DIR/Scripts/Startup"
+DEFAULTS_VER="com.Adobe.After Effects.$MAJMIN"
+DEFAULTS_APP="com.Adobe.After Effects"
+EXE="$APP/Contents/MacOS/After Effects"
+
+# `ps` can be replaced for tests (BAE_AE_PS), as osascript can (BAE_AE_OSASCRIPT).
+PS="${BAE_AE_PS:-ps}"
+# AE processes as "pid state": match the executable itself (helper processes such as
+# AdobeIPCBroker and crashpad carry the AE path in their arguments).
+ae_processes() {
+  "$PS" -axo pid=,stat=,comm= | awk -v exe="$EXE" \
+    '{pid=$1; st=$2; $1=""; $2=""; sub(/^  /, ""); if ($0 == exe) print pid, st}'
+}
+# The running AE. A process that is exiting (state E: killed, but held in the process
+# table, e.g. by Adobe's crash reporter) is not running: no script reaches it.
+ae_pid() { ae_processes | awk '$2 !~ /E/ {print $1; exit}'; }
+ae_exiting() { ae_processes | awk '$2 ~ /E/ {print $1}'; }
+# The state of AE process `pid` while it is in the process table at all.
+ae_state() { ae_processes | awk -v p="$1" '$1 == p {print $2; found=1} END {exit !found}'; }
+# Adobe's crash reporter attached to AE process `pid` (AdobeCrashReport -p <pid>).
+crash_reporters() {
+  "$PS" -axo pid=,command= | awk -v p="$1" \
+    '/AdobeCrashReport/ && index(" " $0 " ", " -p " p " ") {print $1}'
+}
+owned() { [[ -f "$STATE/aectl.pid" && "$(cat "$STATE/aectl.pid")" == "$1" ]]; }
+
+# What `sample` says of process `pid`; nothing, and status 1, when it does not return. That has
+# happened to the whole Mac, for every process (a system service of its hung, 2026-12-28), so
+# it gets a few seconds and is then left alone for a minute.
+SAMPLE="${BAE_AE_SAMPLE:-sample}"
+SAMPLE_LIMIT="${BAE_AE_SAMPLE_LIMIT:-5}"
+sampled() {
+  local none="$STATE/no-samples"
+  [[ -f "$none" ]] && (( $(date +%s) - $(stat -f %m "$none") < 60 )) && return 1
+  # (Without -file each one stays in /tmp: 6500 of them, 3.9 GB, on 2026-12-30.)
+  local out="$STATE/sample-$$-$RANDOM.txt" code
+  perl -e 'alarm shift; exec @ARGV' "$SAMPLE_LIMIT" "$SAMPLE" "$1" 1 -mayDie -file "$out" >/dev/null 2>&1
+  code=$?
+  cat "$out" 2>/dev/null
+  rm -f "$out"
+  if [[ $code == 142 ]]; then
+    : > "$none"
+    log "'sample' does not return; going on without it"
+    return 1
+  fi
+}
+
+main_stack() {
+  sampled "$1" | sed -n '/com.apple.main-thread/,/mach_msg2_trap/p' \
+    | grep -oE '[A-Za-z_][A-Za-z0-9_:~<>]*\(|-\[[A-Za-z0-9_]+ [A-Za-z0-9_:]+\]' \
+    | grep -v -E '^(start|main|_|mach)' | awk '!seen[$0]++' | tail -24
+}
+
+# Any modal run loop on the main thread: AE's own dialogs (dvaui OS_Dialog::ModalLoop) and
+# Cocoa ones (NSAlert from a script's alert(), sheets). Note: never `grep -q` after a
+# producer under pipefail — the producer gets SIGPIPE and the pipeline reports failure.
+# runModalSession is NOT here: AE pumps a modal *session* (returns every iteration) while a
+# long script or operation runs; only the blocking loops below mean "waiting for a click".
+# Nor is _doModalLoop, which both kinds go through: a script that kept AE busy while the
+# session was pumped (Puppet meshes made again) was taken for a dialog, 2026-12-23.
+MODAL_RE='OS_Dialog::ModalLoop|runModalForWindow|NSAlert runModal'
+# Main thread only. Busy operations open short-lived modal sessions (progress bars), so
+# callers treat a process as stuck only after several consecutive positive samples.
+is_modal() {
+  [[ -n "$1" ]] && main_thread "$1" | grep -E "$MODAL_RE" >/dev/null
+}
+MODAL_CONFIRMATIONS=3
+# A pending script whose main thread sits on the same non-script stack this many checks
+# in a row (~3 s apart) is a hang that is not a dialog, e.g. a synchronous NSXPC wait in
+# a DiskArbitration callback when a volume mounts.
+FROZEN_CHECKS=10
+
+# Main-thread section of one `sample`.
+main_thread() {
+  sampled "$1" \
+    | awk '/com.apple.main-thread/ {m=1; next} m && /^    [0-9]+ Thread_/ {m=0} m'
+}
+
+# Stuck = modal in several consecutive samples ~1.5 s apart.
+stuck() {
+  local n
+  for n in $(seq 1 "$MODAL_CONFIRMATIONS"); do
+    is_modal "$1" || return 1
+    (( n < MODAL_CONFIRMATIONS )) && nap 1.5
+  done
+  return 0
+}
+
+# Whether AE, which has to be running, takes events. The question runs no script: one that is
+# sent while another runs ends in an error dialog.
+answers() {
+  "${BAE_AE_OSASCRIPT:-osascript}" -e 'with timeout of 3 seconds' \
+    -e "tell application id \"$BUNDLE_ID\" to get version" -e 'end timeout' >/dev/null 2>&1
+}
+
+# What AE process `pid` is doing: "modal", "script" (one that was sent still runs: another
+# one sent now ends in an error dialog; a caller that gave up leaves one behind), "idle", or,
+# where its stack cannot be seen and it does not answer either, "busy".
+doing() {
+  local text; text=$(main_thread "$1")
+  if grep -E "$MODAL_RE" >/dev/null <<<"$text"; then echo modal
+  elif grep -E 'AEDoScript(File)?Command' >/dev/null <<<"$text"; then echo script
+  elif [[ -n "$text" ]] || answers; then echo idle
+  else echo busy; fi
+}
+
+# The open project and what AE's dialogs say, a line each (nothing without Accessibility).
+ae_windows() { /usr/bin/osascript -l JavaScript "$HERE/ae_windows.js" "$1" 2>/dev/null; }
+
+# Whether the main thread `text` (one sample) can be of a hang: there is one, and it runs
+# no script code.
+says_frozen() {
+  [[ -n "$1" ]] && ! grep -E 'ScScript|evalFile|jsRunner' >/dev/null <<<"$1"
+}
+
+last_dialog_text() {
+  local db="$HOME/Library/Caches/Adobe/After Effects/${MAJMIN%.*}.0/SentryIO-db" run
+  run=$(ls -td "$db"/*.run 2>/dev/null | head -1)
+  # Error dialogs leave an "AEErrorDialog" breadcrumb whose "message" is the dialog text.
+  [[ -n "$run" ]] && strings "$run/__sentry-breadcrumb1" "$run/__sentry-breadcrumb2" 2>/dev/null \
+    | awk '/AEErrorDialog/ {d=1} d && prev=="message" {print substr($0, 2); d=0} {prev=$0}' | tail -1
+}
+
+known_dialog() {
+  # Name the dialog from the frame that opened it.
+  local stack="$1"
+  if grep -q -i 'crash' <<<"$stack"; then
+    echo "crash-alert: After Effects hit an internal error and saved a crash copy of the project"
+  elif grep -q 'ScCore::Dialogs::' <<<"$stack"; then
+    echo "script-alert: a script called alert()/confirm()/prompt()"
+  elif grep -q 'CEggApp::BirthPrefs' <<<"$stack"; then
+    echo "crash-detected: 'We detected a crash in your last session' (safe-mode prompt at startup)"
+  elif grep -q 'AEDoScriptFileCommand\|AEDoScriptCommand' <<<"$stack"; then
+    echo "script-error: $(last_dialog_text)"
+  elif grep -q 'U_ReportError\|Up_ReportErrorDialog' <<<"$stack"; then
+    echo "error-dialog: $(last_dialog_text)"
+  else
+    echo "unknown-modal"
+  fi
+}
+
+clean_flags() {
+  [[ -z "$(ae_pid)" ]] || die "clean: After Effects is running"
+  defaults delete "$DEFAULTS_VER" CrashOccurred >/dev/null 2>&1 || true
+  defaults delete "$DEFAULTS_VER" ForceQuitOccured >/dev/null 2>&1 || true
+  defaults delete "$DEFAULTS_APP" AppStates >/dev/null 2>&1 || true
+  local db="$HOME/Library/Caches/Adobe/After Effects/${MAJMIN%.*}.0/SentryIO-db"
+  rm -rf "$db"/*.run "$db"/*.run.lock 2>/dev/null || true
+}
+
+install() {
+  [[ -d "$PREFS_DIR" ]] || die "install: $PREFS_DIR missing; launch After Effects once first"
+  mkdir -p "$STARTUP_DIR"
+  sed "s#__STATE__#$STATE#g" "$HERE/bae_automation_ready.jsx" > "$STARTUP_DIR/bae_automation_ready.jsx"
+  if tr '\r' '\n' < "$PREFS_FILE" | grep '"Pref_SCRIPTING_FILE_NETWORK_SECURITY" = "1"' >/dev/null; then
+    return 0
+  fi
+  [[ -z "$(ae_pid)" ]] || die "install: quit After Effects first (prefs are rewritten on quit)"
+  cp "$PREFS_FILE" "$PREFS_FILE.bak-aectl" 2>/dev/null || true
+  perl -0777 -pi -e 's/"Pref_SCRIPTING_FILE_NETWORK_SECURITY" = "0"/"Pref_SCRIPTING_FILE_NETWORK_SECURITY" = "1"/' "$PREFS_FILE"
+  log "enabled 'Allow Scripts to Write Files and Access Network' (backup: $PREFS_FILE.bak-aectl)"
+}
+
+# SIGKILL only: After Effects treats SIGTERM (and even a normal app.quit() on some
+# installs) as a crash — it saves "~/Documents/After Effects Crash_N.aep", shows a modal
+# "A copy of your project was saved…" alert and flags the next launch for Safe Mode.
+kill_ae() {
+  local pid="$1"
+  kill -9 "$pid" 2>/dev/null
+  wait_gone "$pid"
+  rm -f "$STATE/aectl.pid"
+}
+
+# How long a killed AE may stay in the process table (seconds).
+EXIT_WAIT="${BAE_AE_EXIT_WAIT:-20}"
+# Wait until AE process `pid` has left the process table. Adobe's crash reporter
+# attaches to a dying AE (AdobeCrashReport -p <pid>) and waits for a click on its
+# window; until it ends, the killed AE stays there as exiting ("UE") and macOS
+# starts no new one. The reporter is ended (TERM, KILL a second later); anything
+# else holding AE is reported, not waited for forever.
+wait_gone() {
+  local pid="$1" tenths=0 state r ended=" "
+  while state=$(ae_state "$pid"); do
+    for r in $(crash_reporters "$pid"); do
+      if [[ "$ended" != *" $r "* ]]; then
+        log "ending Adobe's crash reporter (pid $r) that holds After Effects (pid $pid)"
+        kill "$r" 2>/dev/null
+        ended+="$r "
+      elif (( tenths % 10 == 0 )); then
+        kill -9 "$r" 2>/dev/null
+      fi
+    done
+    (( tenths >= EXIT_WAIT * 10 )) && die "After Effects (pid $pid) is still exiting after ${EXIT_WAIT}s (ps state $state) and no crash reporter holds it; see 'ps -o pid,stat,command -p $pid' and 'sample $pid'"
+    nap 0.1; tenths=$((tenths + 1))
+  done
+}
+
+all_dialog_texts() {
+  local db="$HOME/Library/Caches/Adobe/After Effects/${MAJMIN%.*}.0/SentryIO-db" run
+  for run in "$db"/*.run; do
+    [[ -d "$run" ]] && strings "$run/__sentry-breadcrumb1" "$run/__sentry-breadcrumb2" 2>/dev/null \
+      | awk '/AEErrorDialog/ {d=1} d && prev=="message" {print substr($0, 2); d=0} {prev=$0}'
+  done
+}
+
+# Keep the evidence before cleaning it away: stack, dialog texts, flags.
+save_evidence() {
+  local pid="$1" why="$2" dir="$STATE/recoveries" f
+  mkdir -p "$dir"
+  f="$dir/$(date +%Y%m%d-%H%M%S)-$pid.txt"
+  {
+    echo "reason: $why"
+    echo "time: $(date)"
+    echo "pid: $pid"
+    echo "--- error dialogs (Sentry breadcrumbs, oldest first)"
+    all_dialog_texts
+    echo "--- crash flags"
+    defaults read "$DEFAULTS_VER" 2>/dev/null | grep -E 'CrashOccurred|ForceQuitOccured'
+    echo "--- main thread (sample)"
+    sampled "$pid" | sed -n '/com.apple.main-thread/,/mach_msg2_trap/p'
+  } > "$f" 2>&1
+  echo "$f"
+}
+
+# Kill a stuck instance (only ours unless --force) and clear the flags it leaves behind.
+recover() {
+  local pid="$1" force="$2" why="$3" evidence
+  if ! owned "$pid" && [[ "$force" != 1 ]]; then
+    ae_windows "$pid" >&2
+    die "After Effects (pid $pid, not started by aectl) is stuck: $why. Answer the dialog in After Effects; --force kills it with the project that is open."
+  fi
+  evidence=$(save_evidence "$pid" "$why")
+  log "recovering from: $why (evidence: $evidence)"
+  LAST_EVIDENCE="$evidence"
+  kill_ae "$pid"
+  clean_flags
+}
+
+dismiss_disk_cache_warning() {
+  [[ "$(/usr/bin/osascript -l JavaScript "$HERE/dismiss_disk_cache_warning.js" "$1" 2>/dev/null)" == dismissed ]] || return 1
+  log "acknowledged the disk cache warning (Once Per Session)"
+}
+
+restart_after_startup_modal() {
+  local pid="$1" force="$2" why
+  why=$(known_dialog "$(main_stack "$pid")")
+  if [[ "$why" == "$last_modal" ]]; then
+    die "startup dialog returned after a restart: $why. Dismiss it in After Effects and retry."
+  fi
+  last_modal="$why"
+  recover "$pid" "$force" "$why"
+}
+
+wait_ready() {
+  local pid="$1" t0="$2" limit="${3:-180}" i=0 hits=0 ready=0 dismissed=0
+  while (( i < limit * 2 )); do
+    nap 0.5; i=$((i + 1))
+    # It crashed, and Adobe's crash reporter keeps it from ending.
+    if [[ "$(ae_state "$pid")" == *E* ]]; then wait_gone "$pid"; return 4; fi
+    kill -0 "$pid" 2>/dev/null || return 2
+    # The startup script can write ready.json before AE shows its warning on idle.
+    if [[ -f "$STATE/ready.json" ]] && [[ "$(stat -f %m "$STATE/ready.json")" -ge "$t0" ]]; then ready=1; fi
+    if (( ready || i % 6 == 0 )); then
+      if is_modal "$pid"; then
+        hits=$((hits + 1))
+      else
+        hits=0
+        (( ready )) && return 0
+      fi
+      if (( hits >= 2 )); then
+        (( ! dismissed )) && dismiss_disk_cache_warning "$pid" || return 3
+        dismissed=1; hits=0
+      fi
+    fi
+  done
+  return 1
+}
+
+start() {
+  local force="${1:-0}" pid attempt last_modal="" gone
+  # A killed AE still exiting keeps macOS from starting a new one.
+  for gone in $(ae_exiting); do wait_gone "$gone"; done
+  pid=$(ae_pid)
+  if [[ -n "$pid" ]]; then
+    local now limit=$((SECONDS + 60)); now=$(doing "$pid")
+    while [[ "$now" == script || "$now" == busy ]]; do
+      (( SECONDS < limit )) || die "After Effects still runs another script, or does not answer; nothing was sent to it"
+      nap 1; now=$(doing "$pid")
+    done
+    if [[ "$now" == modal ]] && stuck "$pid" && { ! dismiss_disk_cache_warning "$pid" || stuck "$pid"; }; then
+      restart_after_startup_modal "$pid" "$force"
+    elif [[ -f "$STATE/ready.json" ]]; then
+      return 0
+    else
+      die "After Effects is running (pid $pid) but was not started by aectl; quit it or run 'aectl stop --force'"
+    fi
+  fi
+  install
+  for attempt in 1 2 3; do
+    clean_flags
+    rm -f "$STATE/ready.json"
+    local t0; t0=$(date +%s)
+    open -g -a "$APP" || die "cannot launch $APP"
+    for _ in $(seq 1 40); do pid=$(ae_pid); [[ -n "$pid" ]] && break; nap 0.25; done
+    [[ -n "$pid" ]] || die "After Effects did not start"
+    echo "$pid" > "$STATE/aectl.pid"
+    wait_ready "$pid" "$t0" 240
+    case $? in
+      0) log "After Effects $VERSION ready (pid $pid, $(( $(date +%s) - t0 ))s)"; return 0 ;;
+      2) log "After Effects exited during startup (attempt $attempt)"; clean_flags ;;
+      3) restart_after_startup_modal "$pid" 1 ;;
+      4) rm -f "$STATE/aectl.pid"; clean_flags
+        die "After Effects crashed while starting (pid $pid), perhaps in a plug-in it loads; see ~/Library/Logs/DiagnosticReports" ;;
+      *) recover "$pid" 1 "startup timeout (attempt $attempt)" ;;
+    esac
+  done
+  die "After Effects did not become ready after 3 attempts; run 'aectl diagnose'"
+}
+
+# What the scripts of this lock left open, written by the last one of them: "mine" when all
+# that is in the project came from them (else "other"), AE's pid, the project's revision
+# (it goes up with every change, also with one made by hand) and whether it is saved.
+leftover_file() { echo "$STATE/project-${BAE_AE_LOCK_OWNER:-none}"; }
+
+# At the end of the lock: close the unsaved project its scripts built. A saved one keeps
+# nobody out and stays.
+close_leftover() {
+  local file mine pid revision saved; file=$(leftover_file)
+  [[ -f "$file" ]] || return 0
+  read -r mine pid revision saved < "$file"
+  if [[ "$mine $saved" == "mine unsaved" && "$(ae_pid)" == "$pid" && "$(doing "$pid")" == idle ]]; then
+    # AE gives nothing back from a DoScript: the script removes the file when it has closed it.
+    "${BAE_AE_OSASCRIPT:-osascript}" -e 'with timeout of 20 seconds' \
+      -e "tell application id \"$BUNDLE_ID\" to DoScript \"(function () { var p = app.project; if (p.revision !== $revision || p.renderQueue.rendering) return; app.beginSuppressDialogs(); try { if (p.close(CloseOptions.DO_NOT_SAVE_CHANGES)) new File('$file').remove(); } finally { app.endSuppressDialogs(false); } })();\"" \
+      -e 'end timeout' >/dev/null 2>&1
+    [[ -f "$file" ]] || closed_leftover=1
+  fi
+  rm -f "$file"
+}
+
+# Run ExtendScript source (file or string) with dialogs suppressed; print the result JSON.
+run_script() {
+  local mode="$1" src="$2" timeout="$3" force="$4"
+  start "$force"
+  local id; id="$(date +%s)-$$-$RANDOM"
+  local out="$STATE/result-$id.json" wrapper="$STATE/run-$id.jsx" body
+  if [[ "$mode" == file ]]; then
+    [[ -f "$src" ]] || die "no such script: $src"
+    body="__bae_value = \$.evalFile(new File($(printf '%s' "$src" | python3 -c 'import json,sys;print(json.dumps(sys.stdin.read()))')));"
+  else
+    printf '%s' "$src" > "$STATE/src-$id.jsx"
+    body="__bae_value = \$.evalFile(new File(\"$STATE/src-$id.jsx\"));"
+  fi
+  local pid; pid=$(ae_pid)
+  cat > "$wrapper" <<EOF
+(function () {
+    var __bae_value, __bae_error = null, __bae_t0 = new Date().getTime();
+    var __bae_left = new File("$(leftover_file)"), __bae_mine = false;
+    try {
+        var __bae_was = null, __bae_p = app.project;
+        if (__bae_left.open("r")) { __bae_was = __bae_left.read().split(" "); __bae_left.close(); }
+        __bae_mine = __bae_was && __bae_was[1] === "$pid"
+            ? __bae_was[0] === "mine" && Number(__bae_was[2]) === __bae_p.revision
+            : !__bae_p.file && __bae_p.numItems === 0 && !__bae_p.dirty;
+    } catch (e0) {}
+    app.beginSuppressDialogs();
+    try { $body } catch (e) {
+        __bae_error = { message: String(e), line: e.line, file: String(e.fileName || "") };
+    }
+    try { app.endSuppressDialogs(false); } catch (e2) {}
+    try {
+        __bae_left.open("w");
+        __bae_left.write((__bae_mine ? "mine" : "other") + " $pid " + app.project.revision + (app.project.dirty ? " unsaved" : " saved"));
+        __bae_left.close();
+    } catch (e3) {}
+    function esc(s) {
+        return String(s).replace(/\\\\/g, "\\\\\\\\").replace(/"/g, '\\\\"').replace(/\\n/g, "\\\\n").replace(/\\r/g, "\\\\r").replace(/\\t/g, "\\\\t");
+    }
+    var v = (__bae_value === undefined) ? "null" : '"' + esc(__bae_value) + '"';
+    var err = __bae_error ? '{"message":"' + esc(__bae_error.message) + '","line":' + (__bae_error.line || 0) + ',"file":"' + esc(__bae_error.file) + '"}' : "null";
+    var f = new File("$out");
+    f.encoding = "UTF-8";
+    f.open("w");
+    f.write('{"ok":' + (__bae_error ? "false" : "true") + ',"value":' + v + ',"error":' + err + ',"ms":' + (new Date().getTime() - __bae_t0) + '}');
+    f.close();
+})();
+EOF
+  # BAE_AE_OSASCRIPT overrides the osascript binary (tests/osascript_exit.sh fakes a failure).
+  local osa_log="$STATE/osascript-$id.log"
+  "${BAE_AE_OSASCRIPT:-osascript}" -e "with timeout of $((timeout + 5)) seconds" \
+    -e "tell application id \"$BUNDLE_ID\" to DoScriptFile \"$wrapper\"" -e "end timeout" >"$osa_log" 2>&1 &
+  # Wall-clock deadline: the stack samples below take time, so counting naps would let
+  # osascript's own (timeout + 5) s limit expire first.
+  local osa=$! i=0 hits=0 frozen=0 prev_sig="" text sig why="" dismissed=0 deadline=$((SECONDS + timeout))
+  local timeout_why="timeout after ${timeout}s; the script was still running"
+  while (( SECONDS < deadline )); do
+    nap 0.5; i=$((i + 1))
+    [[ -f "$out" ]] && break
+    # osascript only returns after DoScriptFile has run the wrapper, which writes $out
+    # first. If it is gone and $out is still missing, the Apple event failed (not
+    # delivered, AE refused it, osascript error): report it now instead of waiting
+    # for --timeout while After Effects sits idle.
+    if ! kill -0 "$osa" 2>/dev/null; then
+      wait "$osa"; local osa_rc=$?
+      for _ in 1 2 3 4; do [[ -f "$out" ]] && break; nap 0.5; done
+      [[ -f "$out" ]] && break
+      # -1712: AE did not answer the Apple event in time. It is either still running the
+      # script or not processing events at all; handle it like our own timeout (restart).
+      if grep -q -- '(-1712)' "$osa_log"; then
+        timeout_why="After Effects did not answer the Apple event (-1712)"; break
+      fi
+      local osa_err; osa_err=$(tr '\n' ' ' < "$osa_log" | sed 's/"/\\"/g' | cut -c1-300)
+      rm -f "$wrapper" "$STATE/src-$id.jsx" "$osa_log"
+      echo "{\"ok\":false,\"value\":null,\"error\":{\"message\":\"osascript exited (status $osa_rc) without running the script: ${osa_err:-no output}\"}}"
+      return 5
+    fi
+    if (( i % 6 == 0 )); then
+      text=$(main_thread "$pid")
+      if grep -E "$MODAL_RE" >/dev/null <<<"$text"; then hits=$((hits + 1)); else hits=0; fi
+      # Frozen: not running script code, and the stack does not change at all. No stack
+      # says nothing: `sample` gave none for 30 s on a busy Mac while the script went on
+      # (2026-12-23).
+      if ! says_frozen "$text"; then
+        frozen=0; prev_sig=""
+      else
+        sig=$(grep -oE '\(in [^)]+\) \+ [0-9]+' <<<"$text" | md5 -q)
+        if [[ -n "$prev_sig" && "$sig" == "$prev_sig" ]]; then frozen=$((frozen + 1)); else frozen=0; fi
+        prev_sig="$sig"
+      fi
+    fi
+    if (( frozen >= FROZEN_CHECKS )); then
+      why="main thread frozen outside the script for ~$((FROZEN_CHECKS * 3))s: $(main_stack "$pid" | tail -4 | tr '\n' ' ')"
+    elif (( hits >= MODAL_CONFIRMATIONS )); then
+      if (( ! dismissed )) && dismiss_disk_cache_warning "$pid"; then
+        dismissed=1; hits=0; frozen=0
+        continue
+      fi
+      why="$(known_dialog "$(main_stack "$pid")")"
+    fi
+    if [[ -n "$why" ]]; then
+      kill "$osa" 2>/dev/null
+      recover "$pid" "$force" "modal dialog while running script: $why"
+      echo "{\"ok\":false,\"value\":null,\"error\":{\"message\":\"After Effects showed a modal dialog: $why\",\"recovered\":true,\"evidence\":\"${LAST_EVIDENCE:-}\"}}"
+      return 3
+    fi
+  done
+  kill "$osa" 2>/dev/null; wait "$osa" 2>/dev/null; rm -f "$osa_log"
+  if [[ ! -f "$out" ]]; then
+    # AE keeps executing the abandoned script after osascript gives up, so the next
+    # caller would queue behind it and time out too. Restart AE before releasing the
+    # lock; every caller builds its own scene, so nothing of value is lost.
+    LAST_EVIDENCE=""
+    recover "$pid" 1 "$timeout_why"
+    echo "{\"ok\":false,\"value\":null,\"error\":{\"message\":\"$timeout_why (After Effects restarted so the next caller is not blocked)\",\"evidence\":\"${LAST_EVIDENCE:-}\"}}"
+    return 4
+  fi
+  cat "$out"; echo
+  rm -f "$wrapper" "$STATE/src-$id.jsx"
+  python3 -c 'import json,sys; sys.exit(0 if json.load(open(sys.argv[1]))["ok"] else 1)' "$out"
+}
+
+# Whether AE may be used to open files: that closes the project someone may be working on.
+free() {
+  local pid why="" windows now; pid=$(ae_pid)
+  [[ -n "$pid" ]] || return 0
+  now=$(doing "$pid")
+  windows=$(ae_windows "$pid")
+  if ! owned "$pid"; then
+    why="was not started by aectl: someone may be working in it"
+  elif [[ "$now" == modal ]] && stuck "$pid"; then
+    why="waits for an answer to a dialog"
+  elif [[ "$now" == script ]]; then
+    why="still runs another script"
+  elif [[ "$now" == busy ]]; then
+    why="does not answer; what it is doing cannot be seen"
+  elif grep -q '^open: .*\*$' <<<"$windows"; then
+    why="has a project open with changes that are not saved"
+  fi
+  [[ -n "$why" ]] || return 0
+  log "After Effects (pid $pid) $why"
+  if [[ -n "$windows" ]]; then
+    sed 's/^/  /' <<<"$windows" >&2
+  else
+    echo "  its windows cannot be read (no Accessibility permission); last error dialog: $(last_dialog_text)" >&2
+  fi
+  return 6
+}
+
+stop() {
+  local force="${1:-0}" pid; pid=$(ae_pid)
+  [[ -n "$pid" ]] || { log "not running"; return 0; }
+  if ! owned "$pid" && [[ "$force" != 1 ]]; then
+    die "After Effects (pid $pid) was not started by aectl; use --force to quit it without saving"
+  fi
+  # Discard the project, then kill: app.quit() crashes on quit on some installs (see kill_ae).
+  if ! stuck "$pid"; then
+    "${BAE_AE_OSASCRIPT:-osascript}" -e 'with timeout of 20 seconds' \
+      -e "tell application id \"$BUNDLE_ID\" to DoScript \"app.beginSuppressDialogs(); try { app.project.close(CloseOptions.DO_NOT_SAVE_CHANGES); } catch (e) {}\"" \
+      -e 'end timeout' >/dev/null 2>&1
+  fi
+  kill_ae "$pid"
+  rm -f "$STATE/aectl.pid" "$STATE/ready.json"
+  clean_flags
+  log "stopped"
+}
+
+status() {
+  local pid; pid=$(ae_pid)
+  python3 - "$pid" "$(owned "${pid:-x}" && echo 1 || echo 0)" "$( [[ -n "$pid" ]] && is_modal "$pid" && echo 1 || echo 0)" \
+    "$( [[ -f "$STATE/ready.json" ]] && cat "$STATE/ready.json" || echo null)" "$APP" "$VERSION" \
+    "$(ae_exiting | tr '\n' ' ')" <<'PY'
+import json, sys
+pid, owned, modal, ready, app, ver, exiting = sys.argv[1:8]
+print(json.dumps({"running": bool(pid), "pid": int(pid) if pid else None, "owned_by_aectl": owned == "1",
+                  "modal_dialog": modal == "1", "ready": json.loads(ready), "app": app, "version": ver,
+                  "exiting": [int(p) for p in exiting.split()]}))
+PY
+}
+
+diagnose() {
+  local pid; pid=$(ae_pid)
+  echo "app: $APP ($VERSION)"
+  echo "pid: ${pid:-not running}"
+  if [[ -n "$pid" ]]; then
+    local stack; stack=$(main_stack "$pid")
+    echo "modal: $(is_modal "$pid" && known_dialog "$stack" || echo no)"
+    echo "main thread:"; sed 's/^/  /' <<<"$stack"
+  fi
+  echo "last error dialog: $(last_dialog_text)"
+  echo "crash flags: $(defaults read "$DEFAULTS_VER" 2>/dev/null | grep -E 'CrashOccurred|ForceQuitOccured' | tr -d ' ;\n' || true)"
+  echo "script file access: $(tr '\r' '\n' < "$PREFS_FILE" | grep -o '"Pref_SCRIPTING_FILE_NETWORK_SECURITY" = "[01]"')"
+  echo "startup script: $([[ -f "$STARTUP_DIR/bae_automation_ready.jsx" ]] && echo installed || echo missing)"
+}
+
+# One AE serves every agent: commands that drive it take an exclusive lock and wait
+# their turn. mkdir is atomic; a lock whose holder died is reclaimed.
+LOCK="$STATE/lock.d"
+acquire_lock() {
+  local limit="$1" waited=0 holder
+  while ! mkdir "$LOCK" 2>/dev/null; do
+    holder=$(cat "$LOCK/pid" 2>/dev/null)
+    if [[ -n "$holder" ]] && ! kill -0 "$holder" 2>/dev/null; then
+      rm -rf "$LOCK"; continue
+    fi
+    if (( waited == 0 )); then log "waiting for After Effects (in use by: $(cat "$LOCK/what" 2>/dev/null))"; fi
+    (( waited >= limit )) && die "After Effects still busy after ${limit}s (lock: $LOCK)"
+    nap 1; waited=$((waited + 1))
+  done
+  echo $$ > "$LOCK/pid"
+  echo "$(date +%H:%M:%S) $cmd ${args[*]:0:1}" | cut -c1-120 > "$LOCK/what"
+  trap 'rm -rf "$LOCK"; release_shared_lock' EXIT
+}
+
+# Tests source this file to call its functions (BAE_AE_SOURCE_ONLY=1).
+if [[ -n "${BAE_AE_SOURCE_ONLY:-}" ]]; then return 0 2>/dev/null || exit 0; fi
+case "$cmd" in
+  start|stop|eval|run|clean|install) acquire_lock "$lock_timeout" ;;
+esac
+case "$cmd" in
+  lock) "${args[@]}"; exit $? ;;
+  status) status ;;
+  free) free ;;
+  start) start "$force" ;;
+  stop) stop "$force" ;;
+  eval) [[ ${#args[@]} -ge 1 ]] || die "usage: aectl eval '<jsx>'"; run_script source "${args[0]}" "$timeout" "$force" ;;
+  run) [[ ${#args[@]} -ge 1 ]] || die "usage: aectl run file.jsx"; run_script file "$(cd "$(dirname "${args[0]}")" && pwd)/$(basename "${args[0]}")" "$timeout" "$force" ;;
+  diagnose) diagnose ;;
+  clean) clean_flags ;;
+  install) install ;;
+  *) sed -n '2,20p' "$0"; exit 2 ;;
+esac

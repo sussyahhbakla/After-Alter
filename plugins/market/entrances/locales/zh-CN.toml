@@ -1,0 +1,68 @@
+[plugin]
+name = "入场和出场"
+description = "15 个预设，让任何图层进来或离开。"
+
+[market]
+about = "动画跟着图层走：在时间轴里剪短或挪动图层，入场还是从图层开头开始，出场还是在图层结尾结束，不用挪关键帧。多长时间、动多远，是效果控件里的两个滑块。"
+changes = "第一版。"
+tags = ["动画", "入场", "出场", "弹跳", "标题"]
+
+[preset.fade-in]
+name = "淡入"
+description = "慢慢出现。"
+
+[preset.rise-in]
+name = "升起进入"
+description = "从下面升上来，越来越慢。"
+
+[preset.drop-in]
+name = "落下进入"
+description = "从上面落下来，越来越慢。"
+
+[preset.from-left]
+name = "从左滑入"
+description = "从左边滑进来。"
+
+[preset.from-right]
+name = "从右滑入"
+description = "从右边滑进来。"
+
+[preset.pop-in]
+name = "弹出进入"
+description = "先弹大一点，再收回来。"
+
+[preset.settle-in]
+name = "缩落进入"
+description = "从大一些缩到原来的大小。"
+
+[preset.swing-in]
+name = "摆动进入"
+description = "左右摆几下停住。"
+
+[preset.bounce-in]
+name = "弹跳进入"
+description = "掉下来弹几下。"
+
+[preset.focus-in]
+name = "聚焦进入"
+description = "从模糊到清楚。"
+
+[preset.fade-out]
+name = "淡出"
+description = "在图层结尾慢慢消失。"
+
+[preset.sink-out]
+name = "下沉离开"
+description = "在图层结尾往下离开。"
+
+[preset.fly-out]
+name = "向右飞出"
+description = "在图层结尾向右飞走。"
+
+[preset.shrink-out]
+name = "缩小离开"
+description = "先鼓一下再缩没。"
+
+[preset.blur-out]
+name = "模糊离开"
+description = "在图层结尾变模糊消失。"

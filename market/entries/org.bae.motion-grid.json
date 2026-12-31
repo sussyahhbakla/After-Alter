@@ -1,0 +1,60 @@
+{
+  "id": "org.bae.motion-grid",
+  "kind": "effect",
+  "name": {
+    "en": "Motion Grid",
+    "zh-CN": "动态网格"
+  },
+  "summary": {
+    "en": "A grid for backgrounds, flat or as a floor to the horizon.",
+    "zh-CN": "做背景的网格，平铺或铺成通向地平线的地面。"
+  },
+  "about": {
+    "en": "Lines that stay sharp at every size, finer ones between them, a glow, and an end that fades. As a floor it runs towards you; the offset can be animated in both directions.",
+    "zh-CN": "线在任何大小都清楚，中间有更细的线，可以发光，边缘淡出。铺成地面时朝你跑过来；两个方向都能做位移动画。"
+  },
+  "author": {
+    "name": "BAE"
+  },
+  "license": "Apache-2.0",
+  "repository": "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/motion-grid",
+  "category": "generate",
+  "shelves": [
+    "effect/generate"
+  ],
+  "tags": [
+    "grid",
+    "background",
+    "blueprint",
+    "synthwave",
+    "perspective",
+    "hud",
+    "网格",
+    "背景",
+    "蓝图",
+    "赛博",
+    "透视"
+  ],
+  "cover": {
+    "url": "pictures/org.bae.motion-grid-8fc34c82.jpg",
+    "size": 53064,
+    "sha256": "8fc34c82efdce70cca1c6c6e5cd8fc058b7e01cc341cfc979d45178b57ca3d7d"
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "published": "2026-12-27",
+      "package": {
+        "url": "packages/org.bae.motion-grid-1.0.0.baeplugin",
+        "size": 59669,
+        "sha256": "f77df03554b9509cd8137559437b176cd2456f84fdcb3fc87ed654cf6880898e"
+      },
+      "fingerprint": "7bf1d585dfaecc77ce4ef77a06f0aa843aab5348231f76b0777a1e70d45192ed",
+      "level": "content",
+      "changes": {
+        "en": "First version.",
+        "zh-CN": "第一版。"
+      }
+    }
+  ]
+}

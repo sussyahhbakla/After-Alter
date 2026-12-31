@@ -1,0 +1,72 @@
+use super::*;
+
+pub(super) struct LightRays {
+    pub(super) def: EffectDef,
+}
+pub(super) const PASS: Pass = Pass {
+    label: "bae.effects.light-rays",
+    shader: crate::wgsl!("rays.wgsl"),
+    bytes: 144,
+    filtered: false,
+};
+
+impl Effect for LightRays {
+    fn def(&self) -> &EffectDef {
+        &self.def
+    }
+    fn input_roi(&self, p: &EffectParams<'_>, roi: IRect) -> IRect {
+        image_grid::layer_rect(p).union(&roi)
+    }
+    fn render(
+        &self,
+        ctx: &mut EncodeContext<'_>,
+        p: &EffectParams<'_>,
+        input: &GpuImage,
+        roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        self.encode(ctx, p, input, roi)
+    }
+}
+impl TargetEffect for LightRays {
+    fn encode(
+        &self,
+        target: &mut dyn EffectTarget,
+        p: &EffectParams<'_>,
+        input: &GpuImage,
+        roi: IRect,
+    ) -> Result<GpuImage, RenderError> {
+        let v = Params::new(&self.def, p);
+        let mut u = UniformWriter::with_size(PASS.bytes as usize);
+        // Radius is of a 32nd of the layer's diagonal, Warp Softness of Radius.
+        let layer = if p.layer_bounds.is_empty() {
+            input.rect
+        } else {
+            image_grid::layer_rect(p)
+        };
+        let [width, height] = layer.size().map(f64::from);
+        let unit = width.hypot(height) / 3200.;
+        u.f32s(80, &point(v, 2))
+            .f32(88, v.f(1) as f32 * 0.01)
+            .f32(92, (v.f(3) * unit) as f32)
+            .f32s(
+                96,
+                &[
+                    (v.f(4) * 0.01 * v.f(3) * unit) as f32,
+                    v.f(6).to_radians() as f32,
+                    v.popup(5) as f32,
+                    v.popup(9) as f32,
+                ],
+            )
+            .f32s(112, &color(v, 8))
+            .f32s(
+                128,
+                &[
+                    f32::from(!v.b(7)),
+                    0.,
+                    f32::from(v.b(10)),
+                    p.store() as u32 as f32,
+                ],
+            );
+        PASS.encode(target, p, [input, input], roi, u)
+    }
+}

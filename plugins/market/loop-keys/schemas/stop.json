@@ -1,0 +1,13 @@
+{
+  "type": "object",
+  "properties": {
+    "layers": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "Layer paths; the selected layers without them."
+    }
+  },
+  "additionalProperties": false
+}

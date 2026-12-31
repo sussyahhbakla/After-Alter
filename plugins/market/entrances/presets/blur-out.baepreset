@@ -1,0 +1,38 @@
+{
+ "format": "bae-animation-preset",
+ "version": 1,
+ "effects": [
+  {
+   "match_name": "ADBE Slider Control",
+   "name": "Duration 时长",
+   "values": {
+    "param:0001": {
+     "type": "float",
+     "value": 0.6
+    }
+   }
+  },
+  {
+   "match_name": "ADBE Slider Control",
+   "name": "Amount 数量",
+   "values": {
+    "param:0001": {
+     "type": "float",
+     "value": 40.0
+    }
+   }
+  },
+  {
+   "match_name": "ADBE Gaussian Blur 2",
+   "expressions": {
+    "param:0001": "var t = clamp((outPoint - time) / Math.max(effect(\"Duration 时长\")(1), 0.001), 0, 1);\nvar k = Math.pow(1 - t, 4);\neffect(\"Amount 数量\")(1) * k"
+   }
+  }
+ ],
+ "properties": [
+  {
+   "attr": "transform:opacity",
+   "expression": "var t = clamp((outPoint - time) / Math.max(effect(\"Duration 时长\")(1), 0.001), 0, 1);\nvalue * clamp(t * 2, 0, 1)"
+  }
+ ]
+}

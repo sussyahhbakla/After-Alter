@@ -1,0 +1,20 @@
+[plugin]
+name = "错开图层"
+description = "让选中的图层一个接一个开始。"
+
+[market]
+about = "选中图层运行一次，每一层比上面一层晚一帧；再运行一次就再错开一帧，也可以反方向。“随机”让每一层在几帧之内各自开始。"
+changes = "第一版。"
+tags = ["错开", "偏移", "依次", "延迟", "节奏"]
+
+[command.down]
+name = "向下错开一帧"
+description = "选中的图层，每一层比上面一层晚一帧。"
+
+[command.up]
+name = "向上错开一帧"
+description = "选中的图层，每一层比下面一层晚一帧。"
+
+[command.random]
+name = "随机错开"
+description = "把选中的每一层各自往后挪，最多 12 帧。"

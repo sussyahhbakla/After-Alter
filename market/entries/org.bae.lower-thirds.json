@@ -1,0 +1,60 @@
+{
+  "id": "org.bae.lower-thirds",
+  "kind": "template",
+  "name": {
+    "en": "Lower Thirds",
+    "zh-CN": "人名条"
+  },
+  "summary": {
+    "en": "Three name tags for interviews and reports, ready to be written into.",
+    "zh-CN": "三种采访和报道用的人名条，改字就能用。"
+  },
+  "about": {
+    "en": "A bar, a panel and a line, each a composition of 1920 x 1080 with a transparent background. Type the name and what somebody does; the two colours are on the layer “Colors” and change everything at once. In and out are animated, six seconds long.",
+    "zh-CN": "竖条、色块、横线三种，每种一个 1920 × 1080 的合成，背景透明。改名字和身份就能用；两种颜色在“Colors”图层上，改一次全部跟着变。进出都有动画，长 6 秒。"
+  },
+  "author": {
+    "name": "BAE"
+  },
+  "license": "Apache-2.0",
+  "repository": "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/lower-thirds",
+  "category": "template",
+  "shelves": [
+    "template/lower-third"
+  ],
+  "tags": [
+    "title",
+    "name",
+    "caption",
+    "interview",
+    "news",
+    "tag",
+    "字幕条",
+    "人名条",
+    "标题",
+    "采访",
+    "新闻"
+  ],
+  "cover": {
+    "url": "pictures/org.bae.lower-thirds-622175ae.jpg",
+    "size": 32707,
+    "sha256": "622175ae3545c6028441e5f8319448f8dce6b0994ac7f64a3fee925bc8ac8c15"
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "published": "2026-12-27",
+      "package": {
+        "url": "packages/org.bae.lower-thirds-1.0.0.baeplugin",
+        "size": 55163,
+        "sha256": "81325075d394d3b6c1916bb4b50fd019c05d063636c1ce8353a444c0f485c8a3"
+      },
+      "fingerprint": "414d801ccac4c2dd061bca75f0cfafa535e2461c95be58920d243e42f40508b1",
+      "level": "content",
+      "changes": {
+        "en": "First version.",
+        "zh-CN": "第一版。"
+      }
+    }
+  ]
+}

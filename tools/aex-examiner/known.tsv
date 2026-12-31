@@ -1,0 +1,51 @@
+# Where BAE answers the examiner otherwise than After Effects 26.2.1, looked at and left so: a pattern for "whose<space>what<space>[command]" and why. `run.py diff` counts them apart.
+PF AE Adv Time Suite PF_FormatTimeActiveItem .*\[(SMART_|SEQUENCE_|USER_)	AE asks the comp that is open in its window; BAE's runner knows the one the effect is in
+PF AE App Suite PF_GetFontStyleSheet 	the program's own font
+PF AE App Suite PF_GetColorAtGlobalPoint 	BAE does not read the screen
+AEGP Utility Suite AEGP_GetLastErrorMessage 	AE's own words, in its language
+AEGP Utility Suite AEGP_(PaintPal|CharPal)	AE has no panels without a window, and says black; BAE says what they show
+AEGP Utility Suite AEGP_GetSuppressInteractiveUI 	AE ran without a window
+AEGP Persistent Data Suite AEGP_GetSectionKeyByIndex -1	other sections: AE's own are not in BAE's file
+AEGP Persistent Data Suite AEGP_GetPrefsDirectory 	BAE's folder
+AEGP World Suite AEGP_FastBlur 	one step of 8 bits
+AEGP Marker Suite AEGP_GetMarkerFlag 4 	a flag there is none of
+AEGP Marker Suite the markers of "still", marker 1 	AE turns a cue point's parameters around
+AEGP Text Layer Suite AEGP_GetNewTextOutlines "moving text"	another font, where the one of the scene is missing
+AEGP Light Suite AEGP_GetLight(Type|Source) of "environment light" 	the scene's script makes it an environment light in BAE, an ambient light in AE (its renderer has none)
+AEGP Light Suite AEGP_SetLightSource another layer .*\[USER_CHANGED_PARAM 1\d\]	AE refuses it when the project has 32 bits
+AEGP Comp Suite AEGP_GetShowBlendModes .*\[(SEQUENCE_SETUP|USER_CHANGED_PARAM 5)\]	set before, in another process
+AEGP Utility Suite AEGP_ExecuteScript about the layers 	AE fails in its own script there
+AEGP Layer Suite AEGP_(Set|Get)LayerTransferMode .*99 0 0	AE keeps a blending mode there is none of
+AEGP Layer Suite AEGP_Get\w+ of "changed layer" .*\[	AE keeps a quality and a blending mode there are none of, which were set before
+PF AE Adv Time Suite PF_FormatTime\w* .*\[USER_CHANGED_PARAM [234]\]	BAE counts frames from 0, and not in feet (the scene sets both)
+PF AE Adv Time Suite PF_GetTimeDisplayPref .*\[(USER_|SMART_)	the same
+AEGP Proj Suite AEGP_GetProjectTimeDisplay .*\[	BAE counts frames from 0, and not in feet
+PF Color Settings Suite AEGP_GetNewColorProfileDescription .*\[USER_CHANGED_PARAM (8|9|10|11)\]	AE's translated names, and a profile it had lost
+PF Color Settings Suite AEGP_Get\w+ .*\[USER_CHANGED_PARAM 11\]	AE had lost the profile it was asked for
+PF Color Settings Suite AEGPD_GetWorkingColorSpaceId .*\[USER_CHANGED_PARAM (8|9|1\d)\]	another number for the same space (of 11 AE had lost the profile)
+PF Color Settings Suite version 	tables of its own, longer than they say
+PF (World|ANSI) Suite version 2	a table of its own
+AEGP Register Suite version 	a table of its own
+DRAWBOT Surface Suite version 2	two functions of it do the same
+in_data->utils get_platform_data 6 	only on a Mac
+AEGP Item Suite (after: )?item \d+ "(solids|tone.wav|changed layer)"	the folder of solids has another name in AE's language, and its place in the order goes by that
+AEGP Layer Suite AEGP_SetLayerFlag 0x(10000|100000) 	BAE makes no null of a layer that is there, and has no such switch for sublayers
+AEGP Layer Mask Suite the mask at first 	the next colour of a cycle, which each program has its own of
+in_data shutter_phase .*RENDER 4 	AE's numbers of 16 bits: a 65536th
+extra output_request .*RENDER [345] 	how far beyond the comp a plug-in is asked: AE rounds its tenth otherwise
+AEGP Effect Suite (AEGP_AddEffectMask|AEGP_NumEffectMask with two|AEGP_GetEffectMaskID 1 with two)	BAE keeps an effect to one mask
+AEGP Layer Suite AEGP_SetLayerFlag 0x2000 	looking at a point of interest: of cameras in BAE, of every layer in AE
+AEGP Stream Suite a camera: ADBE Camera Aperture at 	AE's new camera has 25.3093, which it shows as 25.3; BAE's has 25.3
+in_data downsample_[xy] .*RENDER 1 1.000	in AE the plug-in's own half frame (21) runs through it, too; BAE draws that one afterwards
+extra checkout_(output|param|layer_pixels) .*RENDER 1 1.000	the same
+extra checkout_layer_pixels of the input .*RENDER [36] 	AE says a pixel aspect of 0/0 for a part of the layer
+PF Path Data Suite PF_PathGetName 	the name as BAE writes it in the project; AE's is in the program's language
+AEGP Render Suite AEGP_IsItemWorthwhileToRender 	AE without a window has no frames to keep, and says error 1
+AEGP Comp Suite (\d+ AEGP_GetNewCollectionFromCompSelection|26 the selection after \d+) 	in BAE the comp that is open has a selection, no other
+AEGP Dynamic Stream Suite \w+: ADBE (Layer Sets|Data Group) 	AE has these two in its own language only, whatever is asked for
+AEGP Dynamic Stream Suite masked ADBE Effect Parade\[0\]: ADBE Gaussian Blur 2-	an effect's parameters are in the program's language
+AEGP Layer Suite words: its masked bounds 	another font, where the one of the scene is missing
+AEGP Layer Suite shapes: its masked bounds at 0 s	nothing is drawn of a path trimmed to nothing: AE says where it would begin
+AEGP (Dynamic )?Stream Suite words .*ADBE Text Expressible 	BAE gives a new expression selector the expression AE's menu does, by script too
+AEGP Item Suite 5 AEGP_GetNextItem 	the folder of solids has its name in the program's language, which puts it elsewhere among the others
+AEGP Layer Mask Suite 5 AEGP_SetMaskName "" 	a mask of no name is called what it is, in the program's language

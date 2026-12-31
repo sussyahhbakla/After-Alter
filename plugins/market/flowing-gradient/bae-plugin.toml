@@ -1,0 +1,118 @@
+schema_version = 1
+
+[plugin]
+id = "org.bae.flowing-gradient"
+version = "1.0.0"
+api = "1.0"
+name = "Flowing Gradient"
+description = "Four colours that flow into each other, for backgrounds."
+authors = ["BAE"]
+license = "Apache-2.0"
+
+[market]
+category = "generate"
+tags = ["gradient", "background", "mesh", "fluid", "aurora", "loop"]
+cover = "images/cover.jpg"
+about = "A soft background that moves by itself. Choose the colours, how large and how twisted the shapes are and how fast they go; set a loop length and the end meets the beginning."
+changes = "First version."
+repository = "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/flowing-gradient"
+
+[[effect]]
+id = "flowing-gradient"
+name = "Flowing Gradient"
+category = "Generate"
+implementation = "wgsl"
+keywords = ["gradient", "background", "mesh", "fluid", "aurora", "loop"]
+flags = ["non-param-vary", "keeps-alpha"]
+shader = "shaders/flowing_gradient.wgsl"
+style = "pixel"
+
+[[effect.param]]
+id = 1
+key = "one"
+type = "color"
+name = "Color 1"
+default = [0.07, 0.09, 0.32, 1.0]
+
+[[effect.param]]
+id = 2
+key = "two"
+type = "color"
+name = "Color 2"
+default = [0.37, 0.19, 0.82, 1.0]
+
+[[effect.param]]
+id = 3
+key = "three"
+type = "color"
+name = "Color 3"
+default = [0.98, 0.36, 0.49, 1.0]
+
+[[effect.param]]
+id = 4
+key = "four"
+type = "color"
+name = "Color 4"
+default = [1.0, 0.76, 0.42, 1.0]
+
+[[effect.param]]
+id = 5
+key = "scale"
+type = "float"
+name = "Scale"
+default = 100.0
+range = [10.0, 1000.0]
+slider = [30.0, 300.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 6
+key = "twist"
+type = "float"
+name = "Twist"
+default = 60.0
+range = [0.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 7
+key = "speed"
+type = "float"
+name = "Speed"
+default = 100.0
+range = [0.0, 1000.0]
+slider = [0.0, 300.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 8
+key = "cycle"
+type = "float"
+name = "Loop"
+default = 0.0
+range = [0.0, 600.0]
+slider = [0.0, 30.0]
+precision = 2
+display = "seconds"
+
+[[effect.param]]
+id = 9
+key = "variation"
+type = "int"
+name = "Variation"
+default = 1
+range = [0, 10000]
+slider = [0, 50]
+
+[[effect.param]]
+id = 10
+key = "grain"
+type = "float"
+name = "Grain"
+default = 6.0
+range = [0.0, 100.0]
+precision = 0
+display = "percent"

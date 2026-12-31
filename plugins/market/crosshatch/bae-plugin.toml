@@ -1,0 +1,110 @@
+schema_version = 1
+
+[plugin]
+id = "org.bae.crosshatch"
+version = "1.0.0"
+api = "1.0"
+name = "Crosshatch"
+description = "Draws the picture with a pen: more lines where it is darker."
+authors = ["BAE"]
+license = "Apache-2.0"
+
+[market]
+category = "stylize"
+tags = ["drawing", "sketch", "pen", "engraving", "ink"]
+cover = "images/cover.jpg"
+about = "Up to four layers of lines cross each other as the picture gets darker, a little uneven as a hand draws them. The lines can stand still or move a few times a second."
+changes = "First version."
+repository = "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/crosshatch"
+
+[[effect]]
+id = "crosshatch"
+name = "Crosshatch"
+category = "Stylize"
+implementation = "wgsl"
+keywords = ["drawing", "sketch", "pen", "engraving", "ink"]
+flags = ["keeps-alpha"]
+shader = "shaders/crosshatch.wgsl"
+style = "pixel"
+
+[[effect.param]]
+id = 1
+key = "spacing"
+type = "float"
+name = "Line Spacing"
+default = 9.0
+range = [2.0, 200.0]
+slider = [4.0, 40.0]
+precision = 1
+display = "pixels"
+
+[[effect.param]]
+id = 2
+key = "weight"
+type = "float"
+name = "Line Weight"
+default = 45.0
+range = [0.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 3
+key = "angle"
+type = "angle"
+name = "Angle"
+default = 35.0
+
+[[effect.param]]
+id = 4
+key = "brightness"
+type = "float"
+name = "Brightness"
+default = 10.0
+range = [-100.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 5
+key = "hand"
+type = "float"
+name = "Unevenness"
+default = 50.0
+range = [0.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 6
+key = "redraw"
+type = "float"
+name = "Redraw per Second"
+default = 0.0
+range = [0.0, 30.0]
+slider = [0.0, 12.0]
+precision = 0
+
+[[effect.param]]
+id = 7
+key = "ink"
+type = "color"
+name = "Ink"
+default = [0.1, 0.1, 0.16, 1.0]
+
+[[effect.param]]
+id = 8
+key = "paper"
+type = "color"
+name = "Paper"
+default = [0.96, 0.94, 0.89, 1.0]
+
+[[effect.param]]
+id = 9
+key = "color"
+type = "float"
+name = "Keep Color"
+default = 0.0
+range = [0.0, 100.0]
+precision = 0
+display = "percent"

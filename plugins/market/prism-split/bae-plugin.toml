@@ -1,0 +1,92 @@
+schema_version = 1
+
+[plugin]
+id = "org.bae.prism-split"
+version = "1.0.0"
+api = "1.0"
+name = "Prism Split"
+description = "Splits the light into its colours along a line or from a point."
+authors = ["BAE"]
+license = "Apache-2.0"
+
+[market]
+category = "stylize"
+tags = ["chromatic", "aberration", "rgb split", "glitch", "spectrum", "lens"]
+cover = "images/cover.jpg"
+about = "Unlike shifting red and blue, it goes through the whole spectrum, so edges get a soft rainbow. Straight in one direction, or outwards from a point as in a lens, with the middle left sharp."
+changes = "First version."
+repository = "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/prism-split"
+
+[[effect]]
+id = "prism-split"
+name = "Prism Split"
+category = "Stylize"
+implementation = "wgsl"
+keywords = ["chromatic", "aberration", "rgb split", "glitch", "spectrum", "lens"]
+flags = ["expands-buffer"]
+shader = "shaders/prism_split.wgsl"
+style = "compute"
+identity_when = "params.amount == 0"
+
+[effect.roi]
+extent = "input"
+read = "ceil(params.amount * 0.5) + 1"
+grows = true
+
+[[effect.param]]
+id = 1
+key = "mode"
+type = "popup"
+name = "Direction"
+choices = ["Straight", "From a Point"]
+default = 2
+
+[[effect.param]]
+id = 2
+key = "amount"
+type = "float"
+name = "Amount"
+default = 90.0
+range = [0.0, 500.0]
+slider = [0.0, 200.0]
+precision = 1
+display = "pixels"
+
+[[effect.param]]
+id = 3
+key = "angle"
+type = "angle"
+name = "Angle"
+default = 0.0
+
+[[effect.param]]
+id = 4
+key = "center"
+type = "point"
+name = "Center"
+default = [0.5, 0.5]
+
+[[effect.param]]
+id = 5
+key = "clear"
+type = "float"
+name = "Sharp Middle"
+default = 10.0
+range = [0.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 6
+key = "blend"
+type = "float"
+name = "Blend With Original"
+default = 0.0
+range = [0.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.pass]]
+entry = "split"
+reads = ["input"]
+writes = "output"

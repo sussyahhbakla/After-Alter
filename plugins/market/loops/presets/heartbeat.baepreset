@@ -1,0 +1,32 @@
+{
+ "format": "bae-animation-preset",
+ "version": 1,
+ "effects": [
+  {
+   "match_name": "ADBE Slider Control",
+   "name": "Duration 时长",
+   "values": {
+    "param:0001": {
+     "type": "float",
+     "value": 1.1
+    }
+   }
+  },
+  {
+   "match_name": "ADBE Slider Control",
+   "name": "Amount 数量",
+   "values": {
+    "param:0001": {
+     "type": "float",
+     "value": 14.0
+    }
+   }
+  }
+ ],
+ "properties": [
+  {
+   "attr": "transform:scale",
+   "expression": "var t = ((time - inPoint) / Math.max(effect(\"Duration 时长\")(1), 0.001)) % 1; var b = Math.exp(-60 * Math.pow(t - 0.12, 2)) + 0.7 * Math.exp(-80 * Math.pow(t - 0.36, 2)); value * (1 + effect(\"Amount 数量\")(1) / 100 * b)"
+  }
+ ]
+}

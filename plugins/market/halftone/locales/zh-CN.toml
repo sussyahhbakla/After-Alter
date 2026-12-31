@@ -1,0 +1,27 @@
+[plugin]
+name = "半调网点"
+description = "把画面印成网点，像报纸和漫画。"
+
+[market]
+about = "网点随画面的明暗变大变小。可以单色印在纸上，可以保留画面的颜色，也可以用四色印刷（CMYK），每种墨有自己的角度。大小和角度都能做动画。"
+changes = "第一版。"
+tags = ["印刷", "漫画", "报纸", "网点", "复古"]
+
+[effect.halftone]
+name = "半调网点"
+keywords = ["印刷", "漫画", "报纸", "网点", "复古"]
+
+[effect.halftone.params]
+style = "样式"
+size = "网点大小"
+angle = "角度"
+brightness = "亮度"
+contrast = "对比度"
+ink = "墨色"
+paper = "纸色"
+blend = "与原始图像混合"
+
+[effect.halftone.choices.style]
+1 = "单色"
+2 = "图层的颜色"
+3 = "四色印刷（CMYK）"

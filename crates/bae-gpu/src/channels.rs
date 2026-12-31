@@ -1,0 +1,172 @@
+//! Original footage samples and the metadata used by source-channel controls.
+use crate::wgpu;
+use std::{
+    collections::BTreeMap,
+    sync::{
+        Arc, Mutex, OnceLock,
+        atomic::{AtomicU64, Ordering},
+    },
+};
+
+/// How a channel's samples are stored.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ChannelKind {
+    /// f32 bits in [`ChannelPlanes::words`].
+    Float,
+    /// Half bits in [`ChannelPlanes::halves`].
+    Half,
+    /// Unsigned integers in [`ChannelPlanes::words`].
+    Uint,
+}
+
+/// One auxiliary channel (the beauty pass is the image itself, not a channel).
+#[derive(Clone, Debug)]
+pub struct Channel {
+    pub name: String,
+    pub kind: ChannelKind,
+}
+
+/// The rank-ordered ID/coverage planes of one Cryptomatte pass.
+#[derive(Debug)]
+pub struct CryptoLayer {
+    pub name: String,
+    /// Channel indices (into [`ChannelInfo::channels`]) per rank, -1 = none.
+    pub ranks: Vec<[i32; 4]>,
+    pub manifest: BTreeMap<u32, String>,
+    /// First-ranked contribution at each source pixel, for synchronous viewport picks.
+    pub dominant: OnceLock<Vec<u32>>,
+}
+
+#[derive(Debug)]
+pub struct ChannelInfo {
+    pub channels: Vec<Channel>,
+    pub crypto: Vec<CryptoLayer>,
+    pub size: [u32; 2],
+}
+
+impl ChannelInfo {
+    /// The Cryptomatte pass `name`, or the first where none is named. After Effects 26.2.1
+    /// goes by the whole name, a part's before it too, in the same case.
+    pub fn crypto_pass(&self, name: &str) -> Option<&CryptoLayer> {
+        let named = |l: &&CryptoLayer| name.is_empty() || l.name == name;
+        self.crypto.iter().find(named)
+    }
+
+    pub fn pick(&self, layer: &CryptoLayer, xy: [i32; 2]) -> Option<u32> {
+        let [x, y] = xy.map(|i| i as u32);
+        (x < self.size[0] && y < self.size[1])
+            .then(|| {
+                layer
+                    .dominant
+                    .get()?
+                    .get(y as usize * self.size[0] as usize + x as usize)
+                    .copied()
+            })
+            .flatten()
+            .filter(|&id| id != 0)
+    }
+    pub fn pick_bytes(&self) -> u64 {
+        self.crypto
+            .iter()
+            .map(|l| l.dominant.get().map_or(0, Vec::len) as u64 * 4)
+            .sum()
+    }
+    /// Prefer exact names before looking for a dot-qualified suffix.
+    pub fn find(&self, names: &[&str]) -> Option<usize> {
+        for name in names {
+            if let Some(i) = self
+                .channels
+                .iter()
+                .position(|c| c.name.eq_ignore_ascii_case(name))
+            {
+                return Some(i);
+            }
+        }
+        for name in names {
+            if let Some(i) = self.channels.iter().position(|c| {
+                let Some(start) = c.name.len().checked_sub(name.len()) else {
+                    return false;
+                };
+                c.name.get(..start).is_some_and(|s| s.ends_with('.'))
+                    && c.name
+                        .get(start..)
+                        .is_some_and(|s| s.eq_ignore_ascii_case(name))
+            }) {
+                return Some(i);
+            }
+        }
+        None
+    }
+}
+
+/// The uploaded channel planes: `R32Uint` and `R16Uint` 2D arrays (at least
+/// one 1×1 layer each, so both always bind).
+#[derive(Debug)]
+pub struct ChannelPlanes {
+    pub words: wgpu::TextureView,
+    pub halves: wgpu::TextureView,
+    pub bytes: u64,
+    /// Index in the bound texture array for each requested source channel.
+    pub indices: BTreeMap<usize, i32>,
+}
+
+type Loader = Box<dyn Fn(&[usize]) -> Option<ChannelPlanes> + Send + Sync>;
+
+/// The auxiliary channels of one decoded frame. Names (and Cryptomatte pick
+/// tables) are known at decode; the planes are uploaded the first time an
+/// effect asks for them, so footage without channel effects costs no extra
+/// GPU memory.
+pub struct FootageChannels {
+    pub info: Arc<ChannelInfo>,
+    planes: Mutex<Option<Arc<ChannelPlanes>>>,
+    /// Theirs. (`planes` is locked as long as a file is read: who only counts does not wait.)
+    plane_bytes: AtomicU64,
+    load: Loader,
+}
+
+impl std::fmt::Debug for FootageChannels {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("FootageChannels")
+            .field("info", &self.info)
+            .field("loaded", &self.planes.lock().unwrap().is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+impl FootageChannels {
+    pub fn new(
+        info: Arc<ChannelInfo>,
+        load: impl Fn(&[usize]) -> Option<ChannelPlanes> + Send + Sync + 'static,
+    ) -> Self {
+        Self {
+            info,
+            planes: Mutex::new(None),
+            plane_bytes: AtomicU64::new(0),
+            load: Box::new(load),
+        }
+    }
+
+    /// Reuse the current allocation while it contains every requested channel.
+    pub fn planes(&self, indices: &[usize]) -> Option<Arc<ChannelPlanes>> {
+        let mut cached = self.planes.lock().unwrap();
+        if let Some(planes) = cached.as_ref()
+            && indices.iter().all(|i| planes.indices.contains_key(i))
+        {
+            return Some(planes.clone());
+        }
+        // Keep previously requested planes when consecutive effects use different passes.
+        let mut required = indices.to_vec();
+        if let Some(planes) = cached.as_ref() {
+            required.extend(planes.indices.keys().copied());
+        }
+        let planes = Arc::new((self.load)(&required)?);
+        *cached = Some(planes.clone());
+        self.plane_bytes.store(planes.bytes, Ordering::Relaxed);
+        Some(planes)
+    }
+
+    /// What they take now: more once an effect asked for them. Never waits.
+    pub fn byte_size(&self) -> u64 {
+        self.info.pick_bytes() + self.plane_bytes.load(Ordering::Relaxed)
+    }
+}

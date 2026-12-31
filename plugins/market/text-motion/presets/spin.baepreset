@@ -1,0 +1,87 @@
+{
+ "format": "bae-animation-preset",
+ "version": 1,
+ "effects": [
+  {
+   "match_name": "ADBE Slider Control",
+   "name": "Duration 时长",
+   "values": {
+    "param:0001": {
+     "type": "float",
+     "value": 1.2
+    }
+   }
+  },
+  {
+   "match_name": "ADBE Slider Control",
+   "name": "Amount 数量",
+   "values": {
+    "param:0001": {
+     "type": "float",
+     "value": 90.0
+    }
+   }
+  }
+ ],
+ "contents": [
+  {
+   "container": "animators",
+   "tree": {
+    "name": "bae_text",
+    "prim_type": "TextAnimator",
+    "attrs": {
+     "animator:opacity": {
+      "value": {
+       "type": "float",
+       "value": 0.0
+      }
+     },
+     "animator:rotation": {
+      "expression": {
+       "source": "effect(\"Amount 数量\")(1)"
+      },
+      "value": {
+       "type": "float",
+       "value": 0.0
+      }
+     },
+     "name": {
+      "value": {
+       "type": "string",
+       "value": "BAE"
+      }
+     }
+    },
+    "children": [
+     {
+      "name": "range",
+      "prim_type": "TextSelector",
+      "attrs": {
+       "shape": {
+        "value": {
+         "type": "enum",
+         "value": "ramp_up"
+        }
+       },
+       "based_on": {
+        "value": {
+         "type": "enum",
+         "value": "characters_excluding_spaces"
+        }
+       },
+       "offset": {
+        "expression": {
+         "source": "var t = clamp((time - inPoint) / Math.max(effect(\"Duration 时长\")(1), 0.001), 0, 1);\nlinear(t, 0, 1, -100, 100)"
+        },
+        "value": {
+         "type": "float",
+         "value": 0.0
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

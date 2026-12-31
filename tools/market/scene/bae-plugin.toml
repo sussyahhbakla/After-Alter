@@ -1,0 +1,26 @@
+# The picture the covers of BAE's own market items are drawn on (tools/market/README.md).
+schema_version = 1
+
+[plugin]
+id = "org.bae.cover-scene"
+version = "1.0.0"
+api = "1.0"
+name = "Cover Scene"
+license = "Apache-2.0"
+
+[[effect]]
+id = "scene"
+name = "Cover Scene"
+category = "Generate"
+class = "generator"
+implementation = "wgsl"
+shader = "shaders/scene.wgsl"
+style = "pixel"
+
+[[effect.param]]
+id = 1
+key = "warmth"
+type = "float"
+name = "Warmth"
+default = 0.5
+range = [0.0, 1.0]

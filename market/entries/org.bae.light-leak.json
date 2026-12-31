@@ -1,0 +1,60 @@
+{
+  "id": "org.bae.light-leak",
+  "kind": "effect",
+  "name": {
+    "en": "Light Leak",
+    "zh-CN": "漏光"
+  },
+  "summary": {
+    "en": "Warm light that drifts over the picture, as on film.",
+    "zh-CN": "暖色的光在画面上飘过，像胶片漏光。"
+  },
+  "about": {
+    "en": "Light that came into the camera from the side. It moves by itself; the variation gives you another one. Added to the picture as light is, so nothing turns grey.",
+    "zh-CN": "像从相机侧面漏进来的光，自己会动，换一个“变化”就是另一道。按光的方式加到画面上，不会发灰。"
+  },
+  "author": {
+    "name": "BAE"
+  },
+  "license": "Apache-2.0",
+  "repository": "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/light-leak",
+  "category": "generate",
+  "shelves": [
+    "effect/generate"
+  ],
+  "tags": [
+    "film",
+    "light leak",
+    "flare",
+    "warm",
+    "wedding",
+    "analog",
+    "胶片",
+    "漏光",
+    "光斑",
+    "暖色",
+    "婚礼"
+  ],
+  "cover": {
+    "url": "pictures/org.bae.light-leak-67a84853.jpg",
+    "size": 26028,
+    "sha256": "67a8485375f72363162cdc12aaec449c299a885ca5853556742bee2abbd744b2"
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "published": "2026-12-27",
+      "package": {
+        "url": "packages/org.bae.light-leak-1.0.0.baeplugin",
+        "size": 32039,
+        "sha256": "28c8fff77f9d5a85ce231550e6b93c0d38637c8b485af5f757c68e2e9eb7c814"
+      },
+      "fingerprint": "06197e948588a79bd2aff05a1037099f19f8d18e07740c66d30067782a8c835b",
+      "level": "content",
+      "changes": {
+        "en": "First version.",
+        "zh-CN": "第一版。"
+      }
+    }
+  ]
+}

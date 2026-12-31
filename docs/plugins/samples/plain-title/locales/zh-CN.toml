@@ -1,0 +1,11 @@
+[plugin]
+name = "素色标题"
+description = "深色背景上的一行标题，改字就能用。"
+
+[template.plain-title]
+name = "素色标题"
+
+[market]
+about = "一个 1920 x 1080、五秒长的合成。双击文字，写上你自己的。"
+changes = "第一版。"
+tags = ["标题", "片头"]

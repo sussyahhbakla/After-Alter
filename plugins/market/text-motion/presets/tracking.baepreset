@@ -1,0 +1,75 @@
+{
+ "format": "bae-animation-preset",
+ "version": 1,
+ "effects": [
+  {
+   "match_name": "ADBE Slider Control",
+   "name": "Duration 时长",
+   "values": {
+    "param:0001": {
+     "type": "float",
+     "value": 1.4
+    }
+   }
+  },
+  {
+   "match_name": "ADBE Slider Control",
+   "name": "Amount 数量",
+   "values": {
+    "param:0001": {
+     "type": "float",
+     "value": 40.0
+    }
+   }
+  }
+ ],
+ "contents": [
+  {
+   "container": "animators",
+   "tree": {
+    "name": "bae_text",
+    "prim_type": "TextAnimator",
+    "attrs": {
+     "animator:tracking": {
+      "expression": {
+       "source": "effect(\"Amount 数量\")(1)"
+      },
+      "value": {
+       "type": "float",
+       "value": 0.0
+      }
+     },
+     "animator:opacity": {
+      "value": {
+       "type": "float",
+       "value": 0.0
+      }
+     },
+     "name": {
+      "value": {
+       "type": "string",
+       "value": "BAE"
+      }
+     }
+    },
+    "children": [
+     {
+      "name": "range",
+      "prim_type": "TextSelector",
+      "attrs": {
+       "amount": {
+        "expression": {
+         "source": "var t = clamp((time - inPoint) / Math.max(effect(\"Duration 时长\")(1), 0.001), 0, 1);\n100 * Math.pow(1 - t, 4)"
+        },
+        "value": {
+         "type": "float",
+         "value": 100.0
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

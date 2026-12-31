@@ -1,0 +1,21 @@
+[plugin]
+name = "双色调"
+description = "把暗部、中间调和亮部换成自己选的颜色。"
+
+[market]
+about = "海报和唱片封面常见的样子：画面只剩两种颜色，或者再给中间调一种。“平衡”把中间调往暗部或亮部移。"
+changes = "第一版。"
+tags = ["双色调", "渐变映射", "三色调", "海报", "调色"]
+
+[effect.duotone]
+name = "双色调"
+keywords = ["双色调", "渐变映射", "三色调", "海报", "调色"]
+
+[effect.duotone.params]
+shadows = "暗部"
+three = "使用中间调颜色"
+middle = "中间调"
+highlights = "亮部"
+balance = "平衡"
+contrast = "对比度"
+blend = "与原始图像混合"

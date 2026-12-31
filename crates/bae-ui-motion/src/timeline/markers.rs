@@ -1,0 +1,729 @@
+//! Comp markers (in the time ruler, with the marker bin at its right end) and layer
+//! markers (on the layer bars): drag to move (Shift snaps), drag a new comp marker
+//! out of the bin, double-click for the Marker dialog, right-click for the marker
+//! menu. Every change is one `marker.*` command.
+
+use bae_motion::markers::{marker_time, markers_of};
+
+use super::*;
+use bae_ui::dialog;
+
+/// How wide the comp marker bin is, right of the time graph beside the work area's row.
+pub(super) const BIN_WIDTH: f32 = 18.0;
+
+/// Half width of a marker glyph.
+const MARK_W: f32 = 5.0;
+
+/// Where a marker drag puts it this frame.
+#[derive(Clone, Debug)]
+pub(super) struct MarkerPlan {
+    marker: PrimPath,
+    /// How far, in comp time.
+    by: Time,
+    /// Only its end: its duration changes.
+    tail: bool,
+}
+
+/// A marker as drawn: its prim, its comp time, comment, duration (comp time) and
+/// label.
+struct Shown {
+    path: PrimPath,
+    time: Time,
+    end: Time,
+    comment: String,
+    label: usize,
+}
+
+fn shown(stage: &Stage, owner: &PrimPath) -> Vec<Shown> {
+    markers_of(stage, owner)
+        .into_iter()
+        .map(|(path, t)| {
+            let view = stage.prim(&path);
+            let get = |a: &str| view.as_ref().and_then(|v| query::static_value(v, a));
+            let duration = get("duration")
+                .and_then(|v| v.as_time())
+                .unwrap_or_default();
+            let time = query::to_comp_time(stage, &path, t);
+            Shown {
+                end: query::to_comp_time(stage, &path, t + duration),
+                time,
+                comment: get("comment")
+                    .and_then(|v| v.as_str().map(str::to_owned))
+                    .unwrap_or_default(),
+                label: get("label").and_then(|v| v.as_f64()).unwrap_or(0.0) as usize,
+                path,
+            }
+        })
+        .collect()
+}
+
+/// A marker glyph: a small flag with a point at the bottom, at `x` with its point
+/// on `bottom`.
+fn paint_marker(p: &egui::Painter, x: f32, bottom: f32, fill: Color32) {
+    p.add(Shape::convex_polygon(
+        vec![
+            pos2(x - MARK_W, bottom - 10.0),
+            pos2(x + MARK_W, bottom - 10.0),
+            pos2(x + MARK_W, bottom - 4.0),
+            pos2(x, bottom),
+            pos2(x - MARK_W, bottom - 4.0),
+        ],
+        fill,
+        Stroke::new(1.0, Color32::from_gray(20)),
+    ));
+}
+
+/// The end of a marker with a duration: half a glyph after it.
+fn paint_tail(p: &egui::Painter, x: f32, bottom: f32, fill: Color32) {
+    p.add(Shape::convex_polygon(
+        vec![
+            pos2(x, bottom - 10.0),
+            pos2(x + MARK_W, bottom - 10.0),
+            pos2(x + MARK_W, bottom - 4.0),
+            pos2(x, bottom),
+        ],
+        fill,
+        Stroke::new(1.0, Color32::from_gray(20)),
+    ));
+}
+
+/// Where the marker ends, in its own time base.
+fn marker_end(stage: &Stage, path: &PrimPath) -> Time {
+    let duration = stage
+        .prim(path)
+        .and_then(|v| query::static_value(&v, "duration")?.as_time());
+    marker_time(stage, path) + duration.unwrap_or_default()
+}
+
+fn marker_fill(label: usize) -> Color32 {
+    if label == 0 {
+        color::TEXT
+    } else {
+        theme::label_color(label)
+    }
+}
+
+/// Match the bar as displayed, including gray labels remapped by the theme.
+/// A spread over six levels keeps the two inks out of the gray ramp so that
+/// Light does not invert them a second time.
+fn marker_ink(bar: Color32) -> Color32 {
+    let back = match theme::active_skin() {
+        Some(skin) => skin.look.map(bar),
+        None => theme::adjust(bar, theme::appearance()),
+    };
+    const DARK: Color32 = Color32::from_rgb(0, 0, 8);
+    const LIGHT: Color32 = Color32::from_rgb(255, 255, 247);
+    if bae_ui::skin::contrast(back, DARK) > bae_ui::skin::contrast(back, LIGHT) {
+        DARK
+    } else {
+        LIGHT
+    }
+}
+
+impl TimelinePanel {
+    /// From when to when a marker is, in comp time, while it is dragged where it would be.
+    fn marker_preview(&self, m: &Shown) -> (Time, Time) {
+        match &self.marker_plan {
+            Some(plan) if plan.marker == m.path => match plan.tail {
+                true => (m.time, m.end + plan.by),
+                false => (m.time + plan.by, m.end + plan.by),
+            },
+            _ => (m.time, m.end),
+        }
+    }
+
+    /// The markers of `owner` along `strip` (bottom = the glyphs' points), with their
+    /// interactions.
+    #[allow(clippy::too_many_arguments)]
+    fn markers_ui(
+        &mut self,
+        ui: &Ui,
+        cx: &mut PanelContext<'_>,
+        session: &SharedSession,
+        info: &CompInfo,
+        axis: &TimeAxis,
+        owner: &PrimPath,
+        strip: Rect,
+        layer_selected: Option<bool>,
+    ) {
+        let stage = cx.stage;
+        let markers = shown(stage, owner);
+        if markers.is_empty() {
+            return;
+        }
+        let bar =
+            layer_selected.map(|selected| theme::layer_bar_color(label_of(stage, owner), selected));
+        let ink = bar.map_or(color::TEXT, marker_ink);
+        let p = ui.painter().with_clip_rect(strip);
+        let locked = query::locked_layer_of(stage, owner).is_some();
+        // Lock Markers: still a menu (to unlock), no drag or dialog.
+        let pinned = bae_motion::markers::markers_locked(stage, owner);
+        for m in markers {
+            let (t, end) = self.marker_preview(&m);
+            let (x, xe) = (axis.x(t), axis.x(end));
+            if x.max(xe) < strip.left() - 200.0 || x > strip.right() + MARK_W {
+                continue;
+            }
+            let fill = if m.label == 0 {
+                ink
+            } else {
+                marker_fill(m.label)
+            };
+            let long = m.end > m.time;
+            if long {
+                p.rect_filled(
+                    Rect::from_min_max(
+                        pos2(x, strip.bottom() - 9.0),
+                        pos2(xe, strip.bottom() - 5.0),
+                    ),
+                    1.0,
+                    fill.gamma_multiply(0.5),
+                );
+            }
+            paint_marker(&p, x, strip.bottom(), fill);
+            if long {
+                paint_tail(&p, xe, strip.bottom(), fill);
+            }
+            if !m.comment.is_empty() {
+                let text = p.layout_no_wrap(m.comment.clone(), theme::small(), ink);
+                let mut left = x + MARK_W + 3.0;
+                // A short duration's tail must remain visible and draggable.
+                if bar.is_some() && long && xe < left + text.size().x + 2.0 {
+                    left = xe + MARK_W + 3.0;
+                }
+                let at = pos2(left, strip.bottom() - 6.0);
+                let rect = Align2::LEFT_CENTER.anchor_size(at, text.size());
+                if let Some(back) = bar {
+                    p.rect_filled(rect.expand2(vec2(1.0, 0.0)), 0.0, back);
+                }
+                p.galley(rect.min, text, ink);
+            }
+            let hit = Rect::from_center_size(
+                pos2(x, strip.bottom() - 5.0),
+                vec2(2.0 * MARK_W + 2.0, 12.0),
+            );
+            #[cfg(test)]
+            self.last_markers.push((m.path.clone(), hit.center()));
+            let sense = if locked {
+                Sense::hover()
+            } else if pinned {
+                Sense::click()
+            } else {
+                Sense::click_and_drag()
+            };
+            let resp = ui
+                .interact(hit, ui.id().with(("marker", m.path.as_str())), sense)
+                .labeled(
+                    egui::WidgetType::Button,
+                    &bae_ui::a11y::context(&[
+                        tr("Marker"),
+                        &m.comment,
+                        &common::timecode(info, m.time),
+                    ]),
+                );
+            if resp.drag_started_by(egui::PointerButton::Primary)
+                && let Some(pos) = ui
+                    .input(|i| i.pointer.press_origin())
+                    .or(resp.interact_pointer_pos())
+            {
+                self.drag = Some(Drag::Marker {
+                    origin: pos.x,
+                    marker: m.path.clone(),
+                    tail: false,
+                });
+            }
+            // Its end is dragged by itself, a protected region's too (AE 26.2.1).
+            if long {
+                let bottom = strip.bottom();
+                let hit = Rect::from_min_max(
+                    pos2(xe - 1.0, bottom - 11.0),
+                    pos2(xe + MARK_W + 2.0, bottom + 1.0),
+                );
+                #[cfg(test)]
+                self.last_marker_tails.push((m.path.clone(), hit.center()));
+                let sense = if locked || pinned {
+                    Sense::hover()
+                } else {
+                    Sense::drag()
+                };
+                let id = ui.id().with(("marker_tail", m.path.as_str()));
+                let resp = ui.interact(hit, id, sense).labeled(
+                    egui::WidgetType::Button,
+                    &bae_ui::a11y::context(&[tr("Marker"), &m.comment, tr("Duration")]),
+                );
+                if resp.drag_started_by(egui::PointerButton::Primary)
+                    && let Some(pos) = ui
+                        .input(|i| i.pointer.press_origin())
+                        .or(resp.interact_pointer_pos())
+                {
+                    self.drag = Some(Drag::Marker {
+                        origin: pos.x,
+                        marker: m.path.clone(),
+                        tail: true,
+                    });
+                }
+            }
+            // Keep the layer selection intact. The marker is the target of
+            // the click, not a request to act on those layers.
+            if resp.clicked() && owner != &info.path {
+                let mut s = session.lock();
+                s.selected_groups = vec![format!("{}#marker", m.path)];
+                s.selected_props.clear();
+                s.selected_keys.clear();
+                s.selected_effects.clear();
+            }
+            if bae_ui::clicks::double_clicked(&resp) && !pinned {
+                session.lock().key_dialog = MarkerDialog::edit(stage, info, &m.path)
+                    .map(|d| KeyDialog::Marker(Box::new(d)));
+            }
+            let path = m.path.clone();
+            let owner = owner.clone();
+            crate::common::context_menu(&resp, &mut |ui| {
+                marker_menu(ui, cx, session, info, &owner, &path)
+            });
+        }
+    }
+
+    /// Comp markers in the ruler strip and the marker bin at its right end (drag a
+    /// new comp marker out of it).
+    pub(super) fn comp_markers_ui(
+        &mut self,
+        ui: &Ui,
+        cx: &mut PanelContext<'_>,
+        session: &SharedSession,
+        info: &CompInfo,
+        axis: &TimeAxis,
+        strip: Rect,
+    ) {
+        let default_label = crate::prefs::marker_label(&crate::prefs::current(cx.resources), false);
+        let bin = Rect::from_min_max(pos2(strip.right() - BIN_WIDTH, strip.top()), strip.max);
+        #[cfg(test)]
+        {
+            self.last_marker_bin = Some(bin);
+        }
+        let marks = Rect::from_min_max(strip.min, pos2(bin.left() - 2.0, strip.bottom()));
+        self.markers_ui(ui, cx, session, info, axis, &info.path, marks, None);
+        let p = ui.painter();
+        p.rect_filled(bin, 2.0, color::PANEL);
+        paint_marker(
+            p,
+            bin.center().x,
+            bin.bottom() - 1.0,
+            marker_fill(default_label),
+        );
+        let resp = ui
+            .interact(bin, ui.id().with("marker_bin"), Sense::drag())
+            .labeled(egui::WidgetType::Button, tr("Comp Marker Bin"))
+            .on_hover_text(tr("Drag to create a comp marker"));
+        if resp.drag_started_by(egui::PointerButton::Primary) {
+            self.drag = Some(Drag::MarkerFromBin);
+        }
+        if matches!(self.drag, Some(Drag::MarkerFromBin))
+            && let Some(pos) = ui.input(|i| i.pointer.interact_pos())
+        {
+            paint_marker(
+                &ui.painter().with_clip_rect(marks),
+                pos.x,
+                strip.bottom(),
+                marker_fill(default_label),
+            );
+            if ui.input(|i| i.pointer.any_released()) {
+                self.drag = None;
+                if marks.x_range().contains(pos.x) {
+                    let t = info
+                        .frame_rate
+                        .snap(axis.t(pos.x) + Time(info.frame_duration().0 / 2));
+                    cx.invoke_with(
+                        "marker.add",
+                        json!({"owner": info.path, "time": t.clamp(Time::ZERO, info.duration), "label": default_label}),
+                    );
+                }
+            }
+        }
+    }
+
+    /// Layer markers on a layer's bar row.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) fn layer_markers_ui(
+        &mut self,
+        ui: &Ui,
+        cx: &mut PanelContext<'_>,
+        session: &SharedSession,
+        info: &CompInfo,
+        axis: &TimeAxis,
+        layer: &PrimPath,
+        rect: Rect,
+        selected: bool,
+    ) {
+        let strip = Rect::from_min_max(pos2(axis.left, rect.top()), rect.max);
+        self.markers_ui(
+            ui,
+            cx,
+            session,
+            info,
+            axis,
+            layer,
+            strip.shrink2(vec2(0.0, 1.0)),
+            Some(selected),
+        );
+    }
+
+    /// Where the marker drag puts the marker, or its end, this frame: by whole
+    /// frames or (Shift) snapped to the CTI, keyframes, In / Out points and other
+    /// markers. The end stops at the start (AE 26.2.1).
+    pub(super) fn plan_marker_drag(
+        &self,
+        stage: &Stage,
+        info: &CompInfo,
+        axis: &TimeAxis,
+        now: Time,
+        pointer_x: Option<f32>,
+        shift: bool,
+    ) -> Option<MarkerPlan> {
+        let Some(Drag::Marker {
+            origin,
+            marker,
+            tail,
+        }) = &self.drag
+        else {
+            return None;
+        };
+        let frame = info.frame_duration();
+        let start = query::to_comp_time(stage, marker, marker_time(stage, marker));
+        let t0 = match tail {
+            true => query::to_comp_time(stage, marker, marker_end(stage, marker)),
+            false => start,
+        };
+        let raw =
+            Time((f64::from(pointer_x.unwrap_or(*origin) - origin) * axis.per_point()) as i64);
+        let mut delta = Time((raw.0 as f64 / frame.0 as f64).round() as i64 * frame.0);
+        if shift {
+            let mut targets = vec![
+                now,
+                Time::ZERO,
+                info.duration,
+                info.work_area.start,
+                info.work_area.end,
+            ];
+            for l in query::comp_layers(stage, &info.path) {
+                let t = query::layer_timing(stage, &l);
+                targets.push(t.in_point);
+                targets.push(t.out_point);
+                targets.extend(crate::actions::layer_key_times(stage, &l));
+                for (m, t) in markers_of(stage, &l) {
+                    if m != *marker {
+                        targets.push(query::to_comp_time(stage, &m, t));
+                    }
+                }
+            }
+            for (m, t) in markers_of(stage, &info.path) {
+                if m != *marker {
+                    targets.push(t);
+                }
+            }
+            let tol = Time((8.0 * axis.per_point()) as i64);
+            if let Some(t) = crate::graph::snap_to(t0 + raw, &targets, tol) {
+                delta = t - t0;
+            }
+        }
+        if *tail {
+            delta = delta.max(start - t0);
+        }
+        Some(MarkerPlan {
+            marker: marker.clone(),
+            by: delta,
+            tail: *tail,
+        })
+    }
+
+    /// Release of a marker drag: one `marker.move` in the marker's own time base, or its
+    /// new duration.
+    pub(super) fn commit_marker_drag(&self, cx: &mut PanelContext<'_>, plan: &MarkerPlan) {
+        let stage = cx.stage;
+        let marker = &plan.marker;
+        let start = marker_time(stage, marker);
+        let from = match plan.tail {
+            true => marker_end(stage, marker),
+            false => start,
+        };
+        let to = query::to_comp_time(stage, marker, from) + plan.by;
+        let to = query::to_key_time(stage, marker, to);
+        if to == from {
+            return;
+        }
+        if plan.tail {
+            let duration = (to - start).max(Time::ZERO);
+            cx.invoke_with("marker.edit", json!({"path": marker, "duration": duration}));
+        } else {
+            cx.invoke_with(
+                "marker.move",
+                json!({"markers": [marker], "delta": to - from}),
+            );
+        }
+    }
+}
+
+/// Right-click on a marker: AE 26's marker menu.
+fn marker_menu(
+    ui: &mut Ui,
+    cx: &mut PanelContext<'_>,
+    session: &SharedSession,
+    info: &CompInfo,
+    owner: &PrimPath,
+    marker: &PrimPath,
+) {
+    let stage = cx.stage;
+    // Locked markers (Lock Markers) cannot be edited, moved or deleted.
+    let free = !bae_motion::markers::markers_locked(stage, owner);
+    if ui
+        .add_enabled(free, egui::Button::new(tr("Settings...")))
+        .clicked()
+    {
+        session.lock().key_dialog =
+            MarkerDialog::edit(stage, info, marker).map(|d| KeyDialog::Marker(Box::new(d)));
+        ui.close();
+    }
+    ui.separator();
+    // Layer markers of a layer with a source: replaced by the source's markers.
+    let from_source = free
+        && !query::is_locked(stage, owner)
+        && bae_motion::markers::marker_source(stage, owner).is_some();
+    if ui
+        .add_enabled(
+            from_source,
+            egui::Button::new(tr("Update Markers From Source")),
+        )
+        .clicked()
+    {
+        cx.invoke_with("marker.update_from_source", json!({"layers": [owner]}));
+        ui.close();
+    }
+    if ui.button(tr("Go To Marker Time")).clicked() {
+        let t = query::to_comp_time(stage, marker, marker_time(stage, marker));
+        session.lock().set_time(info, t);
+        ui.close();
+    }
+    if ui
+        .add_enabled(free, egui::Button::new(tr("Delete This Marker")))
+        .clicked()
+    {
+        cx.invoke_with("marker.delete", json!({"markers": [marker]}));
+        ui.close();
+    }
+    if ui
+        .add_enabled(free, egui::Button::new(tr("Delete All Markers")))
+        .clicked()
+    {
+        let all: Vec<PrimPath> = markers_of(stage, owner)
+            .into_iter()
+            .map(|(p, _)| p)
+            .collect();
+        cx.invoke_with("marker.delete", json!({"markers": all}));
+        ui.close();
+    }
+    ui.separator();
+    let mut lock = !free;
+    if widgets::checkbox(ui, &mut lock, tr("Lock Markers")).clicked() {
+        cx.invoke_with("marker.lock", json!({"owners": [owner], "locked": lock}));
+        ui.close();
+    }
+    if *owner == info.path {
+        ui.separator();
+        let mut on = stage
+            .prim(marker)
+            .and_then(|v| query::static_value(&v, "protected_region"))
+            .and_then(|v| v.as_bool())
+            .unwrap_or(false);
+        if ui
+            .add_enabled_ui(free, |ui| {
+                widgets::checkbox(ui, &mut on, tr("Enable Protected Region"))
+            })
+            .inner
+            .clicked()
+        {
+            cx.invoke_with(
+                "marker.edit",
+                json!({"path": marker, "protected_region": on}),
+            );
+            ui.close();
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Marker dialog.
+
+/// The Marker dialog (double-click a marker, Settings…, Alt+* for a new one).
+#[derive(Clone, Debug)]
+pub struct MarkerDialog {
+    /// The marker edited, or None for a new marker on `owner`.
+    pub marker: Option<PrimPath>,
+    pub owner: PrimPath,
+    pub info: CompInfo,
+    /// Comp time and duration.
+    pub time: Time,
+    pub duration: Time,
+    pub comment: String,
+    pub label: usize,
+    pub protected_region: bool,
+    /// Layer markers: Segmentation Marker (else Comment Marker).
+    pub segment: bool,
+}
+
+impl MarkerDialog {
+    /// The dialog for an existing marker.
+    pub fn edit(stage: &Stage, info: &CompInfo, marker: &PrimPath) -> Option<Self> {
+        let view = stage.prim(marker)?;
+        let get = |a: &str| query::static_value(&view, a);
+        let s = |a: &str| {
+            get(a)
+                .and_then(|v| v.as_str().map(str::to_owned))
+                .unwrap_or_default()
+        };
+        let owner = marker.parent()?.parent()?;
+        let mt = marker_time(stage, marker);
+        let d = get("duration")
+            .and_then(|v| v.as_time())
+            .unwrap_or_default();
+        let time = query::to_comp_time(stage, marker, mt);
+        Some(Self {
+            marker: Some(marker.clone()),
+            owner,
+            info: info.clone(),
+            time,
+            duration: query::to_comp_time(stage, marker, mt + d) - time,
+            comment: s("comment"),
+            label: get("label").and_then(|v| v.as_f64()).unwrap_or(0.0) as usize,
+            protected_region: get("protected_region")
+                .and_then(|v| v.as_bool())
+                .unwrap_or(false),
+            segment: get("segment").and_then(|v| v.as_bool()).unwrap_or(false),
+        })
+    }
+
+    /// The dialog for a new marker on `owner` at comp time `time`.
+    pub fn new_marker(info: &CompInfo, owner: PrimPath, time: Time, label: usize) -> Self {
+        Self {
+            marker: None,
+            owner,
+            info: info.clone(),
+            time,
+            duration: Time::ZERO,
+            comment: String::new(),
+            label,
+            protected_region: false,
+            segment: false,
+        }
+    }
+
+    /// The command OK runs.
+    pub(super) fn command(&self, stage: &Stage) -> (&'static str, serde_json::Value) {
+        // Marker time base: comp markers comp time, layer markers layer time.
+        let reference = self.marker.clone().unwrap_or_else(|| self.owner.clone());
+        let t = query::to_key_time(stage, &reference, self.time);
+        let end = query::to_key_time(stage, &reference, self.time + self.duration);
+        let mut fields = json!({
+            "time": t,
+            "duration": (end - t).max(Time::ZERO),
+            "comment": self.comment,
+            "label": self.label,
+        });
+        if self.owner == self.info.path {
+            fields["protected_region"] = json!(self.protected_region);
+        } else {
+            fields["segment"] = json!(self.segment);
+        }
+        match &self.marker {
+            Some(m) => {
+                fields["path"] = json!(m);
+                ("marker.edit", fields)
+            }
+            None => {
+                fields["owner"] = json!(self.owner);
+                ("marker.add", fields)
+            }
+        }
+    }
+
+    pub(super) fn title(&self) -> &'static str {
+        if self.owner == self.info.path {
+            "Composition Marker"
+        } else {
+            "Layer Marker"
+        }
+    }
+}
+
+/// A time typed as timecode (or a frame number), and what it comes to ("is
+/// 0:00:01:00  Base 30"). `start`: the timecode the comp starts at (none for
+/// a duration).
+fn time_field(ui: &mut Ui, info: &CompInfo, t: &mut Time, start: Time, label: &'static str) {
+    let rate = info.frame_rate;
+    let start = rate.time_to_frame(start);
+    let mut frames = rate.time_to_frame(*t) + start;
+    let fps = rate.as_f64();
+    let changed = crate::dialogs::fields::timecode_edit(
+        ui,
+        egui::Id::new(("marker-time", label)),
+        &mut frames,
+        fps,
+        false,
+        (start, i64::MAX / info.frame_duration().0.max(1)),
+        tr(label),
+    )
+    .changed();
+    if changed {
+        *t = rate.frame_to_time(frames - start);
+    }
+    let read = tr("is {time}  Base {base}")
+        .replace("{time}", &widgets::timecode(frames, fps))
+        .replace("{base}", &widgets::timecode_base(fps).to_string());
+    ui.label(read);
+}
+
+pub(super) fn marker_body(ui: &mut Ui, d: &mut MarkerDialog, prefs: &bae_prefs::Preferences) {
+    let info = d.info.clone();
+    let on_comp = d.owner == d.info.path;
+    ui.set_width(if on_comp { 409.0 } else { 386.0 });
+    let labels = [tr("Time:"), tr("Duration:"), tr("Comment:"), tr("Label:")];
+    let column = dialog::widest(ui, &labels);
+    dialog::row(ui, column, labels[0], |ui| {
+        time_field(ui, &info, &mut d.time, info.display_start, "Time:");
+    });
+    dialog::row(ui, column, labels[1], |ui| {
+        time_field(ui, &info, &mut d.duration, Time::ZERO, "Duration:");
+    });
+    ui.horizontal_top(|ui| {
+        ui.allocate_ui(vec2(column, dialog::CONTROL_H), |ui| {
+            dialog::row(ui, column, labels[2], |_| {});
+        });
+        ui.add(
+            egui::TextEdit::multiline(&mut d.comment)
+                .desired_rows(6)
+                .margin(vec2(8.0, 5.0))
+                .desired_width(ui.available_width()),
+        )
+        .labeled(egui::WidgetType::TextEdit, tr("Comment:"));
+    });
+    dialog::row(ui, column, labels[3], |ui| {
+        let names: Vec<_> = (0..theme::LABELS.len())
+            .map(|i| bae_ui::settings::label_name(prefs, i))
+            .collect();
+        let names: Vec<_> = names.iter().map(String::as_str).collect();
+        widgets::dropdown(ui, "marker_label", &mut d.label, &names, 160.0);
+    });
+    if on_comp {
+        widgets::checkbox(ui, &mut d.protected_region, tr("Protected Region"));
+    } else {
+        // Layer markers: Comment Marker / Segmentation Marker (AE 26).
+        ui.horizontal(|ui| {
+            let before = d.segment;
+            bae_ui::widgets::radio_value(ui, &mut d.segment, false, tr("Comment Marker"));
+            ui.add_space(12.0);
+            bae_ui::widgets::radio_value(ui, &mut d.segment, true, tr("Segment Marker"));
+            if before != d.segment && d.label == crate::prefs::marker_label(prefs, before) {
+                d.label = crate::prefs::marker_label(prefs, d.segment);
+            }
+        });
+    }
+}

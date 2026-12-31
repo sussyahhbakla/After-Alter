@@ -1,0 +1,59 @@
+{
+  "id": "org.bae.honeycomb",
+  "kind": "effect",
+  "name": {
+    "en": "Honeycomb Mosaic",
+    "zh-CN": "蜂窝马赛克"
+  },
+  "summary": {
+    "en": "The picture in cells: hexagons, triangles or diamonds.",
+    "zh-CN": "把画面拼成一格一格：六边形、三角形或菱形。"
+  },
+  "about": {
+    "en": "Every cell has one colour of the picture. The gap between the cells and the light on their edges can be set; the size can be animated for a transition.",
+    "zh-CN": "每一格取画面里的一种颜色。格子之间的缝和边上的高光都能调；大小做动画可以当转场。"
+  },
+  "author": {
+    "name": "BAE"
+  },
+  "license": "Apache-2.0",
+  "repository": "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/honeycomb",
+  "category": "stylize",
+  "shelves": [
+    "effect/stylize"
+  ],
+  "tags": [
+    "mosaic",
+    "hexagon",
+    "low poly",
+    "tiles",
+    "pixelate",
+    "马赛克",
+    "六边形",
+    "蜂窝",
+    "低面数",
+    "拼贴"
+  ],
+  "cover": {
+    "url": "pictures/org.bae.honeycomb-aa270b0f.jpg",
+    "size": 88472,
+    "sha256": "aa270b0f014d738fcb36ba8df1489d43bbeb6753013e61249d01c50d69a7c3b5"
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "published": "2026-12-27",
+      "package": {
+        "url": "packages/org.bae.honeycomb-1.0.0.baeplugin",
+        "size": 93072,
+        "sha256": "dc950958bdf56400ce1fefbfdd1a37c0d76947043b235212f7a26ba4c134489c"
+      },
+      "fingerprint": "1fdf788d69d7b925173c291236f3ad555cf5de770a89e5d7975dbdf180dc6d26",
+      "level": "content",
+      "changes": {
+        "en": "First version.",
+        "zh-CN": "第一版。"
+      }
+    }
+  ]
+}

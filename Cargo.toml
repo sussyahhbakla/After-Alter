@@ -1,0 +1,615 @@
+# BAE (BetterEffects) Cargo workspace.
+#
+# This is a *virtual* workspace: there is no root package. Every crate lives in
+# `apps/*`, `crates/*`, `services/*`, `xtask` or `tools/*`, and new crates under
+# those globs are picked up automatically, so adding a crate never touches this file.
+# Only add an entry here when introducing a new `[workspace.dependencies]` pin.
+#
+# Version policy, compatibility matrix and the rationale for every pin:
+# docs/spec/dependencies.md. The most important invariant: wgpu, vello and
+# egui-wgpu must resolve to ONE wgpu, because the renderer, the UI and plugins
+# share a single `wgpu::Device` (`bae_gpu::GpuContext`). `tools/dep-probe`
+# enforces this at compile time.
+
+[workspace]
+resolver = "3"
+# Globs: cargo only expands a glob if it matches at least one entry, otherwise it
+# treats the pattern as a literal path and fails. Each glob directory therefore
+# keeps a tracked README.md (files are ignored by cargo, directories must contain
+# a Cargo.toml).
+members = ["apps/*", "crates/*", "services/*", "xtask", "tools/dep-probe"]
+default-members = ["apps/bae"]
+# Vendored third-party crates are `[patch.crates-io]` targets, not BAE crates: they keep
+# their upstream lints and formatting (see the `[patch.crates-io]` section below).
+exclude = [
+    "vendor/epaint",
+    "vendor/exr",
+    "vendor/loro-common",
+    "vendor/loro-internal",
+    "vendor/vello",
+    "vendor/vello_common",
+    "vendor/vello_shaders",
+    "vendor/wgpu-core",
+    "vendor/wgpu-hal",
+]
+
+[workspace.package]
+version = "0.2.14"
+edition = "2024"
+rust-version = "1.100"
+license = "Apache-2.0"
+repository = "https://github.com/FELIXDAD/BetterEffects"
+publish = false
+
+[workspace.lints.cargo]
+# The pin list is deliberately ahead of its users: later workstreams adopt the
+# pinned versions instead of picking their own.
+unused_workspace_dependencies = "allow"
+
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "deny"
+rust_2018_idioms = { level = "warn", priority = -1 }
+unused_lifetimes = "warn"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+dbg_macro = "warn"
+todo = "warn"
+unimplemented = "warn"
+undocumented_unsafe_blocks = "warn"
+mem_forget = "warn"
+large_stack_arrays = "warn"
+rc_buffer = "warn"
+inefficient_to_string = "warn"
+needless_pass_by_ref_mut = "warn"
+
+[workspace.dependencies]
+bae-interop-ae = { path = "crates/bae-interop-ae" }
+bae-interop-psd = { path = "crates/bae-interop-psd" }
+effectcraft-psd = "0.9.2" # Photoshop Type Tool EngineData reader
+rust-motion-psd = { version = "1.1.0", default-features = false }
+# ---- internal crates (path deps; add one line per crate as it lands) ----
+bae-actions = { path = "crates/bae-actions" }
+bae-app = { path = "crates/bae-app" }
+bae-catalog = { path = "crates/bae-catalog" }
+bae-delta = { path = "crates/bae-delta" }
+bae-host = { path = "crates/bae-host" }
+bae-import = { path = "crates/bae-import" }
+bae-i18n = { path = "crates/bae-i18n" }
+bae-platform = { path = "crates/bae-platform" }
+bae-prefs = { path = "crates/bae-prefs" }
+bae-gpu = { path = "crates/bae-gpu" }
+bae-interop-ai = { path = "crates/bae-interop-ai" }
+bae-model = { path = "crates/bae-model" }
+bae-anim = { path = "crates/bae-anim" }
+bae-agent = { path = "crates/bae-agent" }
+bae-market = { path = "crates/bae-market" }
+bae-media = { path = "crates/bae-media" }
+bae-sync = { path = "crates/bae-sync" }
+bae-ui-collab = { path = "crates/bae-ui-collab" }
+bae-shell = { path = "crates/bae-shell" }
+bae-render = { path = "crates/bae-render", default-features = false }
+bae-update = { path = "crates/bae-update" }
+bae-ui = { path = "crates/bae-ui" }
+bae-color = { path = "crates/bae-color" }
+bae-plugin = { path = "crates/bae-plugin" }
+bae-extendscript = { path = "crates/bae-extendscript" }
+bae-plugin-sdk = { path = "crates/bae-plugin-sdk" }
+bae-aex = { path = "crates/bae-aex" }
+bae-aex-host = { path = "crates/bae-aex-host" }
+bae-ipc = { path = "crates/bae-ipc" }
+bae-script = { path = "crates/bae-script" }
+bae-cep = { path = "crates/bae-cep" }
+bae-package = { path = "crates/bae-package" }
+bae-motion = { path = "crates/bae-motion" }
+bae-track = { path = "crates/bae-track" }
+bae-vision = { path = "crates/bae-vision" }
+bae-vector = { path = "crates/bae-vector" }
+bae-ui-market = { path = "crates/bae-ui-market" }
+bae-ui-motion = { path = "crates/bae-ui-motion" }
+bae-effects = { path = "crates/bae-effects" }
+bae-text = { path = "crates/bae-text" }
+
+# ---- GPU, rendering, text (one coherent Linebender/wgpu set) ----
+# Backends: Metal (macOS) + D3D12 (Windows). Vulkan/GLES are opt-in through the
+# `bae-gpu/vulkan` feature (Linux/Android later), not compiled by default.
+wgpu = { version = "30.0.2", default-features = false, features = ["std", "parking_lot", "wgsl", "metal", "dx12"] }
+# Native Metal / D3D12 handle interop for plugins (ARCHITECTURE §14/§15). Must stay
+# on the exact major wgpu uses. Backend features are enabled per target by bae-gpu.
+wgpu-hal = { version = "30.0.2", default-features = false }
+wgpu-types = { version = "30.0.2", default-features = false, features = ["std"] }
+vello = { version = "0.12.0", default-features = false, features = ["wgpu"] }
+# Software fallback for vector/text rasterization on CPU adapters (WARP), 05.
+# Same version egui's epaint already links; only the u8 pipeline.
+vello_cpu = { version = "0.1.0", default-features = false, features = ["std", "u8_pipeline"] }
+peniko = "0.6.1"
+kurbo = "0.13.1"
+parley = { version = "0.13.0", default-features = false, features = ["std", "system"] }
+# The shaper parley uses: vertical kerning, which parley does not shape.
+harfrust = { version = "0.15.0", default-features = false, features = ["std"] }
+fontique = { version = "0.13.0", default-features = false, features = ["std", "system"] }
+# 0.49 (not 0.50): the version vello 0.12 and parley 0.13 both use.
+skrifa = "0.49.0"
+
+# ---- UI (egui 0.36: the newest line egui_dock supports) ----
+# No `default_fonts`: the UI uses the system's fonts (bae-ui `theme::system_ui_fonts`),
+# so egui's bundled Ubuntu / Hack / Noto Emoji / emoji-icon fonts (1.4 MiB) are not linked.
+egui = { version = "0.36.2", default-features = false }
+egui-wgpu = { version = "0.36.2", default-features = false }
+egui-winit = { version = "0.36.2", default-features = false, features = ["clipboard", "links"] }
+egui_dock = "0.21.1"
+egui_kittest = { version = "0.36.2", default-features = false }
+winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
+raw-window-handle = "0.6.2"
+muda = { version = "0.21.2", default-features = false }
+# Native open / save / message dialogs (NSOpenPanel / NSSavePanel / NSAlert,
+# IFileDialog / MessageBoxW). No default features: the Linux GTK / portal backends
+# are not built; the app depends on it only on macOS and Windows.
+rfd = { version = "0.18.0", default-features = false }
+# CEP extension panels in the system WebView (WKWebView / WebView2), created
+# only when a panel opens; no bundled browser (AGENTS.md, ARCHITECTURE §11).
+# No default features: they are Linux's WebKitGTK.
+wry = { version = "=0.57.3", default-features = false }
+# WebView2 says that its processes ended (`shell::cep_views`); wry links it anyway.
+webview2-com = "0.39.1"
+
+# ---- document model, collaboration, scripting ----
+loro = "1.18.0"
+loro-internal = "1.18.0"
+rquickjs = "0.15.0"
+rquickjs-sys = "0.15.0"
+# Comparing sublayer IDs as file names (macOS and Windows ignore case and
+# Unicode normalization form); already in the tree through rmcp.
+unicode-normalization = "0.1.26"
+
+# ---- serialization, errors, logging, CLI ----
+serde = { version = "1.0.229", features = ["derive", "rc"] }
+serde_json = "1.0.154"
+schemars = "1.2.3"
+toml = "1.2.1"
+thiserror = "2.0.21"
+anyhow = "1.0.104"
+# Keep debug diagnostics available in release builds. Only trace is compiled out.
+tracing = { version = "0.1.44", features = ["release_max_level_debug"] }
+log = { version = "0.4.35", features = ["release_max_level_debug"] }
+# No `env-filter` (pulls regex-automata): filters use `tracing_subscriber::filter::Targets`.
+tracing-subscriber = { version = "0.3.23", default-features = false, features = ["std", "fmt", "ansi", "registry", "tracing-log", "smallvec"] }
+clap = { version = "4.6.8", default-features = false, features = ["std", "help", "usage", "error-context", "suggestions", "color", "string"] }
+
+# ---- math, memory, collections, concurrency ----
+glam = "0.34.3"
+bytemuck = { version = "1.25.2", features = ["derive"] }
+half = { version = "2.7.1", features = ["bytemuck"] }
+smallvec = { version = "1.16.6", features = ["union", "const_generics"] }
+rustc-hash = "2.1.3"
+indexmap = "2.14.2"
+# 0.12 (not 0.13): the version wgpu-core uses, avoids two copies in the binary.
+parking_lot = "0.12.5"
+arc-swap = "1.9.5"
+crossbeam-channel = "0.5.17"
+rayon = "1.12.0"
+uuid = { version = "1.29.3", features = ["v4", "v7", "serde"] }
+
+# ---- media and audio ----
+image = { version = "0.25.10", default-features = false }
+# Reads FBX (a C library in one file, MIT or public domain; no other dependency).
+ufbx = "0.11.8"
+exr = { version = "1.74.3", default-features = false }
+png = "0.18.1"
+# 08 reads TIFF directly (image's TIFF path drops AE's alpha, which is tagged
+# "unspecified"); same version image uses, no CCITT fax codec.
+tiff = { version = "0.11.3", default-features = false, features = ["deflate", "jpeg", "lzw"] }
+# The codes of GIFs; already in the app through tiff.
+weezl = { version = "0.1.12", default-features = false, features = ["alloc"] }
+zune-jpeg = "0.5.15"
+symphonia = { version = "0.6.1", default-features = false }
+cpal = "0.18.2"
+rtrb = "0.4.1"
+
+# ---- platform bindings ----
+objc2 = "0.6.5"
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-core-foundation = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-metal = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-quartz-core = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-av-foundation = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-avf-audio = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-core-video = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-core-audio-types = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-core-media = { version = "0.3.2", default-features = false, features = ["std"] }
+objc2-video-toolbox = { version = "0.3.2", default-features = false, features = ["std"] }
+# windows 0.62 is the line wgpu-hal and fontique use; windows-sys 0.61 the one muda uses.
+windows = { version = "0.62.2", default-features = false }
+# The `#[implement]` macro (COM callbacks, apps/bae save dialog) names `windows_core`.
+windows-core = { version = "0.62.2", default-features = false }
+windows-sys = { version = "0.61.2", default-features = false }
+directories = "6.0.0"
+# File watching for the shared-folder sync transport (bae-sync `watch` feature).
+notify = { version = "8.2.2", default-features = false, features = ["macos_fsevent"] }
+# WebSocket client for the sync hub (bae-sync `hub` feature). No TLS yet: LAN hub.
+tungstenite = { version = "0.30.0", default-features = false, features = ["handshake"] }
+# Native plugins (bae-plugin). 0.8 (not 0.9): the version wgpu-hal already links on
+# Windows, so no second copy.
+libloading = "0.8.9"
+# AE plug-in ABI: bindings generated from the AE SDK, shipped in the crate (bae-aex-runner only).
+after-effects-sys = "=0.4.0"
+# Shared memory for out-of-process native plugins (bae-plugin); the version fontique
+# already links.
+memmap2 = "0.9.12"
+# Signal handling (SIGTERM from `docker stop` / systemd) in bae-hub on Unix. Already
+# in the graph through std-adjacent crates; this pin only makes it a direct dep.
+libc = "0.2.191"
+rustix = { version = "1.1.6", features = ["net", "shm"] }
+
+# ---- plugins, packaging, hashing ----
+cbindgen = { version = "0.29.4", default-features = false }
+zip = { version = "9.8.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+# Decoder only: what Illustrator 2024 and later packs its own data with.
+ruzstd = { version = "0.9.1", default-features = false, features = ["std"] }
+# The zlib-rs backend zip already uses (bae-interop-ai: PDF streams); no new code.
+flate2 = { version = "1.1.11", default-features = false, features = ["zlib-rs"] }
+blake3 = "1.8.7"
+# Signatures of the packages BAE updates itself with (bae-update; xtask signs).
+ed25519-compact = { version = "2.8.0", default-features = false, features = ["opt_size"] }
+# WGSL front end and validator for declarative plugin shaders: the exact naga that
+# wgpu 30.0.2 already links (only `wgsl-in`, which wgpu enables), so no new code.
+naga = { version = "30.0.2", default-features = false, features = ["wgsl-in"] }
+# Plugin versions and dependency requirements (bae-plugin).
+semver = "1.0.28"
+
+# ---- async and services ----
+pollster = "0.4.0"
+futures = { version = "0.3.34", default-features = false, features = ["std"] }
+tokio = { version = "1.54.1", default-features = false }
+rmcp = { version = "3.11.0", default-features = false }
+
+# ---- testing and benchmarks ----
+criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
+insta = { version = "1.49.0", features = ["json"] }
+tempfile = "3.27.0"
+# Compiles C test plugins (bae-plugin tests); the version build scripts already use.
+cc = "1.11.2"
+
+# ---------------------------------------------------------------------------
+# Patches
+# ---------------------------------------------------------------------------
+
+[patch.crates-io]
+# epaint 0.36.2 with egui's upstream font-stack update (emilk/egui#8874) backported:
+# harfrust 0.12 -> 0.15 and skrifa 0.44 -> 0.49, the versions vello 0.12 and parley 0.13
+# use. Without it the binary links two skrifa / read-fonts / harfrust sets (~0.9 MiB).
+# Delete when the egui group moves to a release that has #8874 (egui 0.38).
+# Details: vendor/epaint/BAE-PATCH.md, docs/spec/dependencies.md.
+epaint = { path = "vendor/epaint" }
+# exr 1.74.3 with its four tables of 128 KiB computed when a file first needs one: two were in
+# the program as constants, two as zeros. The same pictures. Re-apply on upgrade:
+# vendor/exr/BAE-PATCH.md.
+exr = { path = "vendor/exr" }
+# wgpu-hal 30.0.2 with FXC shader blobs copied out before wgpu-hal's per-device shader
+# cache shares them between threads: FXC's ID3DBlob reference count is not atomic, and
+# concurrent pipeline creation on one device corrupted the heap (#154). BAE also caches
+# compiled FXC bytecode on disk. Upgrade criteria: vendor/wgpu-hal/BAE-PATCH.md.
+wgpu-hal = { path = "vendor/wgpu-hal" }
+# wgpu-core 30.0.2 calling the callbacks it collected when configuring a surface fails
+# because another thread submits meanwhile: it dropped them, and whoever waited for one
+# (the preview, a readback) waited forever. A submission also cleared what another thread
+# wrote to a new buffer meanwhile, and a window being resized during playback got no
+# picture for as long as others submitted. Upgrade criteria: vendor/wgpu-core/BAE-PATCH.md.
+wgpu-core = { path = "vendor/wgpu-core" }
+# vello_shaders 0.12.0 with fine.wgsl's area coverage summed in fixed point: the
+# segments of a tile come in an atomics-set order, and the float sum made the same
+# scene render differently from run to run. Re-apply on upgrade: vendor/vello_shaders/BAE-PATCH.md.
+vello_shaders = { path = "vendor/vello_shaders" }
+# vello 0.12.0 taking its shaders from a function of vello_shaders: their texts are deflated in
+# the program (0.12 MiB less). One line. Re-apply on upgrade: vendor/vello/BAE-PATCH.md.
+vello = { path = "vendor/vello" }
+# vello_common 0.1.0 (vello_cpu's core) with the same 0.02 px flattening tolerance, so the
+# software path draws shape edges where the GPU path does. vendor/vello_common/BAE-PATCH.md.
+vello_common = { path = "vendor/vello_common" }
+# loro-common 1.18.0 with the mergeable-container marker CRC computed from a table and
+# the marker/name scans walking bytes: the same results and bytes, a fraction of the time
+# (half of an .aep import went there). Re-apply on upgrade: vendor/loro-common/BAE-PATCH.md.
+loro-common = { path = "vendor/loro-common" }
+# loro-internal 1.18.0 with a way to encode a document for export in small steps that
+# leave the document's locks between them (and wait while an edit is open), so encoding a
+# just-imported project in the background never holds up an edit on the UI thread.
+# Re-apply on upgrade: vendor/loro-internal/BAE-PATCH.md.
+loro-internal = { path = "vendor/loro-internal" }
+
+# ---------------------------------------------------------------------------
+# Profiles (ARCHITECTURE §11)
+# ---------------------------------------------------------------------------
+
+# Dev: workspace crates unoptimized with line tables (usable backtraces, fast
+# links); every dependency optimized so wgpu/egui/vello are not unusably slow.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+opt-level = 2
+debug = false
+
+# It compares pictures on the CPU.
+[profile.dev.package.bae-track]
+opt-level = 2
+
+# Release: maximum performance and minimum size. `panic = "abort"` (Windows
+# -16 MiB of landing pads and unwind tables, macOS about -7 MiB): the panic hook
+# (bae-platform) still runs first, writes the crash report and the project's
+# recovery copy (apps/bae `emergency`), then the process ends. Code that reads
+# outside data returns errors instead of panicking; native plugins are
+# separate binaries built with `panic = "unwind"`, so their own isolation
+# stays. Tests always unwind.
+# Symbols live beside the binary, never in it: line tables go to `bae.dSYM`
+# (macOS, written before the strip) and `bae.pdb` (Windows; .cargo/config.toml
+# turns `strip` off there, it would drop the PDB and MSVC executables carry no
+# symbols anyway). CI keeps them as the `bae-symbols-*` artifact;
+# tools/crash/symbolize.py turns a crash report's frames back into functions.
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true
+debug = "line-tables-only"
+split-debuginfo = "packed"
+panic = "abort"
+incremental = false
+
+# Cold-path dependencies are optimized for size (ARCHITECTURE §11): CLI, MCP/async
+# runtime, JSON and schemas, archives and hashing, menus/clipboard, URL/Unicode tables,
+# image codecs used at import time, and BAE's own UI/agent/platform glue. Per-frame paths (wgpu, naga, vello, egui painting,
+# loro, bae-render/bae-anim, the png export encoder) keep opt-level 3. Measured in the PR that added this.
+# The application crate itself (apps/bae). Its level is also the level of the last
+# step of the whole program: with `lto = "fat"` the crates come unvectorized and
+# the link optimizes all of them together, as the binary's package says. At "s"
+# (0.2.0) no loop of any crate was vectorized: decoding, evaluation, encoding. 2 has
+# all of what 3 gains here and is 1 MiB smaller; crates with "s" below stay small.
+# "z" where nobody waits for the CPU: a click, a menu, the command line, an agent. On ARM what is
+# written again and again in such functions is moved into one that all of them call. Not what runs in
+# every frame, reads and saves projects or computes: "s", or 3. (Measured on a Mac at "z", against
+# "s": a large .aep opens 12 % and saves 18 % slower, a long script takes 31 % longer.)
+# `strip = true` again: an override of the binary's own package resets `strip`, and
+# the release bae came out unstripped (+10 MB). (2026-12-20 size cleanup.)
+[profile.release.package.bae]
+opt-level = 2
+strip = true
+# BAE's windows, files, documents and command line (apps/bae/src). `bae` itself is only its
+# `main`: its level is that of the last optimization, of the whole program.
+[profile.release.package.bae-shell]
+opt-level = "z"
+[profile.release.package.bae-ui]
+opt-level = "s"
+[profile.release.package.bae-agent]
+opt-level = "z"
+[profile.release.package.bae-ui-motion]
+opt-level = "s"
+[profile.release.package.bae-motion]
+opt-level = "s"
+# (The mask tracker compares pictures on the CPU.)
+[profile.release.package.bae-track]
+opt-level = 3
+# Scripts: one run per user action, never in the frame path.
+[profile.release.package.bae-script]
+opt-level = "s"
+# Effects: the CPU side only plans passes and writes uniforms (the GPU runs them).
+[profile.release.package.bae-effects]
+opt-level = "s"
+[profile.release.package.bae-platform]
+opt-level = "z"
+[profile.release.package.bae-update]
+opt-level = "z"
+# Preferences: schema, validation and storage, read once per change.
+[profile.release.package.bae-prefs]
+opt-level = "s"
+# What was in bae-ui until it became crates of its own.
+[profile.release.package.bae-i18n]
+opt-level = "s"
+[profile.release.package.bae-actions]
+opt-level = "s"
+[profile.release.package.bae-import]
+opt-level = "z"
+# Installing plug-ins and their market: files and network, once per click.
+[profile.release.package.bae-market]
+opt-level = "z"
+[profile.release.package.bae-ui-market]
+opt-level = "z"
+# What was in bae-ui-motion and in apps/bae: reading and saving projects, the tables of menus
+# and effects.
+[profile.release.package.bae-host]
+opt-level = "s"
+[profile.release.package.bae-catalog]
+opt-level = "s"
+# AE plug-ins: which there are, their dialogs, what each frame hands them. The pixels are
+# moved by the GPU and drawn by the plug-in, in a process of its own.
+[profile.release.package.bae-aex]
+opt-level = "s"
+# What is said to the process of a plug-in and what its files say of it. (Its pixels are read and
+# written by the GPU and in that process.)
+[profile.release.package.bae-aex-host]
+opt-level = "s"
+# AE project/JSX import and export, packaging, sync: file and network I/O
+# bound, never per frame. (bae-plugin stays at 3: it converts native effects'
+# pixels every frame.)
+[profile.release.package.bae-interop-ae]
+opt-level = "s"
+[profile.release.package.bae-package]
+opt-level = "z"
+[profile.release.package.bae-sync]
+opt-level = "s"
+# The Version History panel (UI, like bae-ui). Not bae-interop-ai or bae-interop-psd:
+# measured larger at "s" (+87 KB, +25 KB). (2026-12-19 size cleanup.)
+[profile.release.package.bae-ui-collab]
+opt-level = "z"
+# ExtendScript, the language of AE scripts (.jsx / .jsxbin): only bae-script runs it,
+# one script per user action, like bae-script itself. AE expressions do not go through it.
+[profile.release.package.bae-extendscript]
+opt-level = "s"
+[profile.release.package.rmcp]
+opt-level = "z"
+[profile.release.package.tokio]
+opt-level = "s"
+[profile.release.package.tokio-util]
+opt-level = "z"
+[profile.release.package.chrono]
+opt-level = "z"
+[profile.release.package.clap]
+opt-level = "z"
+[profile.release.package.clap_builder]
+opt-level = "z"
+[profile.release.package.clap_lex]
+opt-level = "z"
+[profile.release.package.schemars]
+opt-level = "z"
+[profile.release.package.serde_json]
+opt-level = "s"
+[profile.release.package.zip]
+opt-level = "s"
+# flate2 and zlib-rs stay at 3: they inflate every frame of an EXR sequence
+# (a 4K frame in 31 ms against 41 at "s", at the same size).
+[profile.release.package.blake3]
+opt-level = "s"
+# CEP panels: the bridge answers a page's calls, the system WebView renders;
+# nothing here is per frame.
+[profile.release.package.bae-cep]
+opt-level = "z"
+[profile.release.package.wry]
+opt-level = "z"
+[profile.release.package.webview2-com]
+opt-level = "z"
+[profile.release.package.webview2-com-sys]
+opt-level = "z"
+[profile.release.package.cookie]
+opt-level = "z"
+[profile.release.package.time]
+opt-level = "z"
+[profile.release.package.muda]
+opt-level = "z"
+[profile.release.package.arboard]
+opt-level = "z"
+[profile.release.package.webbrowser]
+opt-level = "z"
+[profile.release.package.url]
+opt-level = "z"
+[profile.release.package.idna]
+opt-level = "z"
+[profile.release.package.icu_collections]
+opt-level = "s"
+[profile.release.package.icu_normalizer]
+opt-level = "s"
+[profile.release.package.icu_properties]
+opt-level = "s"
+[profile.release.package.icu_provider]
+opt-level = "s"
+[profile.release.package.tracing-subscriber]
+opt-level = "s"
+[profile.release.package.directories]
+opt-level = "z"
+[profile.release.package.futures-util]
+opt-level = "z"
+[profile.release.package.futures-executor]
+opt-level = "z"
+[profile.release.package.sha2]
+opt-level = "s"
+[profile.release.package.unicode-normalization]
+opt-level = "s"
+[profile.release.package.uuid]
+opt-level = "s"
+[profile.release.package.anyhow]
+opt-level = "s"
+# The command registry and its glue, WebP (stills at import), window events, the list of the
+# system's fonts at the start, XML of SVG files, the local bridges' HTTP and WebSocket, file
+# dialogs, shader error texts: none of it per frame. (2026-12-24: bae.exe
+# was 27 KB over its budget.)
+[profile.release.package.bae-app]
+opt-level = "s"
+[profile.release.package.image-webp]
+opt-level = "s"
+[profile.release.package.egui-winit]
+opt-level = "s"
+[profile.release.package.fontique]
+opt-level = "s"
+[profile.release.package.roxmltree]
+opt-level = "s"
+[profile.release.package.http]
+opt-level = "z"
+[profile.release.package.tungstenite]
+opt-level = "z"
+[profile.release.package.rfd]
+opt-level = "z"
+[profile.release.package.codespan-reporting]
+opt-level = "s"
+[profile.release.package.image]
+opt-level = "s"
+# FBX files, read once each.
+[profile.release.package.ufbx]
+opt-level = "s"
+# `png` stays at opt-level 3: it is the per-frame PNG encoder of `bae render` / the render
+# queue (adaptive filtering is ~3.5× slower at "s": 13.8 vs 4.3 ms per 1080p frame) and
+# decodes PNG-sequence footage per frame. No measurable size change (docs/perf.md).
+# Plugin manifests (bae-plugin, read once per plugin load): TOML parser and semver.
+[profile.release.package.toml]
+opt-level = "s"
+[profile.release.package.toml_parser]
+opt-level = "s"
+[profile.release.package.toml_writer]
+opt-level = "s"
+[profile.release.package.toml_datetime]
+opt-level = "s"
+[profile.release.package.serde_spanned]
+opt-level = "s"
+[profile.release.package.winnow]
+opt-level = "s"
+[profile.release.package.semver]
+opt-level = "s"
+# Audio tag parsing when a file is opened (symphonia-metadata); not the decode loop.
+[profile.release.package.regex-lite]
+opt-level = "s"
+# Audio decoding (symphonia): a few kilobytes per video frame of compressed audio,
+# far below real time either way; the audio thread reads ahead of playback.
+[profile.release.package.symphonia]
+opt-level = "s"
+[profile.release.package.symphonia-core]
+opt-level = "s"
+[profile.release.package.symphonia-common]
+opt-level = "s"
+[profile.release.package.symphonia-metadata]
+opt-level = "s"
+[profile.release.package.symphonia-format-isomp4]
+opt-level = "s"
+[profile.release.package.symphonia-format-riff]
+opt-level = "s"
+[profile.release.package.symphonia-codec-aac]
+opt-level = "s"
+[profile.release.package.symphonia-codec-pcm]
+opt-level = "s"
+[profile.release.package.symphonia-bundle-mp3]
+opt-level = "s"
+[profile.release.package.symphonia-bundle-flac]
+opt-level = "s"
+# Window and input events: a handful per frame, the frame time is the renderer's.
+[profile.release.package.winit]
+opt-level = "s"
+# Accessibility tree for screen readers: built only while an assistive technology
+# asks for it (egui-winit's AccessKit adapter), not on the frame path otherwise.
+[profile.release.package.accesskit]
+opt-level = "s"
+[profile.release.package.accesskit_consumer]
+opt-level = "s"
+[profile.release.package.accesskit_winit]
+opt-level = "s"
+[profile.release.package.accesskit_macos]
+opt-level = "s"
+[profile.release.package.accesskit_windows]
+opt-level = "s"
+
+# Benchmarks: release code generation plus line tables for profilers.
+[profile.bench]
+inherits = "release"
+debug = "line-tables-only"
+strip = false
+
+# Release with symbols kept, used by `cargo xtask size` for cargo-bloat breakdowns.
+[profile.size-analysis]
+inherits = "release"
+strip = false

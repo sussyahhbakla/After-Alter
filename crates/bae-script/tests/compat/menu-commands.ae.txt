@@ -1,0 +1,88 @@
+3781 Create Shapes from Text @text: +new1 {label 8, kind ADBE Vector Layer, anchorPoint 0,0,0, position 200,150,0, contents Group(Shape - Group;Graphic - Stroke;Graphic - Fill);Group(Shape - Group;Graphic - Stroke;Graphic - Fill);Group(Shape - Group;Shape - Group;Filter - Merge;Graphic - Stroke;Graphic - Fill);Group(Shape - Group;Graphic - Stroke;Graphic - Fill);Group(Shape - Group;Shape - Group;Filter - Merge;Graphic - Stroke;Graphic - Fill);Group(Shape - Group;Graphic - Stroke;Graphic - Fill);Group(Shape - Group;Shape - Group;Filter - Merge;Graphic - Stroke;Graphic - Fill);Group(Shape - Group;Graphic - Stroke;Graphic - Fill)} | text {enabled true > false} | order new1/text/shape/solid/pre | selected new1 | comp 400x300 4 work 0+4 at 1
+2933 Create Masks from Text @text: +new1 {label 1, kind ADBE AV Layer, anchorPoint 200,150,0, position 200,150,0, masks Mask :18 8c;Mask :18 18c;Mask :18 9c;Mask :18 8c;Mask :18 18c;Mask :18 9c;Mask :18 8c;Mask :18 13c;Mask :18 14c;Mask :18 8c;Mask :18 33c;} | text {enabled true > false} | order new1/text/shape/solid/pre | selected new1 | items +1 | comp 400x300 4 work 0+4 at 1
+2767 Null Object @solid: +new1 {label 1, kind ADBE AV Layer, anchorPoint 0,0,0, position 200,150,0, opacity 0} | order text/shape/new1/solid/pre | selected new1 | items +1 | comp 400x300 4 work 0+4 at 1
+2767 Null Object @nothing: +new1 {label 1, kind ADBE AV Layer, anchorPoint 0,0,0, position 200,150,0, opacity 0} | order new1/text/shape/solid/pre | selected new1 | items +1 | comp 400x300 4 work 0+4 at 1
+3736 Shape Layer @solid: +new1 {label 8, kind ADBE Vector Layer, anchorPoint 0,0,0, position 200,150,0} | order text/shape/new1/solid/pre | selected new1 | comp 400x300 4 work 0+4 at 1
+2279 Adjustment Layer @nothing: +new1 {adjustmentLayer true, label 5, kind ADBE AV Layer, anchorPoint 200,150,0, position 200,150,0} | order new1/text/shape/solid/pre | selected new1 | items +1 | comp 400x300 4 work 0+4 at 1
+2279 Adjustment Layer @solid: +new1 {adjustmentLayer true, label 5, kind ADBE AV Layer, anchorPoint 200,150,0, position 200,150,0} | order text/shape/new1/solid/pre | selected new1 | items +1 | comp 400x300 4 work 0+4 at 1
+2367 New Mask @solid: solid {masks Mask 1:13 4c;Mask 2:13 4c; > Mask 1:13 4c;Mask 2:13 4c;Mask 3:13 4c;} | order text/shape/solid/pre | selected solid .Mask 3 | comp 400x300 4 work 0+4 at 1
+2448 Reset Mask @mask: order text/shape/solid/pre | selected solid .Mask 1 | comp 400x300 4 work 0+4 at 1
+2368 Remove Mask @mask: solid {masks Mask 1:13 4c;Mask 2:13 4c; > Mask 2:13 4c;} | order text/shape/solid/pre | selected solid | comp 400x300 4 work 0+4 at 1
+2369 Remove All Masks @solid: solid {masks Mask 1:13 4c;Mask 2:13 4c; > } | order text/shape/solid/pre | selected solid | comp 400x300 4 work 0+4 at 1
+2443 Mask Subtract @mask: solid {masks Mask 1:13 4c;Mask 2:13 4c; > Mask 1:14 4c;Mask 2:13 4c;} | order text/shape/solid/pre | selected solid .Mask 1 | comp 400x300 4 work 0+4 at 1
+2052 Mask Inverted @mask: solid {masks Mask 1:13 4c;Mask 2:13 4c; > Mask 1:13i 4c;Mask 2:13 4c;} | order text/shape/solid/pre | selected solid .Mask 1 | comp 400x300 4 work 0+4 at 1
+2454 Mask Locked @mask: solid {masks Mask 1:13 4c;Mask 2:13 4c; > Mask 1:13l 4c;Mask 2:13 4c;} | order text/shape/solid/pre | selected solid | comp 400x300 4 work 0+4 at 1
+2455 Lock Other Masks @mask: solid {masks Mask 1:13 4c;Mask 2:13 4c; > Mask 1:13 4c;Mask 2:13l 4c;} | order text/shape/solid/pre | selected solid .Mask 1 | comp 400x300 4 work 0+4 at 1
+3053 RotoBezier @mask: solid {masks Mask 1:13 4c;Mask 2:13 4c; > Mask 1:13r 4c;Mask 2:13 4c;} | order text/shape/solid/pre | selected solid .Mask 1 | comp 400x300 4 work 0+4 at 1
+2374 Closed @mask: order text/shape/solid/pre | selected solid .Mask 1 | comp 400x300 4 work 0+4 at 1
+3741 Group Shapes @groups: shape {contents Part 1(Shape - Rect;Graphic - Fill);Part 2(Shape - Rect;Graphic - Fill) > Group(Part 1(Shape - Rect;Graphic - Fill);Part 2(Shape - Rect;Graphic - Fill))} | order text/shape/solid/pre | selected shape .Group | comp 400x300 4 work 0+4 at 1
+3742 Ungroup Shapes @group: shape {contents Part 1(Shape - Rect;Graphic - Fill);Part 2(Shape - Rect;Graphic - Fill) > Shape - Rect;Graphic - Fill;Part 2(Shape - Rect;Graphic - Fill)} | order text/shape/solid/pre | selected shape .Graphic - Fill .Shape - Rect | comp 400x300 4 work 0+4 at 1
+2044 Draft @two: text {quality 4614 > 4613} | solid {quality 4614 > 4613} | order text/shape/solid/pre | selected text solid | comp 400x300 4 work 0+4 at 1
+2042 Wireframe @solid: solid {quality 4614 > 4612} | order text/shape/solid/pre | selected solid | comp 400x300 4 work 0+4 at 1
+10208 Bicubic @solid: solid {samplingQuality 4812 > 4813} | order text/shape/solid/pre | selected solid | comp 400x300 4 work 0+4 at 1
+2054 Hide Other Video @solid: text {enabled true > false} | shape {enabled true > false} | pre {enabled true > false} | order text/shape/solid/pre | selected solid | comp 400x300 4 work 0+4 at 1
+10451 Disable Expressions @solid: solid {opacity 60 expr 50 + time * 10 true > 100 expr 50 + time * 10 false} | order text/shape/solid/pre | selected solid | comp 400x300 4 work 0+4 at 1
+2113 Shy @two: text {shy false > true} | solid {shy false > true} | order text/shape/solid/pre | selected text solid | comp 400x300 4 work 0+4 at 1
+2114 Lock @solid: solid {locked false > true} | order text/shape/solid/pre | selected  | comp 400x300 4 work 0+4 at 1
+2059 Video @two: text {enabled true > false} | solid {enabled true > false} | order text/shape/solid/pre | selected text solid | comp 400x300 4 work 0+4 at 1
+2566 Solo @solid: solid {solo false > true} | order text/shape/solid/pre | selected solid | comp 400x300 4 work 0+4 at 1
+2062 Effect @solid: solid {effectsActive true > false} | order text/shape/solid/pre | selected solid | comp 400x300 4 work 0+4 at 1
+2160 Collapse @pre: pre {collapseTransformation false > true} | order text/shape/solid/pre | selected pre | comp 400x300 4 work 0+4 at 1
+2605 Reset @solid: order text/shape/solid/pre | selected solid | comp 400x300 4 work 0+4 at 1
+3766 Flip Horizontal @two: text {scale 100,100,100 > -100,100,100} | solid {scale 3k 0=50,50,100/22 1=100,100,100/22 3=80,20,100/22 > 3k 0=50,50,100/22 1=-100,100,100/22 3=80,20,100/22} | order text/shape/solid/pre | selected text solid | comp 400x300 4 work 0+4 at 1
+3767 Flip Vertical @shape: shape {scale 100,100,100 > 100,-100,100} | order text/shape/solid/pre | selected shape | comp 400x300 4 work 0+4 at 1
+3819 Center In View @pre: order text/shape/solid/pre | selected pre | comp 400x300 4 work 0+4 at 1
+10312 Center Anchor Point @text: text {anchorPoint 0,0,0 > 95.283,-14.082,0, position 200,150,0 > 295.283,135.918,0} | order text/shape/solid/pre | selected text | comp 400x300 4 work 0+4 at 1
+2156 Fit to Comp @pre: pre {scale 100,100,100 > 400,500,100} | order text/shape/solid/pre | selected pre | comp 400x300 4 work 0+4 at 1
+2732 Fit to Comp Width @pre: pre {scale 100,100,100 > 400,400,100} | order text/shape/solid/pre | selected pre | comp 400x300 4 work 0+4 at 1
+2733 Fit to Comp Height @pre: pre {scale 100,100,100 > 500,500,100} | order text/shape/solid/pre | selected pre | comp 400x300 4 work 0+4 at 1
+2153 Enable Time Remapping @pre: pre {timeRemapEnabled false > true} | order text/shape/solid/pre | selected pre | comp 400x300 4 work 0+4 at 1
+2135 Time-Reverse Layer @solid: solid {startTime 0 > 4, inPoint 0 > 4, outPoint 4 > 0, stretch 100 > -100, scale 3k 0=50,50,100/22 1=100,100,100/22 3=80,20,100/22 > 3k 4=50,50,100/22 3=100,100,100/22 1=80,20,100/22} | order text/shape/solid/pre | selected solid | comp 400x300 4 work 0+4 at 1
+3695 Freeze Frame @pre: pre {timeRemapEnabled false > true} | order text/shape/solid/pre | selected pre | comp 400x300 4 work 0+4 at 1
+4027 Freeze On Last Frame @pre: pre {timeRemapEnabled false > true} | order text/shape/solid/pre | selected pre | comp 400x300 4 work 0+4 at 1
+2291 Frame Mix @pre: pre {frameBlendingType 4012 > 4013} | order text/shape/solid/pre | selected pre | comp 400x300 4 work 0+4 at 1
+2541 3D Layer @two: text {threeDLayer false > true} | solid {threeDLayer false > true} | order text/shape/solid/pre | selected text solid | comp 400x300 4 work 0+4 at 1
+3081 Guide Layer @solid: solid {guideLayer false > true} | order text/shape/solid/pre | selected solid | comp 400x300 4 work 0+4 at 1
+2157 Add Marker @solid: solid {markers 0 > 1} | order text/shape/solid/pre | selected solid | comp 400x300 4 work 0+4 at 1
+2190 Preserve Transparency @solid: solid {preserveTransparency false > true} | order text/shape/solid/pre | selected solid | comp 400x300 4 work 0+4 at 1
+2781 Next Blending Mode @solid: solid {blendingMode NORMAL > DISSOLVE} | order text/shape/solid/pre | selected solid | comp 400x300 4 work 0+4 at 1
+2782 Previous Blending Mode @solid: solid {blendingMode NORMAL > LUMINESCENT_PREMUL} | order text/shape/solid/pre | selected solid | comp 400x300 4 work 0+4 at 1
+2016 Bring to Front @solid: order solid/text/shape/pre | selected solid | comp 400x300 4 work 0+4 at 1
+2018 Bring Forward @solid: order text/solid/shape/pre | selected solid | comp 400x300 4 work 0+4 at 1
+2019 Send Backward @text: order shape/text/solid/pre | selected text | comp 400x300 4 work 0+4 at 1
+2017 Send to Back @text: order shape/solid/pre/text | selected text | comp 400x300 4 work 0+4 at 1
+2072 Remove All effects @solid: solid {effects Slider Control;Gaussian Blur 2 > } | order text/shape/solid/pre | selected solid | comp 400x300 4 work 0+4 at 1
+2701 Set Keyframe @position: solid {position 200,150,0 > 1k 1=200,150,0/22} | order text/shape/solid/pre | selected solid .Position[1] | comp 400x300 4 work 0+4 at 1
+2226 Toggle Hold @keys: solid {scale 3k 0=50,50,100/22 1=100,100,100/22 3=80,20,100/22 > 3k 0=50,50,100/24 1=100,100,100/24 3=80,20,100/22} | order text/shape/solid/pre | selected solid .Scale[1,2] | comp 400x300 4 work 0+4 at 1
+2509 Easy Ease @keys: solid {scale 3k 0=50,50,100/22 1=100,100,100/22 3=80,20,100/22 > 3k 0=50,50,100/33 1=100,100,100/33 3=80,20,100/22} | order text/shape/solid/pre | selected solid .Scale[1,2] | comp 400x300 4 work 0+4 at 1
+2510 Easy Ease In @keys: solid {scale 3k 0=50,50,100/22 1=100,100,100/22 3=80,20,100/22 > 3k 0=50,50,100/32 1=100,100,100/32 3=80,20,100/22} | order text/shape/solid/pre | selected solid .Scale[1,2] | comp 400x300 4 work 0+4 at 1
+4215 Exponential Scale @keys: solid {scale 3k 0=50,50,100/22 1=100,100,100/22 3=80,20,100/22 > 52k 0=50,50,100/22 3=80,20,100/22} | order text/shape/solid/pre | selected solid .Scale[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51] | comp 400x300 4 work 0+4 at 1
+3693 Time-Reverse Keyframes @keys: solid {scale 3k 0=50,50,100/22 1=100,100,100/22 3=80,20,100/22 > 3k 0=100,100,100/22 1=50,50,100/22 3=80,20,100/22} | order text/shape/solid/pre | selected solid .Scale[1,2] | comp 400x300 4 work 0+4 at 1
+2639 Convert Expression to Keyframes @opacity: solid {opacity 60 expr 50 + time * 10 true > 100k 0=50/33 3.96=89.6/33 expr 50 + time * 10 false} | order text/shape/solid/pre | selected solid .Opacity[1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16,17,18,19,20,21,22,23,24,25,26,27,28,29,30,31,32,33,34,35,36,37,38,39,40,41,42,43,44,45,46,47,48,49,50,51,52,53,54,55,56,57,58,59,60,61,62,63,64,65,66,67,68,69,70,71,72,73,74,75,76,77,78,79,80,81,82,83,84,85,86,87,88,89,90,91,92,93,94,95,96,97,98,99,100] | comp 400x300 4 work 0+4 at 1
+3764 Separate Dimensions @position: solid {position 200,150,0 > 200,150,0 separated} | order text/shape/solid/pre | selected solid .Position_0 .Position_1 | comp 400x300 4 work 0+4 at 1
+3737 Per-character 3D @text: text {threeDLayer false > true, threeDPerChar false > true} | order text/shape/solid/pre | selected text | comp 400x300 4 work 0+4 at 1
+3020 Animate Position @text: text {animators  > (Text Selector)} | order text/shape/solid/pre | selected text .Text Position 3D .Text Selector | comp 400x300 4 work 0+4 at 1
+3042 Animate Opacity @text: text {animators  > (Text Selector)} | order text/shape/solid/pre | selected text .Text Opacity .Text Selector | comp 400x300 4 work 0+4 at 1
+3698 Animate Blur @text: text {animators  > (Text Selector)} | order text/shape/solid/pre | selected text .Text Blur .Text Selector | comp 400x300 4 work 0+4 at 1
+3041 Wiggly @text: text {animators  > (Text Wiggly Selector)} | order text/shape/solid/pre | selected text .Text Wiggly Selector | comp 400x300 4 work 0+4 at 1
+21 Clear @text: -text | order shape/solid/pre | selected  | comp 400x300 4 work 0+4 at 1
+21 Clear @mask: solid {masks Mask 1:13 4c;Mask 2:13 4c; > Mask 2:13 4c;} | order text/shape/solid/pre | selected solid | comp 400x300 4 work 0+4 at 1
+21 Clear @effect: solid {effects Slider Control;Gaussian Blur 2 > Gaussian Blur 2} | order text/shape/solid/pre | selected solid | comp 400x300 4 work 0+4 at 1
+21 Clear @keys: solid {scale 3k 0=50,50,100/22 1=100,100,100/22 3=80,20,100/22 > 1k 3=80,20,100/22} | order text/shape/solid/pre | selected solid | comp 400x300 4 work 0+4 at 1
+21 Clear @group: shape {contents Part 1(Shape - Rect;Graphic - Fill);Part 2(Shape - Rect;Graphic - Fill) > Part 2(Shape - Rect;Graphic - Fill)} | order text/shape/solid/pre | selected shape | comp 400x300 4 work 0+4 at 1
+2080 Duplicate @two: +new1 {label 1, kind ADBE Text Layer, anchorPoint 0,0,0, position 200,150,0} | +new2 {label 1, kind ADBE AV Layer, anchorPoint 50,40,0, position 200,150,0, scale 3k 0=50,50,100/22 1=100,100,100/22 3=80,20,100/22, opacity 60 expr 50 + time * 10 true, masks Mask 1:13 4c;Mask 2:13 4c;, effects Slider Control;Gaussian Blur 2} | order new1/text/shape/new2/solid/pre | selected new2 new1 | comp 400x300 4 work 0+4 at 1
+2080 Duplicate @mask: solid {masks Mask 1:13 4c;Mask 2:13 4c; > Mask 1:13 4c;Mask 3:13 4c;Mask 2:13 4c;} | order text/shape/solid/pre | selected solid .Mask 3 | comp 400x300 4 work 0+4 at 1
+2080 Duplicate @effect: solid {effects Slider Control;Gaussian Blur 2 > Slider Control;Slider Control;Gaussian Blur 2} | order text/shape/solid/pre | selected solid .Slider Control | comp 400x300 4 work 0+4 at 1
+2080 Duplicate @group: shape {contents Part 1(Shape - Rect;Graphic - Fill);Part 2(Shape - Rect;Graphic - Fill) > Part 3(Shape - Rect;Graphic - Fill);Part 1(Shape - Rect;Graphic - Fill);Part 2(Shape - Rect;Graphic - Fill)} | order text/shape/solid/pre | selected shape .Part 3 | comp 400x300 4 work 0+4 at 1
+2158 Split Layer @two: +new1 {label 1, inPoint 1, kind ADBE Text Layer, anchorPoint 0,0,0, position 200,150,0} | text {outPoint 4 > 1} | +new2 {label 1, inPoint 1, kind ADBE AV Layer, anchorPoint 50,40,0, position 200,150,0, scale 3k 0=50,50,100/22 1=100,100,100/22 3=80,20,100/22, opacity 60 expr 50 + time * 10 true, masks Mask 1:13 4c;Mask 2:13 4c;, effects Slider Control;Gaussian Blur 2} | solid {outPoint 4 > 1} | order new1/text/shape/new2/solid/pre | selected new2 new1 | comp 400x300 4 work 0+4 at 1
+2613 Lift Work Area @solid: -solid | order text/shape/pre | selected  | comp 400x300 4 work 0+4 at 1
+2614 Extract Work Area @solid: -solid | order text/shape/pre | selected  | comp 400x300 4 work 0+4 at 1
+23 Select All @nothing: order text/shape/solid/pre | selected text shape solid pre | comp 400x300 4 work 0+4 at 1
+2004 Deselect All @two: order text/shape/solid/pre | selected  | comp 400x300 4 work 0+4 at 1
+2436 Select Label Group @solid: order text/shape/solid/pre | selected solid text | comp 400x300 4 work 0+4 at 1
+2012 Set Poster Time @nothing: order text/shape/solid/pre | selected  | comp 400x300 4 work 0+4 at 1
+2360 Trim Comp to Work Area @nothing: order text/shape/solid/pre | selected  | comp 400x300 4 work 0+4 at 1
+4170 Crop Comp to Selected Layer Bounds @solid: text {position 200,150,0 > 40,30,0} | shape {position 200,150,0 > 40,30,0} | solid {position 200,150,0 > 40,30,0} | pre {position 200,150,0 > 40,30,0} | order text/shape/solid/pre | selected  | comp 40x40 4 work 0+4 at 1
+2161 Add to Render Queue @nothing: order text/shape/solid/pre | selected  | queued +1 | comp 400x300 4 work 0+4 at 1
+4153 Protected Region @nothing: order text/shape/solid/pre | selected  | comp 400x300 4 work 0+4 at 1
+2139 New Folder @nothing: order text/shape/solid/pre | selected  | items +1 | comp 400x300 4 work 0+4 at 1

@@ -1,0 +1,2298 @@
+# @match_name, English name, category (tab-separated)
+# id, English label, Chinese label, kind, typed default, match name (+ generated, - none), flags
+# slider: valid min/max, slider min/max, precision, integer, display. Popup options are separated by |.
+@ADBE 3D Glasses2	3D Glasses	Perspective
+1	Left View	左视图	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+2	Right View	右视图	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+3	Scene Convergence	场景融合	slider -32768.0 32768.0 -100.0 100.0 1 false none	float 0.0	+	-
+7	Vertical Alignment	垂直对齐	slider -32768.0 32768.0 -100.0 100.0 1 false none	float 0.0	+	-
+8	Units	单位	popup Pixels|% of Source	int 1	+	-
+4	Swap Left-Right	左右互换	checkbox	bool false	+	-
+5	3D View	3D 视图	popup Stereo Pair (Side by Side)|Over Under|Interlace Upper L Lower R|Difference|(-|Red Green LR|Red Blue LR|(-|Balanced Red Green LR|Balanced Red Blue LR|(-|Balanced Colored Red Blue	int 1	+	-
+6	Balance	平衡	slider 0.0 50.0 0.0 50.0 1 false none	float 8.0	+	-
+@ADBE 3D Tracker	3D Camera Tracker	Perspective
+1			display	-	+	-
+11			display	-	+	-
+403	Shot Type	拍摄类型	popup Fixed Angle of View|Variable Zoom|(-|Specify Angle of View	int 1	+	{"cannot_animate":true,"cannot_time_vary":true}
+414	Horizontal Angle of View	水平视角	slider 0.0 180.0 0.0 180.0 2 false degrees	float 0.0	+	{"cannot_animate":true,"cannot_time_vary":true}
+405	Show Track Points	显示轨迹点	popup 2D Source|3D Solved	int 2	+	{"cannot_animate":true,"cannot_time_vary":true}
+406	Render Track Points	渲染跟踪点	checkbox	bool false	+	{"cannot_animate":true,"cannot_time_vary":true}
+407	Track Point Size	跟踪点大小	slider 0.0 10000.0 0.0 200.0 1 false percent	float 100.0	+	-
+409	Target Size	目标大小	slider 0.0 10000.0 0.0 200.0 1 false percent	float 100.0	+	-
+400			display	-	+	-
+24	Advanced	高级	group_start	-	+	-
+410	Solve Method	解决方法	popup Auto Detect|(-|Typical|Mostly Flat Scene|Tripod Pan	int 1	+	{"cannot_animate":true,"cannot_time_vary":true}
+313	Average Error: -	平均误差: -	display	-	+	-
+314			display	-	+	-
+311	Average Error: %.2f pixels	平均误差: %.2f 像素	display	-	+	-
+312			display	-	+	-
+36	Detailed Analysis	详细分析	checkbox	bool false	+	{"cannot_animate":true,"cannot_time_vary":true}
+306	Auto-delete Points Across Time	跨时间自动删除点	checkbox	bool true	+	{"cannot_animate":true,"cannot_time_vary":true}
+26	Hide Warning Banner	隐藏警告横幅	checkbox	bool false	+	{"cannot_animate":true,"cannot_time_vary":true}
+25			group_end	-	+	-
+305	AnalysisDeletedTrackPoints	AnalysisDeletedTrackPoints	arbitrary_data	bytes	+	-
+@ADBE ATG Extract	Inner/Outer Key	Keying
+1	Foreground (Inside)	前景（内部）	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+2	Additional Foreground	其他前景	group_start	-	+	-
+3	Foreground 2	前景 2	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+4	Foreground 3	前景 3	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+5	Foreground 4	前景 4	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+6	Foreground 5	前景 5	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+7	Foreground 6	前景 6	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+8	Foreground 7	前景 7	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+9	Foreground 8	前景 8	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+10	Foreground 9	前景 9	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+11	Foreground 10	前景 10	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+12			group_end	-	+	-
+13	Background (Outside)	背景（外部）	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+14	Additional Background	其他背景	group_start	-	+	-
+15	Background 2	背景 2	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+16	Background 3	背景 3	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+17	Background 4	背景 4	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+18	Background 5	背景 5	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+19	Background 6	背景 6	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+20	Background 7	背景 7	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+21	Background 8	背景 8	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+22	Background 9	背景 9	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+23	Background 10	背景 10	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+24			group_end	-	+	-
+25	Single Mask Highlight Radius	单个蒙版高光半径	slider 1.0 1000.0 1.0 25.0 0 false none	float 5.0	+	-
+26	Cleanup Foreground	清理前景	group_start	-	+	-
+27	Cleanup 1	清理 1	group_start	-	+	-
+28	Path	路径	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+29	Brush Radius	画笔半径	slider 1.0 1000.0 1.0 50.0 1 false none	float 5.0	+	-
+30	Brush Pressure	画笔压力	slider 0.0 1.0 0.0 1.0 1 false fraction	float 0.5	+	-
+31			group_end	-	+	-
+32	Cleanup 2	清理 2	group_start	-	+	-
+33	Path	路径	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+34	Brush Radius	画笔半径	slider 1.0 1000.0 1.0 50.0 1 false none	float 5.0	+	-
+35	Brush Pressure	画笔压力	slider 0.0 1.0 0.0 1.0 1 false fraction	float 0.5	+	-
+36			group_end	-	+	-
+37	Cleanup 3	清理 3	group_start	-	+	-
+38	Path	路径	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+39	Brush Radius	画笔半径	slider 1.0 1000.0 1.0 50.0 1 false none	float 5.0	+	-
+40	Brush Pressure	画笔压力	slider 0.0 1.0 0.0 1.0 1 false fraction	float 0.5	+	-
+41			group_end	-	+	-
+42	Cleanup 4	清理 4	group_start	-	+	-
+43	Path	路径	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+44	Brush Radius	画笔半径	slider 1.0 1000.0 1.0 50.0 1 false none	float 5.0	+	-
+45	Brush Pressure	画笔压力	slider 0.0 1.0 0.0 1.0 1 false fraction	float 0.5	+	-
+46			group_end	-	+	-
+47	Cleanup 5	清理 5	group_start	-	+	-
+48	Path	路径	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+49	Brush Radius	画笔半径	slider 1.0 1000.0 1.0 50.0 1 false none	float 5.0	+	-
+50	Brush Pressure	画笔压力	slider 0.0 1.0 0.0 1.0 1 false fraction	float 0.5	+	-
+51			group_end	-	+	-
+52	Cleanup 6	清理 6	group_start	-	+	-
+53	Path	路径	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+54	Brush Radius	画笔半径	slider 1.0 1000.0 1.0 50.0 1 false none	float 5.0	+	-
+55	Brush Pressure	画笔压力	slider 0.0 1.0 0.0 1.0 1 false fraction	float 0.5	+	-
+56			group_end	-	+	-
+57	Cleanup 7	清理 7	group_start	-	+	-
+58	Path	路径	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+59	Brush Radius	画笔半径	slider 1.0 1000.0 1.0 50.0 1 false none	float 5.0	+	-
+60	Brush Pressure	画笔压力	slider 0.0 1.0 0.0 1.0 1 false fraction	float 0.5	+	-
+61			group_end	-	+	-
+62	Cleanup 8	清理 8	group_start	-	+	-
+63	Path	路径	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+64	Brush Radius	画笔半径	slider 1.0 1000.0 1.0 50.0 1 false none	float 5.0	+	-
+65	Brush Pressure	画笔压力	slider 0.0 1.0 0.0 1.0 1 false fraction	float 0.5	+	-
+66			group_end	-	+	-
+67			group_end	-	+	-
+68	Cleanup Background	清理背景	group_start	-	+	-
+69	Cleanup 1	清理 1	group_start	-	+	-
+70	Path	路径	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+71	Brush Radius	画笔半径	slider 1.0 1000.0 1.0 50.0 1 false none	float 5.0	+	-
+72	Brush Pressure	画笔压力	slider 0.0 1.0 0.0 1.0 1 false fraction	float 0.5	+	-
+73			group_end	-	+	-
+74	Cleanup 2	清理 2	group_start	-	+	-
+75	Path	路径	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+76	Brush Radius	画笔半径	slider 1.0 1000.0 1.0 50.0 1 false none	float 5.0	+	-
+77	Brush Pressure	画笔压力	slider 0.0 1.0 0.0 1.0 1 false fraction	float 0.5	+	-
+78			group_end	-	+	-
+79	Cleanup 3	清理 3	group_start	-	+	-
+80	Path	路径	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+81	Brush Radius	画笔半径	slider 1.0 1000.0 1.0 50.0 1 false none	float 5.0	+	-
+82	Brush Pressure	画笔压力	slider 0.0 1.0 0.0 1.0 1 false fraction	float 0.5	+	-
+83			group_end	-	+	-
+84	Cleanup 4	清理 4	group_start	-	+	-
+85	Path	路径	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+86	Brush Radius	画笔半径	slider 1.0 1000.0 1.0 50.0 1 false none	float 5.0	+	-
+87	Brush Pressure	画笔压力	slider 0.0 1.0 0.0 1.0 1 false fraction	float 0.5	+	-
+88			group_end	-	+	-
+89	Cleanup 5	清理 5	group_start	-	+	-
+90	Path	路径	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+91	Brush Radius	画笔半径	slider 1.0 1000.0 1.0 50.0 1 false none	float 5.0	+	-
+92	Brush Pressure	画笔压力	slider 0.0 1.0 0.0 1.0 1 false fraction	float 0.5	+	-
+93			group_end	-	+	-
+94	Cleanup 6	清理 6	group_start	-	+	-
+95	Path	路径	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+96	Brush Radius	画笔半径	slider 1.0 1000.0 1.0 50.0 1 false none	float 5.0	+	-
+97	Brush Pressure	画笔压力	slider 0.0 1.0 0.0 1.0 1 false fraction	float 0.5	+	-
+98			group_end	-	+	-
+99	Cleanup 7	清理 7	group_start	-	+	-
+100	Path	路径	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+101	Brush Radius	画笔半径	slider 1.0 1000.0 1.0 50.0 1 false none	float 5.0	+	-
+102	Brush Pressure	画笔压力	slider 0.0 1.0 0.0 1.0 1 false fraction	float 0.5	+	-
+103			group_end	-	+	-
+104	Cleanup 8	清理 8	group_start	-	+	-
+105	Path	路径	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+106	Brush Radius	画笔半径	slider 1.0 1000.0 1.0 50.0 1 false none	float 5.0	+	-
+107	Brush Pressure	画笔压力	slider 0.0 1.0 0.0 1.0 1 false fraction	float 0.5	+	-
+108			group_end	-	+	-
+109			group_end	-	+	-
+110	Edge Thin	薄化边缘	slider -100.0 100.0 0.0 5.0 1 false none	float 0.0	+	-
+111	Edge Feather	羽化边缘	slider 0.0 100.0 0.0 10.0 1 false none	float 0.0	+	-
+112	Edge Threshold	边缘阈值	slider 0.0 1.0 0.0 1.0 1 false pixels	float 0.0	+	-
+113	Invert Extraction	反转提取	checkbox	bool false	+	-
+114	Blend with Original	与原始图像混合	slider 0.0 1.0 0.0 1.0 1 false fraction	float 0.0	+	-
+@ADBE Apply Color LUT2	Apply Color LUT	Utility
+1	<LUT not set>	<未设置 LUT>	arbitrary_data	bytes	+	-
+2			button	-	+	-
+@ADBE Arithmetic	Arithmetic	Channel
+1	Operator	运算符	popup And|Or|Xor|Add|Subtract|Difference|Min|Max|Block Above|Block Below|Slice|Multiply|Screen	int 3	+	-
+2	Red Value	红色值	slider 0.0 255.0 0.0 255.0 2 false none	float 0.0	+	-
+3	Green Value	绿色值	slider 0.0 255.0 0.0 255.0 2 false none	float 0.0	+	-
+4	Blue Value	蓝色值	slider 0.0 255.0 0.0 255.0 2 false none	float 0.0	+	-
+5	Clipping	剪切	checkbox	bool true	+	-
+@ADBE Aud BT	Bass & Treble	Audio
+1	Bass	低音	slider -100.0 100.0 -100.0 100.0 2 false none	float 0.0	+	-
+2	Treble	高音	slider -100.0 100.0 -100.0 100.0 2 false none	float 0.0	+	-
+@ADBE Aud Compressor	Compressor	Audio
+1	Threshold (dB)	阈值 (dB)	slider -60.0 0.0 -60.0 0.0 2 false none	float -16.0	+	-
+2	Ratio (x:1)	比率 (x:1)	slider 0.4 30.0 0.4 30.0 2 false none	float 3.0	+	-
+3	Knee (db)	转折 (db)	slider 0.0 30.0 0.0 30.0 2 false none	float 15.0	+	-
+4	Attack (ms)	触发 (ms)	slider 0.0 400.0 0.0 400.0 2 false none	float 6.0	+	-
+5	Release (ms)	释放 (ms)	slider 1.0 4000.0 1.0 4000.0 2 false none	float 440.0	+	-
+6	Auto Release	自动释放	checkbox	bool true	+	-
+7	Makeup Gain (dB)	补偿增益 (dB)	slider -30.0 30.0 -30.0 30.0 2 false none	float 0.0	+	-
+8	Output Limit (dB)	输出限值 (dB)	slider -30.0 0.0 -30.0 0.0 2 false none	float -1.0	+	-
+@ADBE Aud Delay	Delay	Audio
+1	Delay Time (milliseconds)	延迟时间（毫秒）	slider 0.0 5000.0 0.0 5000.0 2 false none	float 500.0	+	-
+2	Delay Amount	延迟量	slider 0.0 1000.0 0.0 1000.0 2 false percent	float 50.0	+	-
+3	Feedback	反馈	slider 0.0 1000.0 0.0 1000.0 2 false percent	float 50.0	+	-
+4	Dry Out	干输出	slider 0.0 400.0 0.0 400.0 2 false percent	float 75.0	+	-
+5	Wet Out	湿输出	slider 0.0 400.0 0.0 400.0 2 false percent	float 75.0	+	-
+@ADBE Aud Distortion	Distortion	Audio
+9	Amp	放大	group_start	-	+	-
+8	Type	类型	popup Soft Clip|Hard Clip|Saturation 1|Saturation 2|Tube|Fuzz	int 1	+	-
+2	Drive	驱动	slider 0.0 100.0 0.0 100.0 2 false percent	float 25.0	+	-
+3	Gain	增益	slider 0.0 300.0 0.0 300.0 2 false none	float 25.0	+	-
+4	Mix	混合	slider 0.0 100.0 0.0 100.0 2 false percent	float 100.0	+	-
+5	Volume	音量	slider 0.0 100.0 0.0 100.0 2 false none	float 11.0	+	-
+10			group_end	-	+	-
+11	Bitcrusher	比特压缩器	group_start	-	+	-
+6	Resolution (bit)	分辨率（位）	slider 1.0 24.0 1.0 24.0 0 true none	int 24	+	-
+7	Downsample (x)	降低采样率 (x)	slider 1.0 48.0 1.0 48.0 0 true none	int 1	+	-
+12			group_end	-	+	-
+@ADBE Aud Gate	Gate	Audio
+1	Threshold (dB)	阈值 (dB)	slider -60.0 0.0 -60.0 0.0 2 false none	float -60.0	+	-
+2	Attack (ms)	触发 (ms)	slider 0.0 1000.0 0.0 1000.0 2 false none	float 10.0	+	-
+3	Hold (ms)	保持 (ms)	slider 0.0 2500.0 0.0 2500.0 2 false none	float 40.0	+	-
+4	Release (ms)	释放 (ms)	slider 5.0 4000.0 5.0 4000.0 2 false none	float 220.0	+	-
+@ADBE Aud HiLo	High-Low Pass	Audio
+1	Filter Options	滤镜选项	popup High Pass|Low Pass	int 1	+	-
+2	Cutoff Frequency	屏蔽频率	slider 1.0 20000.0 1.0 20000.0 2 false none	float 2000.0	+	-
+3	Dry Out	干输出	slider 0.0 400.0 0.0 400.0 2 false percent	float 0.0	+	-
+4	Wet Out	湿输出	slider 0.0 400.0 0.0 400.0 2 false percent	float 100.0	+	-
+@ADBE Aud Modulator	Modulator	Audio
+1	Modulation Type	调制类型	popup Sine|Triangle	int 1	+	-
+2	Modulation Rate	调制速率	slider 0.0 1000.0 0.0 1000.0 2 false none	float 10.0	+	-
+3	Modulation Depth	调制深度	slider 0.0 100.0 0.0 100.0 2 false percent	float 2.0	+	-
+4	Amplitude Modulation	振幅变调	slider 0.0 100.0 0.0 100.0 2 false percent	float 50.0	+	-
+@ADBE Aud Reverb	Reverb	Audio
+1	Reverb Time (ms)	混响时间（毫秒）	slider 0.0 5000.0 0.0 5000.0 2 false none	float 100.0	+	-
+2	Diffusion	扩散	slider 0.0 100.0 0.0 100.0 2 false percent	float 75.0	+	-
+3	Decay	衰减	slider 0.0 100.0 0.0 100.0 2 false percent	float 25.0	+	-
+4	Brightness	亮度	slider 0.0 100.0 0.0 100.0 2 false percent	float 10.0	+	-
+5	Dry Out	干输出	slider 0.0 400.0 0.0 400.0 2 false percent	float 90.0	+	-
+6	Wet Out	湿输出	slider 0.0 400.0 0.0 400.0 2 false percent	float 10.0	+	-
+@ADBE Aud Reverse	Backwards	Audio
+1	Swap Channels	互换声道	checkbox	bool false	+	-
+@ADBE Aud Stereo Mixer	Stereo Mixer	Audio
+1	Left Level	左声道级别	slider 0.0 400.0 0.0 400.0 2 false percent	float 100.0	+	-
+2	Right Level	右声道级别	slider 0.0 400.0 0.0 400.0 2 false percent	float 100.0	+	-
+3	Left Pan	向左平移	slider -100.0 100.0 -100.0 100.0 2 false percent	float -100.0	+	-
+4	Right Pan	向右平移	slider -100.0 100.0 -100.0 100.0 2 false percent	float 100.0	+	-
+5	Invert Phase	反转相位	checkbox	bool false	+	-
+@ADBE Aud Tone	Tone	Audio
+1	Waveform options	波形选项	popup Sine|Triangle|Saw|Square|White Noise	int 1	+	-
+2	Frequency 1	频率 1	slider 0.0 30000.0 0.0 30000.0 2 false none	float 440.0	+	-
+3	Frequency 2	频率 2	slider 0.0 30000.0 0.0 30000.0 2 false none	float 493.679993	+	-
+4	Frequency 3	频率 3	slider 0.0 30000.0 0.0 30000.0 2 false none	float 554.400024	+	-
+5	Frequency 4	频率 4	slider 0.0 30000.0 0.0 30000.0 2 false none	float 587.400024	+	-
+6	Frequency 5	频率 5	slider 0.0 30000.0 0.0 30000.0 2 false none	float 659.119995	+	-
+7	Level	级别	slider 0.0 100.0 0.0 100.0 2 false percent	float 20.0	+	-
+@ADBE AudSpect	Audio Spectrum	Generate
+1	Audio Layer	音频层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+2	Start Point	起始点	point	vec2 64.0 180.0	+	{"reference_point_default":true}
+3	End Point	结束点	point	vec2 576.0 180.0	+	{"reference_point_default":true}
+4	Path	路径	path	-	+	-
+5	Use Polar Path	使用极坐标路径	checkbox	bool false	+	-
+6	Start Frequency	起始频率	slider 1.0 22050.0 1.0 22050.0 2 false percent	float 20.0	+	-
+7	End Frequency	结束频率	slider 1.0 22050.0 1.0 22050.0 2 false percent	float 2000.0	+	-
+8	Frequency bands	频段	slider 1.0 4096.0 1.0 4096.0 0 true none	int 64	+	-
+9	Maximum Height	最大高度	slider 1.0 32000.0 1.0 32000.0 2 false percent	float 480.0	+	-
+10	Audio Duration (milliseconds)	音频持续时间（毫秒）	slider 0.0 30000.0 0.0 30000.0 2 false none	float 90.0	+	-
+11	Audio Offset (milliseconds)	音频偏移（毫秒）	slider -30000.0 30000.0 -30000.0 30000.0 2 false none	float 0.0	+	-
+12	Thickness	厚度	slider 0.0 4000.0 0.0 4000.0 2 false none	float 3.0	+	-
+13	Softness	柔和度	slider 0.0 1.0 0.0 1.0 2 false percent	float 0.5	+	-
+14	Inside Color	内部颜色	color	color 1.0 0.0 1.0 0.0	+	-
+15	Outside Color	外部颜色	color	color 1.0 0.196078 0.588235 0.196078	+	-
+16	Blend Overlapping Colors	混合叠加颜色	checkbox	bool false	+	-
+17	Hue Interpolation	色相插值	angle	float 0.000458	+	-
+18	Dynamic Hue Phase	动态色相	checkbox	bool true	+	-
+19	Color Symmetry	颜色对称	checkbox	bool true	+	-
+20	Display Options	显示选项	popup Digital|Analog lines|Analog dots	int 1	+	-
+21	Side Options	面选项	popup Side A|Side B|Side A & B	int 3	+	-
+22	Duration Averaging	持续时间平均化	checkbox	bool false	+	-
+23	Composite On Original	在原始图像上合成	checkbox	bool false	+	-
+@ADBE AudWave	Audio Waveform	Generate
+1	Audio Layer	音频层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+2	Start Point	起始点	point	vec2 64.0 180.0	+	{"reference_point_default":true}
+3	End Point	结束点	point	vec2 576.0 180.0	+	{"reference_point_default":true}
+4	Path	路径	path	-	+	-
+5	Displayed Samples	显示的范例	slider 1.0 44100.0 1.0 44100.0 0 true none	int 120	+	-
+6	Maximum Height	最大高度	slider 1.0 4000.0 1.0 4000.0 2 false percent	float 120.0	+	-
+7	Audio Duration (milliseconds)	音频持续时间（毫秒）	slider 0.0 30000.0 0.0 30000.0 2 false none	float 125.0	+	-
+8	Audio Offset (milliseconds)	音频偏移（毫秒）	slider -30000.0 30000.0 -30000.0 30000.0 2 false none	float 0.0	+	-
+9	Thickness	厚度	slider 0.0 4000.0 0.0 4000.0 2 false none	float 3.0	+	-
+10	Softness	柔和度	slider 0.0 1.0 0.0 1.0 2 false percent	float 0.5	+	-
+11	Random Seed (Analog)	随机植入（模拟）	slider 0.0 32000.0 0.0 32000.0 0 true none	int 0	+	-
+12	Inside Color	内部颜色	color	color 1.0 0.0 1.0 0.0	+	-
+13	Outside Color	外部颜色	color	color 1.0 0.196078 0.588235 0.196078	+	-
+14	Waveform Options	波形选项	popup Mono|Left|Right	int 1	+	-
+15	Display Options	显示选项	popup Digital|Analog lines|Analog dots	int 2	+	-
+16	Composite On Original	在原始图像上合成	checkbox	bool false	+	-
+@ADBE Aud_Flange	Flange & Chorus	Audio
+1	Voice Separation Time (ms)	语音分离时间 (ms)	slider 0.0 500.0 0.0 500.0 2 false none	float 3.0	+	-
+2	Voices	语音	slider 0.0 32.0 0.0 32.0 0 true none	int 1	+	-
+3	Modulation Rate	调制速率	slider 0.0 1000.0 0.0 1000.0 2 false none	float 0.3	+	-
+4	Modulation Depth	调制深度	slider 0.0 100.0 0.0 100.0 2 false percent	float 50.0	+	-
+5	Voice Phase Change	语音相变	slider 0.0 360.0 0.0 360.0 2 false none	float 0.0	+	-
+6	Invert Phase	反转相位	checkbox	bool false	+	-
+7	Stereo Voices	立体声	checkbox	bool false	+	-
+8	Dry Out	干输出	slider 0.0 400.0 0.0 400.0 2 false percent	float 50.0	+	-
+9	Wet Out	湿输出	slider 0.0 400.0 0.0 400.0 2 false percent	float 50.0	+	-
+@ADBE BEZMESH	Bezier Warp	Distort
+1	Top Left Vertex	上左顶点	point	vec2 0.0 0.0	+	{"reference_point_default":true}
+2	Top Left Tangent	上左切点	point	vec2 213.312012 0.0	+	{"reference_point_default":true}
+3	Top Right Tangent	上右切点	point	vec2 426.624023 0.0	+	{"reference_point_default":true}
+4	Right Top Vertex	右上顶点	point	vec2 640.0 0.0	+	{"reference_point_default":true}
+5	Right Top Tangent	右上切点	point	vec2 640.0 119.988007	+	{"reference_point_default":true}
+6	Right Bottom Tangent	右下切点	point	vec2 640.0 239.976013	+	{"reference_point_default":true}
+7	Bottom Right Vertex	下右顶点	point	vec2 640.0 360.0	+	{"reference_point_default":true}
+8	Bottom Right Tangent	下右切点	point	vec2 426.624023 360.0	+	{"reference_point_default":true}
+9	Bottom Left Tangent	下左切点	point	vec2 213.312012 360.0	+	{"reference_point_default":true}
+10	Left Bottom Vertex	左下顶点	point	vec2 0.0 360.0	+	{"reference_point_default":true}
+11	Left Bottom Tangent	左下切点	point	vec2 0.0 239.976013	+	{"reference_point_default":true}
+12	Left Top Tangent	左上切点	point	vec2 0.0 119.988007	+	{"reference_point_default":true}
+14	Quality	品质	slider 1.0 10.0 1.0 10.0 0 true none	int 8	+	-
+@ADBE Basic 3D	Basic 3D	Obsolete
+1	Swivel	旋转	angle	float 0.0	+	-
+2	Tilt	倾斜	angle	float 0.0	+	-
+3	Distance to Image	与图像的距离	slider -30000.0 30000.0 -100.0 100.0 1 false percent	float 0.0	+	-
+4	Specular Highlight	镜面高光	checkbox	bool false	+	-
+5	Preview	预览	checkbox	bool false	+	-
+@ADBE Bevel Edges	Bevel Edges	Perspective
+1	Edge Thickness	边缘厚度	slider 0.0 0.5 0.0 0.5 2 false none	float 0.099991	+	-
+2	Light Angle	灯光角度	angle	float -60.0	+	-
+3	Light Color	灯光颜色	color	color 1.0 1.0 1.0 1.0	+	-
+4	Light Intensity	灯光强度	slider 0.0 1.0 0.0 1.0 2 false none	float 0.399994	+	-
+@ADBE Bilateral	Bilateral Blur	Blur & Sharpen
+1	Radius	半径	slider 0.0 30000.0 0.0 30000.0 2 false none	float 25.0	+	-
+2	Threshold	阈值	slider 0.0 200.0 0.0 200.0 2 false none	float 3.0	+	-
+3	Colorize	彩色化	checkbox	bool true	+	-
+@ADBE Blend	Blend	Channel
+1	Blend With Layer	与图层混合	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65537	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+2	Mode	模式	popup Crossfade|Color Only|Tint Only|Darken Only|Lighten Only	int 1	+	-
+3	Blend With Original	与原始图像混合	slider 0.0 1.0 0.0 1.0 2 false percent	float 1.0	+	-
+4	If Layer Sizes Differ	如果图层大小不同	popup Center|Stretch to Fit	int 1	+	-
+@ADBE Block Dissolve	Block Dissolve	Transition
+1	Transition Completion	过渡完成	slider 0.0 100.0 0.0 100.0 0 false percent	float 0.0	+	-
+2	Block Width	块宽度	slider 1.0 32000.0 1.0 127.0 1 false none	float 1.0	+	-
+3	Block Height	块高度	slider 1.0 32000.0 1.0 127.0 1 false none	float 1.0	+	-
+4	Feather	羽化	slider 0.0 32000.0 0.0 100.0 1 false none	float 0.0	+	-
+5	Soft Edges (Best Quality)	柔化边缘（最佳品质）	checkbox	bool true	+	-
+@ADBE Bulge	Bulge	Distort
+1	Horizontal Radius	水平半径	slider 0.0 8000.0 0.0 8000.0 2 false none	float 50.0	+	-
+2	Vertical Radius	垂直半径	slider 0.0 8000.0 0.0 8000.0 2 false none	float 50.0	+	-
+3	Bulge Center	凸出中心	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+4	Bulge Height	凸出高度	slider -4.0 4.0 -4.0 4.0 2 false none	float 1.0	+	-
+5	Taper Radius	锥形半径	slider 0.0 8000.0 0.0 8000.0 2 false none	float 0.0	+	-
+6	Antialiasing (Best Qual Only)	为最佳品质消除锯齿	popup Low|High	int 1	+	-
+7	Pinning	固定	checkbox	bool false	+	-
+@ADBE Calculations	Calculations	Channel
+1	Input	输入	group_start	-	+	-
+2	Input Channel	输入通道	popup RGBA|Gray|Red|Green|Blue|Alpha	int 1	+	-
+3	Invert Input	反转输入	checkbox	bool false	+	-
+4			group_end	-	+	-
+5	Second Source	第二个源	group_start	-	+	-
+6	Second Layer	第二个图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65542	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+7	Second Layer Channel	第二个图层通道	popup RGBA|Gray|Red|Green|Blue|Alpha	int 1	+	-
+8	Second Layer Opacity	第二个图层不透明度	slider 0.0 1.0 0.0 1.0 2 false percent	float 0.0	+	-
+9	Invert Second Layer	反转第二个图层	checkbox	bool false	+	-
+10	Stretch Second Layer to Fit	伸缩第二个图层以适合	checkbox	bool true	+	-
+11			group_end	-	+	-
+12	Blending Mode	混合模式	popup Normal|Copy|(-|Darken|Multiply|Color Burn|Classic Color Burn|(-|Add|Lighten|Screen|Color Dodge|Classic Color Dodge|(-|Overlay|Soft Light|Hard Light|Linear Light|Vivid Light|Pin Light|(-|Difference|Classic Difference|Exclusion|(-|Hue|Saturation|Color|Luminosity|(-|Stencil Alpha|Stencil Luma|Silhouette Alpha|Silhouette Luma|(-|Alpha Add|Luminescent Add	int 1	+	-
+13	Preserve Transparency	保持透明度	checkbox	bool true	+	-
+@ADBE Camera Lens Blur	Camera Lens Blur	Blur & Sharpen
+1	Blur Radius	模糊半径	slider 0.0 500.0 0.0 500.0 2 false none	float 5.0	+	-
+2	Iris Properties	光圈属性	group_start	-	+	-
+3	Shape	形状	popup Triangle|Square|Pentagon|Hexagon|Heptagon|Octagon|Nonagon|Decagon	int 4	+	-
+4	Roundness	圆度	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+5	Aspect Ratio	长宽比	slider 0.01 100.0 0.01 100.0 2 false none	float 1.0	+	-
+6	Rotation	旋转	angle	float 0.0	+	-
+7	Diffraction Fringe	衍射条纹	slider 0.0 500.0 0.0 500.0 2 false none	float 100.0	+	-
+8	Iris Properties	光圈属性	group_end	-	+	-
+9	Blur Map	模糊图	group_start	-	+	-
+10	Layer	图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65546	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+11	Channel	声道	popup Luminance|Red|Green|Blue|Alpha	int 1	+	-
+12	Placement	位置	popup Center Map|Stretch Map to Fit	int 1	+	-
+13	Blur Focal Distance	模糊焦距	slider 0.0 1.0 0.0 1.0 2 false none	float 0.0	+	-
+14	Invert Blur Map	反转模糊图	checkbox	bool false	+	-
+15	Blur Map	模糊图	group_end	-	+	-
+16	Highlight	高光	group_start	-	+	-
+17	Gain	增益	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+18	Threshold	阈值	slider 0.0 1.0 0.0 1.0 2 false none	float 0.8	+	-
+19	Saturation	饱和度	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+20	Highlight	高光	group_end	-	+	-
+21	Edge Behavior	边缘特性	checkbox	bool true	+	-
+22	Use Linear Working Space	使用“线性”工作空间	checkbox	bool true	+	-
+@ADBE Cartoonify	Cartoon	Stylize
+1	Render	渲染	popup Fill|Edges|Fill & Edges	int 3	+	-
+2	Detail Radius	细节半径	slider 0.001 40.0 0.001 40.0 3 false pixels	float 8.0	+	-
+3	Detail Threshold	细节阈值	slider 0.001 100.0 0.001 100.0 3 false none	float 10.0	+	-
+4	Fill	填充	group_start	-	+	-
+5	Shading Steps	阴影步骤	slider 2.0 30.0 2.0 30.0 0 true none	int 8	+	-
+6	Shading Smoothness	阴影平滑度	slider 0.001 100.0 0.001 100.0 3 false percent	float 70.0	+	-
+7	Fill	填充	group_end	-	+	-
+8	Edge	边缘	group_start	-	+	-
+9	Threshold	阈值	slider 1.0 10.0 1.0 10.0 2 false none	float 1.6	+	-
+10	Width	宽度	slider 0.001 20.0 0.001 20.0 3 false pixels	float 1.5	+	-
+11	Softness	柔和度	slider 0.0 100.0 0.0 100.0 1 false percent	float 60.0	+	-
+12	Opacity	不透明度	slider 0.0 100.0 0.0 100.0 1 false percent	float 100.0	+	-
+13	Edge	边缘	group_end	-	+	-
+14	Advanced	高级	group_start	-	+	-
+15	Edge Enhancement	边缘增强	slider -100.0 100.0 -100.0 100.0 2 false none	float 1.0	+	-
+16	Edge Black Level	边缘黑色阶	slider -10.0 10.0 -10.0 10.0 2 false none	float 0.0	+	-
+17	Edge Contrast	边缘对比度	slider 0.0 5.0 0.0 5.0 2 false none	float 0.5	+	-
+18	Advanced	高级	group_end	-	+	-
+@ADBE Channel Blur	Channel Blur	Blur & Sharpen
+1	Red Blurriness	红色模糊度	slider 0.0 32767.0 0.0 32767.0 2 false none	float 0.0	+	-
+2	Green Blurriness	绿色模糊度	slider 0.0 32767.0 0.0 32767.0 2 false none	float 0.0	+	-
+3	Blue Blurriness	蓝色模糊度	slider 0.0 32767.0 0.0 32767.0 2 false none	float 0.0	+	-
+4	Alpha Blurriness	Alpha 模糊度	slider 0.0 32767.0 0.0 32767.0 2 false none	float 0.0	+	-
+5	Edge Behavior	边缘特性	checkbox	bool true	+	-
+6	Blur Dimensions	模糊方向	popup Horizontal and Vertical|Horizontal|Vertical	int 1	+	-
+@ADBE Channel Combiner	Channel Combiner	Channel
+1	Source Options	源选项	group_start	-	+	-
+2	Use 2nd Layer	使用第二个图层	checkbox	bool false	+	-
+3	Source Layer	源图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65539	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+4	Source Layer	源图层	group_end	-	+	-
+5	From	自	popup RGB to HLS|HLS to RGB|RGB to YUV|YUV to RGB|Straight to Premultiplied|(-|Red|Green|Blue|Alpha|(-|Hue|Lightness|Luminance|Saturation|Saturation Multiplied|(-|Min RGB|Max RGB	int 1	+	-
+6	To	至	popup Red|Green|Blue|Alpha|(-|Hue|Lightness|Saturation|(-|Red only|Green only|Blue only|Alpha only|(-|Hue only|Lightness only|Saturation only	int 7	+	-
+7	Invert	反转	checkbox	bool false	+	-
+8	Solid Alpha	纯色 Alpha	checkbox	bool false	+	-
+@ADBE Cineon Converter2	Cineon Converter	Utility
+1	Conversion Type	转换类型	popup Linear to Log|Log to Linear|Log to Log	int 2	+	-
+2	10 Bit Black Point	10 位黑场	slider 0.0 1023.0 0.0 1023.0 2 false none	float 95.0	+	-
+8	Internal Black Point	内部黑场	slider 0.0 1.0 0.0 1.0 3 false none	float 0.0	+	-
+4	10 Bit White Point	10 位白场	slider 0.0 1023.0 0.0 1023.0 2 false none	float 685.0	+	-
+9	Internal White Point	内部白场	slider 0.0 1.0 0.0 1.0 3 false none	float 1.0	+	-
+6	Gamma	灰度系数	slider 0.009995 5.0 0.009995 5.0 2 false none	float 1.699997	+	-
+7	Highlight Rolloff	高光滤除	slider 0.0 150.0 0.0 150.0 2 false none	float 20.0	+	-
+@ADBE Color Key	Color Key	Obsolete
+1	Key Color	主色	color	color 0.0 0.0 1.0 1.0	+	-
+2	Color Tolerance	颜色容差	slider 0.0 255.0 0.0 255.0 2 false none	float 0.0	+	-
+3	Edge Thin	薄化边缘	slider -5.0 5.0 -5.0 5.0 2 false none	float 0.0	+	-
+4	Edge Feather	羽化边缘	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+@ADBE Color Link	Color Link	Color Correction
+1	Source Layer	源图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65537	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+2	Sample	示例	popup Average|Median|Brightest|Darkest|Max RGB|Min RGB|(-|Average Alpha|Median Alpha|Max Alpha|Min Alpha	int 1	+	-
+6	Clip (%)	剪切 (%)	slider 0.0 50.0 0.0 50.0 2 false none	float 5.0	+	-
+3	Stencil Original Alpha	模板原始 Alpha	checkbox	bool false	+	-
+4	Opacity	不透明度	slider 0.0 100.0 0.0 100.0 2 false percent	float 100.0	+	-
+5	Blending Mode	混合模式	popup Normal|(-|Add|Multiply|Screen|Overlay|Soft Light|Hard Light|(-|Color Dodge|Color Burn|(-|Darken|Lighten|Difference|Exclusion|(-|Hue|Saturation|Color|Luminosity	int 1	+	-
+@ADBE Compound Arithmetic	Compound Arithmetic	Channel
+1	Second Source Layer	第二个源图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65537	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+2	Operator	运算符	popup Copy|Add|Subtract|Multiply|Difference|And|Or|Xor|Lighter|Darker|Minimum|Maximum|Screen|Overlay|Hard Light	int 1	+	-
+3	Operate on Channels	在通道上运算	popup RGB|ARGB|Alpha	int 1	+	-
+4	Overflow Behavior	溢出特性	popup Clip|Wrap|Scale	int 1	+	-
+5	Stretch Second Source to Fit	伸缩第二个源以适合	checkbox	bool true	+	-
+6	Blend With Original	与原始图像混合	slider 0.0 100.0 0.0 100.0 2 false percent	float 0.0	+	-
+@ADBE Compound Blur	Compound Blur	Blur & Sharpen
+1	Blur Layer	模糊图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65537	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+2	Maximum Blur	最大模糊	slider 0.0 4000.0 0.0 100.0 1 false pixels	float 20.0	+	-
+3	If Layer Sizes Differ	如果图层大小不同	checkbox	bool true	+	-
+4	Invert Blur	反转模糊	checkbox	bool false	+	-
+@ADBE Corner Pin	Corner Pin	Distort
+1	Upper Left	左上	point	vec2 0.0 0.0	+	{"reference_point_default":true}
+2	Upper Right	右上	point	vec2 640.0 0.0	+	{"reference_point_default":true}
+3	Lower Left	左下	point	vec2 0.0 360.0	+	{"reference_point_default":true}
+4	Lower Right	右下	point	vec2 640.0 360.0	+	{"reference_point_default":true}
+@ADBE CurvesCustom	Curves	Color Correction
+2	Channel:	通道:	popup RGB|Red|Green|Blue|Alpha	int 1	+	-
+1	Curves	曲线	curve_points	float_list	+	-
+@ADBE Deflicker	Color Stabilizer	Color Correction
+1	Stabilize	稳定	popup Brightness|Levels|Curves	int 2	+	-
+2	Black Point	黑场	point	vec2 128.0 180.0	+	{"reference_point_default":true}
+3	Mid Point	中点	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+4	White Point	白场	point	vec2 512.0 180.0	+	{"reference_point_default":true}
+5	Sample Size	样本大小	slider 1.0 50.0 1.0 50.0 1 false percent	float 3.0	+	-
+@ADBE Difference	Time Difference	Time
+1	Target	目标	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+2	Time Offset (sec)	时间偏移量（秒）	slider -2000.0 2000.0 -2.0 2.0 2 false seconds	float 0.0	+	-
+3	Contrast	对比度	slider -10000.0 10000.0 0.0 100.0 1 false none	float 50.0	+	-
+4	Absolute Difference	绝对差值	checkbox	bool false	+	-
+5	Alpha Channel	Alpha 通道	popup Original|Target|Blend|Max|Full On|(-|Lightness of Result|Max of Result|(-|Alpha Difference|Alpha Difference Only	int 1	+	-
+@ADBE Difference Matte2	Difference Matte	Keying
+1	View	视图	popup Final Output|Source Only|Matte Only	int 1	+	-
+2	Difference Layer	差值图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65538	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+3	If Layer Sizes Differ	如果图层大小不同	popup Center|Stretch to Fit	int 1	+	-
+4	Matching Tolerance	匹配容差	slider 0.0 100.0 0.0 100.0 1 false percent	float 15.0	+	-
+5	Matching Softness	匹配柔和度	slider 0.0 100.0 0.0 100.0 1 false percent	float 0.0	+	-
+6	Blur Before Difference	差值前模糊	slider 0.0 1000.0 0.0 100.0 1 false pixels	float 0.0	+	-
+@ADBE Displacement Map	Displacement Map	Distort
+1	Displacement Map Layer	置换图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65537	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+2	Use For Horizontal Displacement	用于水平置换	popup Red|Green|Blue|Alpha|Luminance|Hue|Lightness|Saturation|Full|Half|Off	int 1	+	-
+3	Max Horizontal Displacement	最大水平置换	slider -32000.0 32000.0 -100.0 100.0 1 false pixels	float 5.0	+	-
+4	Use For Vertical Displacement	用于垂直置换	popup Red|Green|Blue|Alpha|Luminance|Hue|Lightness|Saturation|Full|Half|Off	int 2	+	-
+5	Max Vertical Displacement	最大垂直置换	slider -32000.0 32000.0 -100.0 100.0 1 false pixels	float 5.0	+	-
+6	Displacement Map Behavior	置换图特性	popup Center Map|Stretch Map to Fit|Tile Map	int 1	+	-
+7	Edge Behavior	边缘特性	checkbox	bool false	+	-
+8	Expand Output	扩展输出	checkbox	bool true	+	-
+@ADBE Drop Shadow	Drop Shadow	Perspective
+1	Shadow Color	阴影颜色	color	color 0.0 0.0 0.0 1.0	+	-
+2	Opacity	不透明度	slider 0.0 255.0 0.0 255.0 1 false none	float 127.5	+	-
+3	Direction	方向	angle	float 135.0	+	-
+4	Distance	距离	slider 0.0 4000.0 0.0 120.0 1 false pixels	float 5.0	+	-
+5	Softness	柔和度	slider 0.0 30000.0 0.0 250.0 1 false pixels	float 0.0	+	-
+6	Shadow Only	仅阴影	checkbox	bool false	+	-
+@ADBE Easy Levels2	Levels	Color Correction
+1	Channel:	通道:	popup RGB|Red|Green|Blue|Alpha	int 1	+	-
+2	Histogram	直方图	arbitrary_data	float_list 0.0 1.0 1.0 0.0 1.0 0.0 1.0 1.0 0.0 1.0 0.0 1.0 1.0 0.0 1.0 0.0 1.0 1.0 0.0 1.0 0.0 1.0 1.0 0.0 1.0	+	-
+3	Input Black	输入黑色	slider -10000.0 10000.0 0.0 1.0 3 false none	float 0.0	+	-
+4	Input White	输入白色	slider -10000.0 10000.0 0.0 1.0 3 false none	float 1.0	+	-
+5	Gamma	灰度系数	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+6	Output Black	输出黑色	slider -10000.0 10000.0 0.0 1.0 3 false none	float 0.0	+	-
+7	Output White	输出白色	slider -10000.0 10000.0 0.0 1.0 3 false none	float 1.0	+	-
+8	Clip To Output Black	剪切以输出黑色	popup On|Off|Off for 32 bpc Color	int 3	+	-
+9	Clip To Output White	剪切以输出白色	popup On|Off|Off for 32 bpc Color	int 3	+	-
+@ADBE Echo	Echo	Time
+1	Echo Time (seconds)	残影时间（秒）	slider -30000.0 30000.0 -2.0 2.0 3 false seconds	float -0.033333	+	-
+2	Number Of Echoes	残影数量	slider 0.0 30000.0 0.0 30000.0 0 true none	int 1	+	-
+3	Starting Intensity	起始强度	slider 0.0 1.0 0.0 1.0 2 false none	float 1.0	+	-
+4	Decay	衰减	slider 0.0 100.0 0.0 1.0 2 false none	float 1.0	+	-
+5	Echo Operator	残影运算符	popup Add|Maximum|Minimum|Screen|Composite In Back|Composite In Front|Blend	int 1	+	-
+@ADBE Eyedropper Fill	Eyedropper Fill	Generate
+1	Sample Point	采样点	point	vec2 0.5 0.5	+	-
+2	Sample Radius	采样半径	slider 0.5 200.0 0.5 200.0 2 false pixels	float 10.0	+	-
+3	Average Pixel Colors	平均像素颜色	popup Skip Empty|All|All Premultiplied|Including Alpha	int 1	+	-
+4	Maintain Original Alpha	保持原始 Alpha	checkbox	bool false	+	-
+5	Blend With Original	与原始图像混合	slider 0.0 1.0 0.0 1.0 2 false none	float 0.0	+	-
+@ADBE Fill	Fill	Generate
+1	Fill Mask	填充蒙版	path	-	+	-
+7	All Masks	所有蒙版	checkbox	bool false	+	-
+2	Color	颜色	color	color 1.0 0.0 0.0 1.0	+	-
+6	Invert	反转	checkbox	bool false	+	-
+3	Horizontal Feather	水平羽化	slider 0.0 999.0 0.0 999.0 1 false pixels	float 0.0	+	-
+4	Vertical Feather	垂直羽化	slider 0.0 999.0 0.0 999.0 1 false pixels	float 0.0	+	-
+5	Opacity	不透明度	slider 0.0 1.0 0.0 1.0 2 false none	float 1.0	+	-
+@ADBE FreePin3	Puppet	Distort
+1	Puppet Engine	人偶引擎	popup Legacy|Advanced	int 2	ADBE FreePin3 Puppet Engine	{"cannot_animate":true,"cannot_time_vary":true}
+2	Mesh Rotation Refinement	网格旋转调整	slider 1.0 20.0 1.0 20.0 0 false 	float 20.0	ADBE FreePin3 Auto Rotate Pins	-
+3	On Transparent	在透明背景上	checkbox	bool false	ADBE FreePin3 On Transparent	{"cannot_animate":true,"cannot_time_vary":true}
+4	Expansion	扩展	slider 0.0 100.0 0.0 100.0 0 false pixels	float 3.0	+	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+5	Density	密度	slider 1.0 100.0 1.0 100.0 0 false 	float 10.0	+	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+6	Auto-traced Shapes	自动追踪形状	arbitrary_data	float_list	ADBE FreePin3 Outlines	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+7	Mesh	网格	arbitrary_data	bytes	ADBE FreePin3 Mesh	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+@ADBE GROW BOUNDS	Grow Bounds	Utility
+1	Pixels	像素	slider 0.0 10000.0 0.0 10000.0 2 false none	float 10.0	+	-
+@ADBE Geometry2	Transform	Distort
+1	Anchor Point	锚点	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+2	Position	位置	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+11	Uniform Scale	统一缩放	checkbox	bool true	+	-
+3	Scale Height	缩放高度	slider -30000.0 30000.0 -30000.0 30000.0 2 false none	float 100.0	+	-
+4	Scale Width	缩放宽度	slider -30000.0 30000.0 -30000.0 30000.0 2 false none	float 100.0	+	-
+5	Skew	倾斜	slider -70.0 70.0 -70.0 70.0 2 false none	float 0.0	+	-
+6	Skew Axis	倾斜轴	angle	float 0.0	+	-
+7	Rotation	旋转	angle	float 0.0	+	-
+8	Opacity	不透明度	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+9	Use Composition’s Shutter Angle	使用合成的快门角度	checkbox	bool true	+	-
+10	Shutter Angle	快门角度	slider 0.0 360.0 0.0 360.0 2 false none	float 0.0	+	-
+12	Sampling	采样	popup Bilinear|Bicubic	int 1	+	-
+@ADBE Glo2	Glow	Stylize
+1	Glow Based On	发光基于	popup Alpha Channel|Color Channels	int 2	+	-
+2	Glow Threshold	发光阈值	slider 0.0 255.0 0.0 255.0 1 false none	float 153.0	+	-
+3	Glow Radius	发光半径	slider 0.0 1000.0 0.0 100.0 1 false pixels	float 10.0	+	-
+4	Glow Intensity	发光强度	slider 0.0 255.0 0.0 4.0 2 false none	float 1.0	+	-
+5	Composite Original	合成原始项目	popup On Top|Behind|None	int 2	+	-
+6	Glow Operation	发光操作	popup None|Normal|Add|Multiply|Dissolve|Screen|Overlay|Soft Light|Hard Light|Darken|Lighten|Difference|Hue|Saturation|Color|Luminosity|Color Dodge|Color Burn|Exclusion|Stencil Alpha|Stencil Luma|Silhouette Alpha|Silhouette Luma|Luminescent Premultiply|Alpha Add	int 3	+	-
+7	Glow Colors	发光颜色	popup Original Colors|A & B Colors|Arbitrary Map	int 1	+	-
+8	Color Looping	颜色循环	popup Sawtooth A>B|Sawtooth B>A|Triangle A>B>A|Triangle B>A>B	int 3	+	-
+9	Color Loops	颜色循环	slider 1.0 127.0 1.0 10.0 2 false none	float 1.0	+	-
+10	Color Phase	色彩相位	angle	float 0.0	+	-
+11	A & B Midpoint	A 和 B 中点	slider 0.009995 0.990005 0.009995 0.990005 2 false none	float 0.5	+	-
+12	Color A	颜色 A	color	color 1.0 1.0 1.0 1.0	+	-
+13	Color B	颜色 B	color	color 0.0 0.0 0.0 1.0	+	-
+14	Glow Dimensions	发光维度	popup Horizontal and Vertical|Horizontal|Vertical	int 1	+	-
+@ADBE Gradient Wipe	Gradient Wipe	Transition
+1	Transition Completion	过渡完成	slider 0.0 1.0 0.0 1.0 2 false none	float 0.0	+	-
+2	Transition Softness	过渡柔和度	slider 0.0 1.0 0.0 1.0 2 false none	float 0.0	+	-
+3	Gradient Layer	渐变图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65539	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+4	Gradient Placement	渐变位置	popup Tile Gradient|Center Gradient|Stretch Gradient to Fit	int 3	+	-
+5	Invert Gradient	反转渐变	checkbox	bool false	+	-
+@ADBE HUE SATURATION	Hue/Saturation	Color Correction
+2	Channel Control	通道控制	popup Master|Reds|Yellows|Greens|Cyans|Blues|Magentas	int 1	+	-
+3	Channel Range	通道范围	arbitrary_data	float_list 0.0 0.0 0.0 315.0 345.0 15.0 45.0 0.0 0.0 0.0 15.0 45.0 75.0 105.0 0.0 0.0 0.0 75.0 105.0 135.0 165.0 0.0 0.0 0.0 135.0 165.0 195.0 225.0 0.0 0.0 0.0 195.0 225.0 255.0 285.0 0.0 0.0 0.0 255.0 285.0 315.0 345.0 0.0 0.0 0.0	+	-
+4	Master Hue	主色相	angle	float 0.0	+	-
+5	Master Saturation	主饱和度	slider -100.0 100.0 -100.0 100.0 0 false none	float 0.0	+	-
+6	Master Lightness	主亮度	slider -100.0 100.0 -100.0 100.0 0 false none	float 0.0	+	-
+7	Colorize	彩色化	checkbox	bool false	+	-
+8	Colorize Hue	着色色相	angle	float 0.0	+	-
+9	Colorize Saturation	着色饱和度	slider 0.0 100.0 0.0 100.0 0 false none	float 25.0	+	-
+10	Colorize Lightness	着色亮度	slider -100.0 100.0 -100.0 100.0 0 false none	float 0.0	+	-
+@ADBE IRIS_WIPE	Iris Wipe	Transition
+1	Iris Center	光圈中心	point	vec2 0.5 0.5	+	{"relative_default":true}
+2	Iris Points	点光圈	slider 6.0 32.0 6.0 32.0 0 false none	float 6.0	+	-
+3	Outer Radius	外径	slider 0.0 2000.0 0.0 640.0 1 false none	float 0.0	+	-
+4	Use Inner Radius	使用内径	checkbox	bool false	+	-
+5	Inner Radius	内径	slider 0.0 2000.0 0.0 640.0 1 false none	float 0.0	+	-
+6	Rotation	旋转	angle	float 0.0	+	-
+7	Feather	羽化	slider 0.0 1000.0 0.0 100.0 1 false none	float 0.0	+	-
+@ADBE KeyCleaner	Key Cleaner	Keying
+6	Additional Edge Radius	其他边缘半径	slider 0.0 250.0 0.0 250.0 2 false none	float 10.0	+	-
+2	Reduce Chatter	减少震颤	checkbox	bool false	+	-
+16	Alpha Contrast	Alpha 对比度	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+1	Strength	强度	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+@ADBE LIQUIFY	Liquify	Distort
+1	Tools	工具	button	-	+	-
+2	Tool Options	工具选项	group_start	-	+	-
+3	Brush Size	画笔大小	slider 1.0 600.0 1.0 600.0 0 false pixels	float 64.0	+	-
+4	Brush Pressure	画笔压力	slider 1.0 100.0 1.0 100.0 0 false percent	float 50.0	+	-
+7	Freeze Area Mask	冻结区域蒙版	path	-	+	-
+5	Turbulent Jitter	湍流抖动	slider 1.0 100.0 1.0 100.0 0 false percent	float 70.0	+	-
+17	Clone Offset	仿制位移	checkbox	bool false	+	-
+6	Reconstruction Mode	重建模式	popup Revert|Displace|Amplitwist|Affine	int 1	+	-
+8	Tool Options	工具选项	group_end	-	+	-
+9	View Options	视图选项	group_start	-	+	-
+10	View Mesh	视图网格	checkbox	bool false	+	-
+11	Mesh Size	网格大小	popup Small|Medium|Large	int 2	+	-
+12	Mesh Color	网格颜色	popup Red|Yellow|Green|Cyan|Blue|Magenta|Gray	int 7	+	-
+13	View Options	视图选项	group_end	-	+	-
+14	Distortion Mesh	扭曲网格	curve_points	float_list	+	-
+15	Distortion Mesh Offset	扭曲网格位移	point	vec2 0.0 0.0	+	-
+16	Distortion Percentage	扭曲百分比	slider 0.0 200.0 0.0 200.0 0 false percent	float 100.0	+	-
+@ADBE Lightning	Lightning	Obsolete
+1	Start point	起始点	point	vec2 160.0 180.0	+	{"reference_point_default":true}
+2	End point	结束点	point	vec2 480.0 180.0	+	{"reference_point_default":true}
+3	Segments	区段	slider 3.0 25.0 3.0 25.0 2 false none	float 7.0	+	-
+4	Amplitude	振幅	slider 0.0 50.0 0.0 50.0 2 false none	float 10.0	+	-
+5	Detail Level	细节级别	slider 0.0 8.0 0.0 8.0 2 false none	float 2.0	+	-
+6	Detail Amplitude	细节振幅	slider 0.0 1.0 0.0 1.0 2 false none	float 0.299988	+	-
+7	Branching	设置分支	slider 0.0 1.0 0.0 1.0 2 false none	float 0.199997	+	-
+8	Rebranching	再分支	slider 0.0 1.0 0.0 1.0 2 false none	float 0.099991	+	-
+9	Branch Angle	分支角度	slider 0.0 60.0 0.0 60.0 2 false none	float 20.0	+	-
+10	Branch Seg. Length	分支线段长度	slider 0.0 10.0 0.0 10.0 2 false none	float 0.5	+	-
+11	Branch Segments	分支线段	slider 0.0 40.0 0.0 40.0 2 false none	float 4.0	+	-
+12	Branch Width	分支宽度	slider 0.0 10.0 0.0 10.0 2 false none	float 0.699997	+	-
+13	Speed	速度	slider 1.0 20.0 1.0 20.0 2 false none	float 10.0	+	-
+14	Stability	稳定性	slider 0.0 10.0 0.0 10.0 2 false none	float 0.299988	+	-
+15	Fixed Endpoint	固定端点	checkbox	bool true	+	-
+16	Width	宽度	slider 1.0 100.0 1.0 100.0 2 false percent	float 10.0	+	-
+17	Width Variation	宽度变化	slider 0.0 1.0 0.0 1.0 2 false none	float 0.0	+	-
+18	Core Width	核心宽度	slider 0.0 1.0 0.0 1.0 2 false none	float 0.399994	+	-
+19	Outside Color	外部颜色	color	color 0.0 0.0 1.0 0.0	+	-
+20	Inside Color	内部颜色	color	color 1.0 1.0 1.0 1.0	+	-
+21	Pull Force	拉力	slider 0.0 1000.0 0.0 1000.0 2 false none	float 0.0	+	-
+22	Pull Direction	拉力方向	angle	float 0.0	+	-
+23	Random Seed	随机植入	slider 0.0 100.0 0.0 100.0 2 false none	float 1.0	+	-
+24	Blending Mode	混合模式	popup Normal|Add|Screen	int 2	+	-
+25	Simulation	模拟	checkbox	bool false	+	-
+@ADBE Luma Key	Luma Key	Obsolete
+1	Key Type	键控类型	popup Key Out Brighter|Key Out Darker|Key Out Similar|Key Out Dissimilar	int 2	+	-
+2	Threshold	阈值	slider 0.0 255.0 0.0 255.0 2 false none	float 0.0	+	-
+3	Tolerance	容差	slider 0.0 255.0 0.0 255.0 2 false none	float 0.0	+	-
+4	Edge Thin	薄化边缘	slider -5.0 5.0 -5.0 5.0 2 false none	float 0.0	+	-
+5	Edge Feather	羽化边缘	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+@ADBE Lumetri	Lumetri Color	Color Correction
+1	Blob	Blob	arbitrary_data	-	+	-
+62	High Dynamic Range	高动态范围	checkbox	bool false	+	-
+2	Basic Correction	基本校正	group_start	-	+	-
+3	Active	现用	checkbox	bool true	+	-
+4	 	 	arbitrary_data	-	+	-
+95	 	 	arbitrary_data	-	+	-
+5	Input LUT	输入 LUT	popup None|[Custom]|Browse...|(-|ALEXA_Default_LogC2Rec709|AlexaV3_K1S1_LogC2Video_DCIP3_EE|AlexaV3_K1S1_LogC2Video_Rec709_EE|AMIRA_Default_LogC2Rec709|ARRI_Universal_DCI|ARRI_Universal_HD|D-21_delogC_EI0200_B1|Phantom_Rec709_Gamma	int 1	+	-
+127	Input LUT	输入 LUT	popup None|[Custom]|Browse...|(-|ALEXA_Default_LogC2Rec709|AlexaV3_K1S1_LogC2Video_DCIP3_EE|AlexaV3_K1S1_LogC2Video_Rec709_EE|AMIRA_Default_LogC2Rec709|ARRI_Universal_DCI|ARRI_Universal_HD|D-21_delogC_EI0200_B1|Phantom_Rec709_Gamma	int 1	+	-
+63	HDR White	HDR 白色	slider 100.0 1000.0 100.0 1000.0 1 false none	float 100.0	+	-
+120	 	 	button	-	+	-
+119	 	 	button	-	+	-
+123	Intensity	强度	slider 0.0 100.0 0.0 100.0 1 false none	float 50.0	+	-
+6	Color	颜色	group_start	-	+	-
+94	White Balance	白平衡	color	color 0.752941 0.752941 0.752941 1.0	+	-
+7	Temperature	色温	slider -300.0 300.0 -300.0 300.0 1 false none	float 0.0	+	-
+8	Tint	色调	slider -300.0 300.0 -300.0 300.0 1 false none	float 0.0	+	-
+20	Saturation	饱和度	slider 0.0 300.0 0.0 300.0 1 false none	float 100.0	+	-
+9			group_end	-	+	-
+10	Light	轻	group_start	-	+	-
+11	Exposure	曝光度	slider -7.0 7.0 -7.0 7.0 1 false none	float 0.0	+	-
+12	Contrast	对比度	slider -150.0 150.0 -150.0 150.0 1 false none	float 0.0	+	-
+13	Highlights	高光	slider -150.0 150.0 -150.0 150.0 1 false none	float 0.0	+	-
+14	Shadows	阴影	slider -150.0 150.0 -150.0 150.0 1 false none	float 0.0	+	-
+15	Whites	白色	slider -150.0 150.0 -150.0 150.0 1 false none	float 0.0	+	-
+16	Blacks	黑色	slider -150.0 150.0 -150.0 150.0 1 false none	float 0.0	+	-
+64	HDR Specular	HDR 高光	slider -150.0 150.0 -150.0 150.0 1 false none	float 0.0	+	-
+17	 	 	button	-	+	-
+18	 	 	button	-	+	-
+19			group_end	-	+	-
+21			group_end	-	+	-
+22	Creative	创意	group_start	-	+	-
+23	Active	现用	checkbox	bool true	+	-
+24	 	 	arbitrary_data	-	+	-
+96	 	 	arbitrary_data	-	+	-
+25	Look	Look	popup None|[Custom]|Browse...|(-|CineSpace2383sRGB6bit|Fuji ETERNA 250D Fuji 3510 (by Adobe)|Fuji ETERNA 250D Kodak 2395 (by Adobe)|Fuji F125 Kodak 2393 (by Adobe)|Fuji F125 Kodak 2395 (by Adobe)|Fuji REALA 500D Kodak 2393 (by Adobe)|Kodak 5205 Fuji 3510 (by Adobe)|Kodak 5218 Kodak 2383 (by Adobe)|Kodak 5218 Kodak 2395 (by Adobe)|Monochrome Fuji ETERNA 250D Kodak 2395 (by Adobe)|Monochrome Kodak 5205 Fuji 3510 (by Adobe)|Monochrome Kodak 5218 Kodak 2395 (by Adobe)|SL BIG|SL BIG HDR|SL BIG LDR|SL BIG MINUS BLUE|SL BLEACH HDR|SL BLEACH LDR|SL BLEACH NDR|SL BLUE COLD|SL BLUE DAY4NITE|SL BLUE ICE|SL BLUE INTENSE|SL BLUE MOON|SL BLUE STEEL|SL CLEAN FUJI A HDR|SL CLEAN FUJI A LDR|SL CLEAN FUJI A NDR|SL CLEAN FUJI B|SL CLEAN FUJI B SOFT|SL CLEAN FUJI C|SL CLEAN KODAK A HDR|SL CLEAN KODAK A LDR|SL CLEAN KODAK A NDR|SL CLEAN KODAK B|SL CLEAN KODAK B SOFT|SL CLEAN KODAK B ULTRASOFT|SL CLEAN KODAK C|SL CLEAN KODAK C HDR|SL CLEAN STRAIGHT HDR|SL CLEAN STRAIGHT LDR|SL CLEAN STRAIGHT NDR|SL CROSS HDR|SL CROSS LDR|SL CROSS NDR|SL GOLD HEAT|SL GOLD ORANGE|SL GOLD RUSH HDR|SL GOLD RUSH LDR|SL GOLD TOBACCO|SL GOLD WESTERN|SL IRON HDR|SL IRON LDR|SL IRON NDR|SL MATRIX BLUE|SL MATRIX GREEN|SL MATRIX MARS|SL NEUTRAL START|SL NOIR 1965|SL NOIR HDR|SL NOIR LDR|SL NOIR NOUVELLE|SL NOIR NOUVELLE RED|SL NOIR RED WAVE|SL NOIR TRI-X	int 1	+	-
+128	Look	Look	popup None|[Custom]|Browse...|(-|CineSpace2383sRGB6bit|Fuji ETERNA 250D Fuji 3510 (by Adobe)|Fuji ETERNA 250D Kodak 2395 (by Adobe)|Fuji F125 Kodak 2393 (by Adobe)|Fuji F125 Kodak 2395 (by Adobe)|Fuji REALA 500D Kodak 2393 (by Adobe)|Kodak 5205 Fuji 3510 (by Adobe)|Kodak 5218 Kodak 2383 (by Adobe)|Kodak 5218 Kodak 2395 (by Adobe)|Monochrome Fuji ETERNA 250D Kodak 2395 (by Adobe)|Monochrome Kodak 5205 Fuji 3510 (by Adobe)|Monochrome Kodak 5218 Kodak 2395 (by Adobe)|SL BIG|SL BIG HDR|SL BIG LDR|SL BIG MINUS BLUE|SL BLEACH HDR|SL BLEACH LDR|SL BLEACH NDR|SL BLUE COLD|SL BLUE DAY4NITE|SL BLUE ICE|SL BLUE INTENSE|SL BLUE MOON|SL BLUE STEEL|SL CLEAN FUJI A HDR|SL CLEAN FUJI A LDR|SL CLEAN FUJI A NDR|SL CLEAN FUJI B|SL CLEAN FUJI B SOFT|SL CLEAN FUJI C|SL CLEAN KODAK A HDR|SL CLEAN KODAK A LDR|SL CLEAN KODAK A NDR|SL CLEAN KODAK B|SL CLEAN KODAK B SOFT|SL CLEAN KODAK B ULTRASOFT|SL CLEAN KODAK C|SL CLEAN KODAK C HDR|SL CLEAN STRAIGHT HDR|SL CLEAN STRAIGHT LDR|SL CLEAN STRAIGHT NDR|SL CROSS HDR|SL CROSS LDR|SL CROSS NDR|SL GOLD HEAT|SL GOLD ORANGE|SL GOLD RUSH HDR|SL GOLD RUSH LDR|SL GOLD TOBACCO|SL GOLD WESTERN|SL IRON HDR|SL IRON LDR|SL IRON NDR|SL MATRIX BLUE|SL MATRIX GREEN|SL MATRIX MARS|SL NEUTRAL START|SL NOIR 1965|SL NOIR HDR|SL NOIR LDR|SL NOIR NOUVELLE|SL NOIR NOUVELLE RED|SL NOIR RED WAVE|SL NOIR TRI-X	int 1	+	-
+129	 	 	arbitrary_data	-	+	-
+130	Color Space	色彩空间	popup None|ACEScct|Apple Log/Rec. 2020|ARRI LogC3/Wide Gamut3|ARRI LogC4/Wide Gamut4|Canon Log/Cinema Gamut|Canon Log2/Cinema Gamut|Canon Log3/Cinema Gamut|DCDM X'Y'Z'|DJI D-Log/D-Gamut|Fuji F-Log/Rec. 2020|Fuji F-Log2/Rec. 2020|Leica L-Log/Rec. 2020|Nikon N-Log/Rec2020|P3-D65 HLG|P3-D65 PQ|Panasonic V-Log/V-Gamut|Rec. 2020|Rec. 2020 (Scene)|Rec. 2100 HLG|Rec. 2100 HLG (Scene)|Rec. 2100 PQ|Rec. 2100 PQ (Scene)|Rec. 601 (NTSC)|Rec. 601 (PAL)|Rec. 709|Rec. 709 (Scene)|Red Log3G10/Wide Gamut|Sony S-Log/S-Gamut|Sony S-Log2/S-Gamut|Sony S-Log3/S-Gamut3|Sony S-Log3/S-Gamut3.Cine|sRGB	int 27	+	-
+26	Intensity	强度	slider 0.0 200.0 0.0 200.0 1 false none	float 100.0	+	-
+27	Adjustments	调整	group_start	-	+	-
+28	Faded Film	淡化胶片	slider 0.0 150.0 0.0 150.0 1 false none	float 0.0	+	-
+29	Sharpen	锐化	slider -100.0 100.0 -100.0 100.0 1 false none	float 0.0	+	-
+30	Vibrance	自然饱和度	slider -100.0 100.0 -100.0 100.0 1 false none	float 0.0	+	-
+31	Saturation	饱和度	slider 0.0 300.0 0.0 300.0 1 false none	float 100.0	+	-
+32	Split Toning	分离色调	arbitrary_data	-	+	-
+1001	Shadow Tint	阴影色调	color	color 0.5 0.5 0.5 1.0	+	-
+1002	Highlight Tint	高光色调	color	color 0.5 0.5 0.5 1.0	+	-
+33	Tint Balance	色调平衡	slider -150.0 150.0 -150.0 150.0 1 false none	float 0.0	+	-
+34			group_end	-	+	-
+35			group_end	-	+	-
+36	Curves	曲线	group_start	-	+	-
+37	Active	现用	checkbox	bool true	+	-
+38	RGB Curves	RGB 曲线	group_start	-	+	-
+118	Active	现用	checkbox	bool true	+	-
+65	HDR Range	HDR 范围	slider 100.0 10000.0 100.0 10000.0 1 false none	float 100.0	+	-
+39	RGB Curve	RGB 曲线	curve_points	float_list	+	-
+40			group_end	-	+	-
+41	Hue Saturation Curves	色相饱和度曲线	group_start	-	+	-
+104	Active	现用	checkbox	bool true	+	-
+113	Hue (vs Sat) Selector	色相（与饱和度）	color	color 0.0 0.0 0.003922 1.0	+	-
+42	Hue vs Sat	色相与饱和度	curve_points	float_list	+	-
+105	Active	现用	checkbox	bool true	+	-
+114	Hue (vs Hue) Selector	色相（与色相）选择器	color	color 0.0 0.0 0.003922 1.0	+	-
+106	Hue vs Hue	色相与色相	curve_points	float_list	+	-
+107	Active	现用	checkbox	bool true	+	-
+115	Hue (vs Luma) Selector	色相（与亮度）选择器	color	color 0.0 0.0 0.003922 1.0	+	-
+108	Hue vs Luma	色相与亮度	curve_points	float_list	+	-
+109	Active	现用	checkbox	bool true	+	-
+116	Luma (vs Sat) Selector	亮度（与饱和度）	color	color 0.0 0.0 0.003922 1.0	+	-
+110	Luma vs Sat	亮度与饱和度	curve_points	float_list	+	-
+111	Active	现用	checkbox	bool true	+	-
+117	Sat (vs Sat) Selector	饱和度（与饱和度）	color	color 0.0 0.0 0.003922 1.0	+	-
+112	Sat vs Sat	饱和度与饱和度	curve_points	float_list	+	-
+43			group_end	-	+	-
+44			group_end	-	+	-
+45	Color Wheels	色轮	group_start	-	+	-
+46	Active	现用	checkbox	bool true	+	-
+101	 	 	button	-	+	-
+102	Face Detection	人脸检测	checkbox	bool true	+	-
+103	 	 	button	-	+	-
+66	HDR White	HDR 白色	slider 100.0 1000.0 100.0 1000.0 1 false none	float 100.0	+	-
+47	Wheels	色轮	arbitrary_data	-	+	-
+1003	Shadows	阴影	color	color 0.5 0.5 0.5 1.0	+	-
+1004	Midtones	中间调	color	color 0.5 0.5 0.5 1.0	+	-
+1005	Highlights	高光	color	color 0.5 0.5 0.5 1.0	+	-
+1013	Shadow Luminance	阴影亮度	slider -100.0 100.0 -100.0 100.0 1 false none	float 0.0	+	-
+1014	Midtone Luminance	中间调亮度	slider -100.0 100.0 -100.0 100.0 1 false none	float 0.0	+	-
+1015	Highlight Luminance	高光亮度	slider -100.0 100.0 -100.0 100.0 1 false none	float 0.0	+	-
+48			group_end	-	+	-
+67	HSL Secondary	HSL 次要	group_start	-	+	-
+68	Active	现用	checkbox	bool true	+	-
+69	Key	键	group_start	-	+	-
+70	Set color	设置颜色	color	color 0.0 0.0 0.0 1.0	+	-
+71	Add color	添加颜色	color	color 0.0 0.0 0.0 1.0	+	-
+72	Remove color	移除颜色	color	color 0.0 0.0 0.0 1.0	+	-
+73	HSL Sliders	HSL 滑块	arbitrary_data	-	+	-
+1006	Hue Range	色相范围	slider 0.0 180.0 0.0 180.0 1 false none	float 18.0	+	-
+1007	Saturation Range	饱和度范围	slider 0.0 100.0 0.0 100.0 1 false none	float 5.0	+	-
+1008	Lightness Range	亮度范围	slider 0.0 100.0 0.0 100.0 1 false none	float 5.0	+	-
+1017	Has Key Selection	已有键选区	checkbox	bool true	+	-
+1009	Falloff	衰减	slider 0.0 100.0 0.0 100.0 1 false none	float 5.0	+	-
+74	Show Mask	显示蒙版	checkbox	bool false	+	-
+75	 	 	popup Color/Gray|Color/Black|White/Black	int 1	+	-
+76	Invert Mask	反转蒙版	checkbox	bool false	+	-
+77	 	 	button	-	+	-
+78	 	 	button	-	+	-
+79	 	 	group_end	-	+	-
+80	Refine	优化	group_start	-	+	-
+81	Denoise	降噪	slider 0.0 100.0 0.0 100.0 1 false none	float 0.0	+	-
+82	Blur	模糊	slider 0.0 1000.0 0.0 1000.0 1 false none	float 0.0	+	-
+83	Blur	模糊	group_end	-	+	-
+84	Correction	更正	group_start	-	+	-
+85	Color Wheels	色轮	arbitrary_data	-	+	-
+1016	Correction Color	校正颜色	color	color 0.5 0.5 0.5 1.0	+	-
+93	 	 	arbitrary_data	-	+	-
+86	Temperature	色温	slider -300.0 300.0 -300.0 300.0 1 false none	float 0.0	+	-
+87	Tint	色调	slider -300.0 300.0 -300.0 300.0 1 false none	float 0.0	+	-
+88	Contrast	对比度	slider -150.0 150.0 -150.0 150.0 1 false none	float 0.0	+	-
+89	Sharpen	锐化	slider -100.0 100.0 -100.0 100.0 1 false none	float 0.0	+	-
+90	Saturation	饱和度	slider 0.0 300.0 0.0 300.0 1 false none	float 100.0	+	-
+91	Saturation	饱和度	group_end	-	+	-
+92			group_end	-	+	-
+49	Vignette	晕影	group_start	-	+	-
+50	Active	现用	checkbox	bool true	+	-
+51	Amount	数量	slider -5.0 5.0 -5.0 5.0 1 false none	float 0.0	+	-
+52	Midpoint	中点	slider 0.0 100.0 0.0 100.0 1 false none	float 50.0	+	-
+53	Roundness	圆度	slider -100.0 100.0 -100.0 100.0 1 false none	float 0.0	+	-
+54	Feather	羽化	slider 0.0 100.0 0.0 100.0 1 false none	float 50.0	+	-
+55			group_end	-	+	-
+56	SpeedGrade Custom	SpeedGrade 自定义	group_start	-	+	-
+57	Custom Layer	自定义图层	checkbox	bool true	+	-
+58	unused	unused	button	-	+	-
+59	unused	unused	button	-	+	-
+60	 	 	arbitrary_data	-	+	-
+61			group_end	-	+	-
+97	Legacy Tone And Saturation	旧版色调和饱和度	checkbox	bool false	+	-
+98	Embedded LUTs	Embedded LUTs	arbitrary_data	-	+	-
+99	Media Embedded LUT type	Media Embedded LUT type	arbitrary_data	-	+	-
+100	Media Embedded Lut blob	Media Embedded Lut blob	arbitrary_data	-	+	-
+121	SemanticAutoTone Progress	SemanticAutoTone Progress	slider -1.0 1.0 -1.0 1.0 1 false none	float -1.0	+	-
+122	Auto Tone Analytics Data	Auto Tone Analytics Data	arbitrary_data	-	+	-
+124	Auto Color Active...	自动颜色激活...	checkbox	bool false	+	-
+125	LUTAsset	LUTAsset	arbitrary_data	-	+	-
+126	LookAsset	LookAsset	arbitrary_data	-	+	-
+@ADBE MESH WARP	Mesh Warp	Distort
+1	Rows	行数	slider 1.0 31.0 1.0 31.0 0 true none	int 7	+	-
+2	Columns	列数	slider 1.0 31.0 1.0 31.0 0 true none	int 7	+	-
+5	Quality	品质	slider 1.0 10.0 1.0 10.0 0 true none	int 8	+	-
+4	Distortion Mesh	扭曲网格	arbitrary_data	-	+	-
+@ADBE Magnify	Magnify	Distort
+10	Shape	形状	popup Circle|Square	int 1	+	-
+1	Center	中心	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+3	Magnification	放大率	slider 100.0 20000.0 100.0 20000.0 2 false pixels	float 150.0	+	-
+11	Link	链接	popup None|Size To Magnification|Size & Feather To Magnification	int 1	+	-
+2	Size	大小	slider 1.0 4000.0 1.0 4000.0 2 false percent	float 100.0	+	-
+4	Feather	羽化	slider 0.0 1000.0 0.0 1000.0 2 false none	float 0.0	+	-
+5	Opacity	不透明度	slider 0.0 100.0 0.0 100.0 2 false percent	float 100.0	+	-
+8	Scaling	缩放	popup Standard|Soft|Scatter	int 1	+	-
+12	Blending Mode	混合模式	popup None|Normal|(-|Add|Multiply|Screen|Overlay|Soft Light|Hard Light|(-|Color Dodge|Color Burn|(-|Darken|Lighten|Difference|Exclusion|(-|Hue|Saturation|Color|Luminosity	int 2	+	-
+9	Resize Layer	调整图层大小	checkbox	bool false	+	-
+@ADBE Matte Choker	Matte Choker	Matte
+1	Geometric Softness 1	几何柔和度 1	slider 0.0 100.0 0.0 100.0 2 false pixels	float 4.0	+	-
+2	Choke 1	阻塞 1	slider -127.0 127.0 -127.0 127.0 2 false none	float 75.0	+	-
+3	Gray Level Softness 1	灰色阶柔和度 1	slider 0.0 1.0 0.0 1.0 2 false percent	float 0.100006	+	-
+4	Geometric Softness 2	几何柔和度 2	slider 0.0 100.0 0.0 100.0 2 false pixels	float 0.0	+	-
+5	Choke 2	阻塞 2	slider -127.0 127.0 -127.0 127.0 2 false none	float 0.0	+	-
+6	Gray Level Softness 2	灰色阶柔和度 2	slider 0.0 1.0 0.0 1.0 2 false percent	float 1.0	+	-
+7	Iterations	迭代	slider 1.0 100.0 1.0 100.0 0 true none	int 1	+	-
+@ADBE Minimax	Minimax	Channel
+1	Operation	操作	popup Minimum|Maximum|Minimum Then Maximum|Maximum Then Minimum	int 2	+	-
+2	Radius	半径	slider 0.0 32000.0 0.0 100.0 1 false pixels	float 0.0	+	-
+3	Channel	通道	popup Color|Alpha and Color|Red|Green|Blue|Alpha	int 1	+	-
+4	Direction	方向	popup Horizontal & Vertical|Just Horizontal|Just Vertical	int 1	+	-
+5	Don't Shrink Edges	不要收缩边缘	checkbox	bool false	+	-
+@ADBE Mirror	Mirror	Distort
+1	Reflection Center	反射中心	point	vec2 640.0 180.0	+	{"reference_point_default":true}
+2	Reflection Angle	反射角度	angle	float 0.0	+	-
+@ADBE Numbers2	Numbers	Text
+1	Type	类型	popup Number|Number (Leading Zeros)|Timecode (30)|Timecode (25)|Timecode (24)|Time|Numerical Date|Short Date|Long Date|Hexadecimal	int 1	+	-
+2	Random Values	随机值	checkbox	bool false	+	-
+3	Value / Offset / Random Max	数值 / 偏移 / 随机最大值	slider -30000.0 30000.0 -1000.0 1000.0 3 false none	float 0.0	+	-
+4	Decimal Places	小数位数	slider 0.0 9.0 0.0 9.0 0 true none	int 0	+	-
+5	Current Time / Date	当前时间/日期	checkbox	bool false	+	-
+6	Position	位置	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+7	Display Options	显示选项	popup Fill Only|Stroke Only|Fill Over Stroke|Stroke Over Fill	int 1	+	-
+8	Fill Color	填充颜色	color	color 1.0 1.0 1.0 1.0	+	-
+9	Stroke Color	描边颜色	color	color 0.0 0.0 0.0 1.0	+	-
+10	Stroke Width	描边宽度	slider 0.0 100.0 0.0 20.0 1 false pixels	float 1.0	+	-
+11	Size	大小	slider 1.0 1000.0 1.0 300.0 1 false pixels	float 36.0	+	-
+12	Tracking	字距	slider -100.0 1000.0 -50.0 100.0 1 false pixels	float 0.0	+	-
+13	Proportional Spacing	比例间距	checkbox	bool false	+	-
+14	Composite On Original	在原始图像上合成	checkbox	bool true	+	-
+@ADBE OFMotionBlur	Pixel Motion Blur	Time
+1	Shutter Control	快门控制	popup Manual|Automatic	int 1	+	-
+2	Shutter Angle	快门角度	slider 0.0 5000.0 0.0 360.0 1 false degrees	float 180.0	+	-
+3	Shutter Samples	快门采样	slider 1.0 256.0 1.0 256.0 0 true none	int 5	+	-
+4	Vector Detail	矢量详细信息	slider 5.0 100.0 5.0 100.0 1 false percent	float 20.0	+	-
+@ADBE Offset	Offset	Distort
+1	Shift Center To	将中心转换为	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+2	Blend With Original	与原始图像混合	slider 0.0 1.0 0.0 1.0 2 false none	float 0.0	+	-
+@ADBE Optics Compensation	Optics Compensation	Distort
+1	Field Of View (FOV)	视场 (FOV)	slider 0.0 179.999985 0.0 179.999985 2 false none	float 0.0	+	-
+2	Reverse Lens Distortion	反转镜头扭曲	checkbox	bool false	+	-
+3	FOV Orientation	FOV 方向	popup Horizontal|Vertical|Diagonal	int 1	+	-
+4	View Center	视图中心	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+5	Optimal Pixels (Invalidates Reversal)	最佳像素（反转无效）	checkbox	bool false	+	-
+6	Resize	调整大小	popup Off|Max 2X|Max 4X|Unlimited	int 1	+	-
+@ADBE PS Arbitrary Map	PS Arbitrary Map	Color Correction
+1	Phase	相位	angle	float 0.0	+	-
+2	Apply Phase Map To Alpha	应用相位映射到 Alpha 通道	checkbox	bool false	+	-
+3	Map	映射	arbitrary_data	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+@ADBE Paint Bucket	Paint Bucket	Generate
+2	Fill Point	填充点	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+4	Fill Selector	填充选择器	popup Color & Alpha|Straight Color|(-|Transparency|Opacity|Alpha Channel	int 1	+	-
+3	Tolerance	容差	slider 0.0 255.0 0.0 255.0 2 false none	float 50.0	+	-
+7	View Threshold	查看阈值	checkbox	bool false	+	-
+8	Stroke	描边	popup Antialias|Feather|Spread|Choke|Stroke	int 1	+	-
+5	Contextual Slider	上下文滑块	slider 0.0 40.0 0.0 40.0 2 false none	float 3.0	+	-
+9	Invert Fill	反转填充	checkbox	bool false	+	-
+1	Color	颜色	color	color 1.0 0.0 0.0 1.0	+	-
+10	Opacity	不透明度	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+11	Blending Mode	混合模式	popup Fill Only|Normal|Stencil Alpha|(-|Add|Multiply|Screen|Overlay|Soft Light|Hard Light|(-|Color Dodge|Color Burn|(-|Darken|Lighten|Difference|Exclusion|(-|Hue|Saturation|Color|Luminosity	int 2	+	-
+@ADBE Param EQ	Parametric EQ	Audio
+1	Frequency Response	网频响应	display	-	+	-
+2	Band 1 Enabled	带 1 已启用	checkbox	bool true	+	-
+3	Frequency	频率	slider 1.0 21609.0 1.0 21609.0 2 false none	float 1000.0	+	-
+4	Bandwidth	带宽	slider 0.1 99.0 0.1 99.0 2 false none	float 20.0	+	-
+5	Boost/Cut	推进/剪切	slider -100.0 100.0 -100.0 100.0 2 false percent	float 50.0	+	-
+6	Band 2 Enabled	带 2 已启用	checkbox	bool false	+	-
+7	Frequency	频率	slider 1.0 21609.0 1.0 21609.0 2 false none	float 5000.0	+	-
+8	Bandwidth	带宽	slider 0.1 99.0 0.1 99.0 2 false none	float 20.0	+	-
+9	Boost/Cut	推进/剪切	slider -100.0 100.0 -100.0 100.0 2 false percent	float 50.0	+	-
+10	Band 3 Enabled	带 3 已启用	checkbox	bool false	+	-
+11	Frequency	频率	slider 1.0 21609.0 1.0 21609.0 2 false none	float 10000.0	+	-
+12	Bandwidth	带宽	slider 0.1 99.0 0.1 99.0 2 false none	float 20.0	+	-
+13	Boost/Cut	推进/剪切	slider -100.0 100.0 -100.0 100.0 2 false percent	float 50.0	+	-
+@ADBE Polar Coordinates	Polar Coordinates	Distort
+1	Interpolation	插值	slider 0.0 1.0 0.0 1.0 2 false none	float 0.0	+	-
+2	Type of Conversion	转换类型	popup Rect to Polar|Polar to Rect	int 2	+	-
+@ADBE Posterize Time	Posterize Time	Time
+1	Frame Rate	帧速率	slider 0.009995 999.0 1.0 99.0 2 false none	float 24.0	+	-
+@ADBE Radial Blur	Radial Blur	Blur & Sharpen
+5			button	-	+	-
+1	Amount	数量	slider 0.0 1000.0 0.0 100.0 1 false none	float 10.0	+	-
+2	Center	中心	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+3	Type	类型	popup Spin|Zoom	int 1	+	-
+4	Antialiasing (Best Quality)	消除锯齿（最佳品质）	popup Low|High	int 1	+	-
+6	Random Seed	随机植入	slider 0.0 10000.0 0.0 10000.0 0 true none	int 0	+	-
+@ADBE Radial Shadow	Radial Shadow	Perspective
+1	Shadow Color	阴影颜色	color	color 0.0 0.0 0.0 1.0	+	-
+2	Opacity	不透明度	slider 0.0 1.0 0.0 1.0 2 false none	float 0.5	+	-
+3	Light Source	光源	point	vec2 160.0 90.0	+	{"reference_point_default":true}
+4	Projection Distance	投影距离	slider 0.0 100.0 0.0 100.0 1 false none	float 10.0	+	-
+5	Softness	柔和度	slider 0.0 100.0 0.0 100.0 1 false pixels	float 0.0	+	-
+6	Render	渲染	popup Regular|Glass Edge	int 1	+	-
+7	Color Influence	颜色影响	slider 0.0 2.0 0.0 2.0 2 false none	float 1.0	+	-
+8	Shadow Only	仅阴影	checkbox	bool false	+	-
+9	Resize Layer	调整图层大小	checkbox	bool false	+	-
+@ADBE Reduce Interlace Flicker	Reduce Interlace Flicker	Obsolete
+1	Softness	柔和度	slider 0.0 1000.0 0.0 1000.0 2 false none	float 0.0	+	-
+@ADBE RefineMatte	Refine Matte	Obsolete
+5	Smooth	平滑	slider 0.0 1000.0 0.0 1000.0 2 false none	float 2.0	+	-
+6	Feather	羽化	slider 0.0 100.0 0.0 100.0 2 false percent	float 20.0	+	-
+15	Choke	阻塞	slider -100.0 100.0 -100.0 100.0 2 false percent	float 0.0	+	-
+16	Reduce Chatter	减少震颤	slider 0.0 100.0 0.0 100.0 2 false percent	float 50.0	+	-
+8	Use Motion Blur	使用运动模糊	checkbox	bool true	+	-
+17	Motion Blur	运动模糊	group_start	-	+	-
+9	Samples Per Frame	每帧样本	slider 2.0 128.0 2.0 128.0 2 false none	float 8.0	+	-
+10	Shutter Angle	快门角度	slider 1.0 720.0 1.0 720.0 2 false none	float 180.0	+	-
+14	Higher Quality	较高品质	checkbox	bool false	+	-
+18	Higher Quality	较高品质	group_end	-	+	-
+11	Decontaminate Edge Colors	净化边缘颜色	checkbox	bool true	+	-
+19	Decontamination	净化	group_start	-	+	-
+22	Amount	数量	slider 0.0 100.0 0.0 100.0 2 false percent	float 100.0	+	-
+12	Extend Where Smoothed	扩展平滑的地方	checkbox	bool false	+	-
+2	Increase Radius	增大半径	slider 0.0 80.0 0.0 80.0 2 false none	float 0.0	+	-
+20	View Map	查看地图	checkbox	bool false	+	-
+21	View Map	查看地图	group_end	-	+	-
+@ADBE RefineMatte2	Refine Soft Matte	Matte
+24	Calculate Edge Details	计算边缘细节	checkbox	bool true	+	-
+25	Additional Edge Radius	其他边缘半径	slider 0.0 250.0 0.0 250.0 2 false none	float 10.0	+	-
+26	View Edge Region	查看边缘区域	checkbox	bool false	+	-
+27	Smooth	平滑	slider 0.0 50.0 0.0 50.0 2 false none	float 0.0	+	-
+36	Feather	羽化	slider 0.0 1000.0 0.0 1000.0 2 false none	float 0.0	+	-
+30	Contrast	对比度	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+33	Shift Edge	移动边缘	slider -100.0 100.0 -100.0 100.0 2 false none	float 0.0	+	-
+35	Chatter Reduction	震颤减少	popup Off|(-|More Detailed|Smoother (Slower)	int 1	+	-
+29	Reduce Chatter	减少震颤	slider 0.0 400.0 0.0 400.0 2 false none	float 50.0	+	-
+8	More Motion Blur	更多运动模糊	checkbox	bool false	+	-
+17	Motion Blur	运动模糊	group_start	-	+	-
+9	Samples Per Frame	每帧样本	slider 2.0 128.0 2.0 128.0 2 false none	float 8.0	+	-
+10	Shutter Angle	快门角度	slider 1.0 720.0 1.0 720.0 2 false none	float 180.0	+	-
+14	Higher Quality	较高品质	checkbox	bool false	+	-
+18	Higher Quality	较高品质	group_end	-	+	-
+11	Decontaminate Edge Colors	净化边缘颜色	checkbox	bool true	+	-
+19	Decontamination	净化	group_start	-	+	-
+22	Amount	数量	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+12	Extend Where Smoothed	扩展平滑的地方	checkbox	bool false	+	-
+2	Increase Radius	增大半径	slider 0.0 80.0 0.0 80.0 2 false none	float 0.0	+	-
+20	View Map	查看地图	checkbox	bool false	+	-
+21	View Map	查看地图	group_end	-	+	-
+@ADBE RefineRBMatte	Refine Hard Matte	Matte
+24	Feather	羽化	slider 0.0 1000.0 0.0 1000.0 2 false none	float 2.0	+	-
+6	Contrast	对比度	slider 0.0 100.0 0.0 100.0 2 false none	float 80.0	+	-
+23	Shift Edge	移动边缘	slider -100.0 100.0 -100.0 100.0 2 false none	float 0.0	+	-
+16	Reduce Chatter	减少震颤	slider 0.0 100.0 0.0 100.0 2 false none	float 50.0	+	-
+8	Use Motion Blur	使用运动模糊	checkbox	bool true	+	-
+17	Motion Blur	运动模糊	group_start	-	+	-
+9	Samples Per Frame	每帧样本	slider 2.0 128.0 2.0 128.0 2 false none	float 8.0	+	-
+10	Shutter Angle	快门角度	slider 1.0 720.0 1.0 720.0 2 false none	float 180.0	+	-
+14	Higher Quality	较高品质	checkbox	bool false	+	-
+18	Higher Quality	较高品质	group_end	-	+	-
+11	Decontaminate Edge Colors	净化边缘颜色	checkbox	bool true	+	-
+19	Decontamination	净化	group_start	-	+	-
+22	Amount	数量	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+12	Extend Where Smoothed	扩展平滑的地方	checkbox	bool false	+	-
+2	Increase Radius	增大半径	slider 0.0 80.0 0.0 80.0 2 false none	float 0.0	+	-
+20	View Map	查看地图	checkbox	bool false	+	-
+21	View Map	查看地图	group_end	-	+	-
+@ADBE Ripple	Ripple	Distort
+1	Radius	半径	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+2	Center of Ripple	波纹中心	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+3	Type of Conversion	转换类型	popup Asymmetric|Symmetric	int 1	+	-
+4	Wave Speed	波形速度	slider -15.0 15.0 -15.0 15.0 2 false none	float 1.0	+	-
+5	Wave Width	波形宽度	slider 2.0 100.0 2.0 100.0 2 false none	float 20.0	+	-
+6	Wave Height	波形高度	slider 0.0 400.0 0.0 400.0 2 false none	float 20.0	+	-
+7	Ripple Phase	波纹相	angle	float 0.0	+	-
+@ADBE Rolling Shutter	Rolling Shutter Repair	Distort
+1	Rolling Shutter Rate	果冻效应率	slider 0.0 100.0 0.0 100.0 1 false percent	float 50.0	+	-
+2	Scan Direction	扫描方向	popup Top -> Bottom|Bottom -> Top|Left -> Right|Right -> Left	int 1	+	{"cannot_animate":true,"cannot_time_vary":true}
+3	Advanced	高级	group_start	-	+	-
+4	Method	方法	popup Warp|Pixel Motion	int 1	+	{"cannot_animate":true,"cannot_time_vary":true}
+5	Detailed Analysis	详细分析	checkbox	bool false	+	{"cannot_animate":true,"cannot_time_vary":true}
+6	Pixel Motion Detail	像素运动细节	slider 5.0 100.0 5.0 100.0 1 false percent	float 20.0	+	-
+7	Advanced	高级	group_end	-	+	-
+@ADBE Roughen Edges	Roughen Edges	Stylize
+1	Edge Type	边缘类型	popup Roughen|Roughen Color|Cut|Spiky|Rusty|Rusty Color|Photocopy|Photocopy Color	int 1	+	-
+10	Edge Color	边缘颜色	color	color 0.6 0.2 0.0 1.0	+	-
+2	Border	边界	slider 0.0 500.0 0.0 100.0 1 false pixels	float 8.0	+	-
+3	Edge Sharpness	边缘锐度	slider 0.0 10.0 0.0 10.0 2 false none	float 1.0	+	-
+4	Fractal Influence	分形影响	slider 0.0 1.0 0.0 1.0 2 false none	float 1.0	+	-
+5	Scale	比例	slider 10.0 1000.0 10.0 400.0 1 false percent	float 100.0	+	-
+6	Stretch Width or Height	伸缩宽度或高度	slider -100.0 100.0 -100.0 100.0 1 false none	float 0.0	+	-
+7	Offset (Turbulence)	偏移（湍流）	point	vec2 0.0 0.0	+	-
+8	Complexity	复杂度	slider 1.0 10.0 1.0 10.0 1 false none	float 2.0	+	-
+9	Evolution	演化	angle	float 0.0	+	-
+11	Evolution Options	演化选项	group_start	-	+	-
+12	Cycle Evolution	循环演化	checkbox	bool false	+	-
+13	Cycle (in Revolutions)	循环（旋转次数）	slider 1.0 88.0 1.0 88.0 0 true none	int 1	+	-
+14	Random Seed	随机植入	slider 0.0 100000.0 0.0 100000.0 0 true none	int 0	+	-
+15	Random Seed	随机植入	group_end	-	+	-
+@ADBE Samurai	Object Matte	Obsolete
+1	Version	版本	popup 1.0 (Classic)|2.0|3.0|4.0	int 4	/propagation_method	{"cannot_animate":true,"cannot_time_vary":true}
+2	Quality	品质	popup Standard|Best	int 1	/fm_quality	{"cannot_animate":true,"cannot_time_vary":true}
+3	Propagation	传播	group_start	-	/roto brush propagation	-
+4	Search Radius	搜索半径	slider 1.0 100.0 1.0 100.0 1 false none	float 30.0	/winsize	{"cannot_animate":true,"cannot_time_vary":true}
+5	View Search Region	查看搜索区域	checkbox	bool false	/viewsearchregion	{"cannot_animate":true,"cannot_time_vary":true}
+6	Enable Classic Controls	  启用经典控件	checkbox	bool false	/use_adobecut_too	{"cannot_animate":true,"cannot_time_vary":true}
+7	Motion Threshold	运动阈值	slider 0.0 100.0 0.0 100.0 1 false none	float 50.0	/staticdamping	-
+8	Motion Damping	运动阻尼	slider 0.0 100.0 0.0 100.0 1 false none	float 50.0	/dynamicdamping	-
+9	Edge Detection	边缘检测	popup Favor Predicted Edges|Balanced|Favor Current Edges	int 2	/edgedetection	-
+10	Use Alternate Color Estimation	使用备选颜色估计	checkbox	bool false	/enfromulate	-
+11			group_end	-	/10	-
+12	Invert Foreground/Background	反转前台/后台	checkbox	bool false	/invertforegroundbackground	{"cannot_animate":true,"cannot_time_vary":true}
+13	Fine-tune Object Matte	微调对象遮罩	checkbox	bool true	/rmrefinematteenable	{"cannot_animate":true,"cannot_time_vary":true}
+14	Object Matte	对象遮罩	group_start	-	/refine_rb_groupstart	-
+15	Feather	羽化	slider 0.0 1000.0 0.0 1000.0 1 false none	float 5.0	/spatialsmoothing2	-
+16	Contrast	对比度	slider 0.0 100.0 0.0 100.0 1 false none	float 80.0	/spatialsoftness2	-
+17	Shift Edge	移动边缘	slider -100.0 100.0 -100.0 100.0 1 false none	float 0.0	/rmshiftedges	-
+18	Reduce Chatter	减少震颤	slider 0.0 100.0 0.0 100.0 1 false none	float 0.0	/rmreducechatter	-
+19			group_end	-	/18	-
+20	Render Refine Edge	渲染调整边缘	checkbox	bool true	/renderHB	{"cannot_animate":true,"cannot_time_vary":true}
+21	Base Refine Edge Radius	基准调整边缘半径	slider 0.0 250.0 0.0 250.0 1 false none	float 0.0	/baserefineedgeradius	-
+22	Fine-tune Refine Edge Matte	微调调整边缘遮罩	checkbox	bool true	/rmrefinematte2enable	{"cannot_animate":true,"cannot_time_vary":true}
+23	Refine Edge Matte	调整边缘遮罩	group_start	-	/refine_hb_groupstart	-
+24	Smooth	平滑	slider 0.0 50.0 0.0 50.0 1 false none	float 0.0	/HBspatialsmoothing	-
+25	Feather	羽化	slider 0.0 1000.0 0.0 1000.0 1 false none	float 0.0	/HBspatialsoftness2	-
+26	Contrast	对比度	slider 0.0 100.0 0.0 100.0 1 false none	float 0.0	/HBspatialcontrast	-
+27	Shift Edge	移动边缘	slider -100.0 100.0 -100.0 100.0 1 false none	float 0.0	/HBspatialchoke	-
+28	Chatter Reduction	震颤减少	popup Off|(-|More Detailed|Smoother (Slower)	int 1	/chatter_reduction2	-
+29	Reduce Chatter	减少震颤	slider 0.0 400.0 0.0 400.0 1 false none	float 50.0	/rm2reducechatter	-
+30			group_end	-	/29	-
+31	Use Motion Blur	使用运动模糊	checkbox	bool false	/rmusemotionblur	{"cannot_animate":true,"cannot_time_vary":true}
+32	Motion Blur	运动模糊	group_start	-	/mblur_groupstart	-
+33	Samples Per Frame	每帧样本	slider 2.0 128.0 2.0 128.0 1 false none	float 8.0	/rmsamplesperframe	-
+34	Shutter Angle	快门角度	slider 1.0 720.0 1.0 720.0 1 false none	float 180.0	/rmshutterangle	-
+35	Higher Quality	较高品质	checkbox	bool false	/rmhigherquality	-
+36			group_end	-	/35	-
+37	Decontaminate Edge Colors	净化边缘颜色	checkbox	bool false	/rmcleanedgecolors	{"cannot_animate":true,"cannot_time_vary":true}
+38	Decontamination	净化	group_start	-	/decontam_groupstart	-
+39	Amount	数量	slider 0.0 100.0 0.0 100.0 1 false none	float 100.0	/rmcleaningamount	-
+40	Extend Where Smoothed	扩展平滑的地方	checkbox	bool false	/rmextendedcleaning	-
+41	Increase Radius	增大半径	slider 0.0 80.0 0.0 80.0 1 false none	float 0.0	/rmadditionalcleaningradius	-
+42	View Map	查看地图	checkbox	bool false	/rmviewedgecleaningmap	-
+43			group_end	-	/42	-
+44	Strokes	描边	display	-	ADBE Samurai Strokes Group	-
+@ADBE Scribble Fill	Scribble	Generate
+64	Scribble	涂抹	popup None|(-|Single Mask|All Masks|All Masks Using Modes	int 3	+	{"cannot_animate":true,"cannot_time_vary":true}
+2	Mask	蒙版	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+50	Fill Type	填充类型	popup Inside|Centered Edge|Inside Edge|Outside Edge|Left Edge|Right Edge	int 1	+	-
+9	Edge Options	边缘选项	group_start	-	+	-
+52	Edge Width	边缘宽度	slider 1.0 1000.0 1.0 1000.0 3 false pixels	float 20.0	+	-
+56	End Cap	末端端点	popup Round|Butt|Projecting	int 1	+	-
+54	Join	连接	popup Round|Bevel|Miter	int 1	+	-
+58	Miter Limit	尖角限制	slider 1.0 500.0 1.0 500.0 3 false none	float 4.0	+	-
+68	Start/End Apply To	开始/末端应用于	popup Mask Path|Scribble Result	int 2	+	-
+21			group_end	-	+	-
+6	Color	颜色	color	color 1.0 1.0 1.0 1.0	+	-
+24	Opacity	不透明度	slider 0.0 1.0 0.0 1.0 1 false percent	float 1.0	+	-
+10	Angle	角度	angle	float 60.0	+	-
+8	Stroke Width	描边宽度	slider 0.0999908447265625 50.0 0.0999908447265625 50.0 3 false pixels	float 2.0	+	-
+31	Stroke Options	描边选项	group_start	-	+	-
+12	Curviness	曲度	slider 0.0 1.0 0.0 1.0 1 false percent	float 0.04998779296875	+	-
+66	Curviness Variation	曲度变化	slider 0.0 1.0 0.0 1.0 1 false percent	float 0.0099945068359375	+	-
+60	Spacing	间距	slider 0.0999908447265625 200.0 0.0999908447265625 200.0 3 false pixels	float 5.0	+	-
+62	Spacing Variation	间距变化	slider 0.0 200.0 0.0 200.0 3 false pixels	float 1.0	+	-
+38	Path Overlap	路径重叠	slider -1000.0 1000.0 -1000.0 1000.0 3 false pixels	float 0.0	+	-
+40	Path Overlap Variation	路径重叠变化	slider 0.0 1000.0 0.0 1000.0 3 false pixels	float 5.0	+	-
+45			group_end	-	+	-
+30	Start	起始	slider 0.0 100.0 0.0 100.0 3 false none	float 0.0	+	-
+32	End	结束	slider 0.0 100.0 0.0 100.0 3 false none	float 100.0	+	-
+28	Fill Paths Sequentially	顺序填充路径	checkbox	bool true	+	-
+48	Wiggle Type	摆动类型	popup Static|Jumpy|Smooth	int 3	+	-
+44	Wiggles/Second	摇摆/秒	slider 0.0 30.0 0.0 30.0 3 false none	float 10.0	+	-
+46	Random Seed	随机植入	slider 1.0 1000.0 1.0 1000.0 0 true none	int 1	+	-
+26	Composite	合成	popup On Original Image|On Transparent|Reveal Original Image	int 2	+	-
+@ADBE Set Channels	Set Channels	Channel
+1	Source Layer 1	源图层 1	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65537	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+2	Set Red To Source 1’s	将源 1 设置为红色	popup Red|Green|Blue|Alpha|Luminance|Hue|Lightness|Saturation|Full|Off	int 1	+	-
+3	Source Layer 2	源图层 2	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65539	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+4	Set Green To Source 2’s	将 2 设置为绿色	popup Red|Green|Blue|Alpha|Luminance|Hue|Lightness|Saturation|Full|Off	int 2	+	-
+5	Source Layer 3	源图层 3	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65541	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+6	Set Blue To Source 3’s	将源 3 设置为蓝色	popup Red|Green|Blue|Alpha|Luminance|Hue|Lightness|Saturation|Full|Off	int 3	+	-
+7	Source Layer 4	源图层 4	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65543	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+8	Set Alpha To Source 4’s	将源 4 设置为 Alpha	popup Red|Green|Blue|Alpha|Luminance|Hue|Lightness|Saturation|Full|Off	int 4	+	-
+9	If Layer Sizes Differ	如果图层大小不同	checkbox	bool true	+	-
+@ADBE Set Matte3	Set Matte	Channel
+1	Take Matte From Layer	从图层获取遮罩	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65537	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+2	Use For Matte	用于遮罩	popup Red Channel|Green Channel|Blue Channel|Alpha Channel|Luminance|Hue|Lightness|Saturation|Full|Off	int 4	+	-
+3	Invert Matte	反转遮罩	checkbox	bool false	+	-
+4	If Layer Sizes Differ	如果图层大小不同	checkbox	bool true	+	-
+5	Composite Matte with Original	将遮罩与原始图像合成	checkbox	bool true	+	-
+6	Premultiply Matte Layer	预乘遮罩图层	checkbox	bool true	+	-
+@ADBE ShadowHighlight	Shadow/Highlight	Color Correction
+1	Auto Amounts	自动数量	checkbox	bool true	+	-
+2	Shadow Amount	阴影数量	slider 0.0 100.0 0.0 100.0 2 false percent	float 50.0	+	-
+3	Highlight Amount	高光数量	slider 0.0 100.0 0.0 100.0 2 false percent	float 0.0	+	-
+4	Temporal Smoothing (seconds)	瞬时平滑（秒）	slider 0.0 10.0 0.0 10.0 2 false seconds	float 0.0	+	-
+5	Scene Detect	场景检测	checkbox	bool false	+	-
+6	More Options	更多选项	group_start	-	+	-
+7	Shadow Tonal Width	阴影色调宽度	slider 0.0 100.0 0.0 100.0 2 false percent	float 50.0	+	-
+8	Shadow Radius	阴影半径	slider 0.0 100.0 0.0 100.0 2 false pixels	float 30.0	+	-
+9	Highlight Tonal Width	高光色调宽度	slider 0.0 100.0 0.0 100.0 2 false percent	float 50.0	+	-
+10	Highlight Radius	高光半径	slider 0.0 100.0 0.0 100.0 2 false pixels	float 30.0	+	-
+11	Color Correction	颜色校正	slider -100.0 100.0 -100.0 100.0 2 false none	float 20.0	+	-
+12	Midtone Contrast	中间调对比度	slider -100.0 100.0 -100.0 100.0 2 false none	float 0.0	+	-
+13	Black Clip	修剪黑色	slider 0.0 50.0 0.0 50.0 2 false percent	float 0.01	+	-
+14	White Clip	修剪白色	slider 0.0 50.0 0.0 50.0 2 false percent	float 0.01	+	-
+15	More Options	更多选项	group_end	-	+	-
+16	Blend With Original	与原始图像混合	slider 0.0 100.0 0.0 100.0 2 false percent	float 0.0	+	-
+@ADBE Simple Choker	Simple Choker	Matte
+1	View	视图	popup Final Output|Matte	int 1	+	-
+2	Choke Matte	阻塞遮罩	slider -100.0 100.0 -10.0 10.0 2 false pixels	float 0.0	+	-
+@ADBE Smart Blur	Smart Blur	Blur & Sharpen
+1	Radius	半径	slider 0.1 100.0 0.1 100.0 2 false none	float 3.0	+	-
+2	Threshold	阈值	slider 0.1 100.0 0.1 100.0 2 false none	float 25.0	+	-
+3	Mode	模式	popup Normal|Edge Only|Overlay Edge	int 1	+	-
+@ADBE Spherize	Spherize	Distort
+1	Radius	半径	slider 0.0 2500.0 0.0 2500.0 2 false none	float 0.0	+	-
+2	Center of Sphere	球面中心	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+@ADBE Spill2	Advanced Spill Suppressor	Keying
+1	Method	方法	popup Standard|Ultra	int 1	+	-
+1001	Suppression	抑制	slider 0.0 100.0 0.0 100.0 1 false none	float 100.0	+	-
+2	Ultra Settings	极致设置	group_start	-	+	-
+3	Key Color	抠像颜色	color	color 0.0 1.0 0.0 1.0	+	-
+4	Tolerance	容差	slider 0.0 100.0 0.0 100.0 1 false none	float 50.0	+	-
+5	Desaturate	降低饱和度	slider 0.0 100.0 0.0 100.0 1 false none	float 50.0	+	-
+6	Spill Range	溢出范围	slider 0.0 100.0 0.0 100.0 1 false none	float 50.0	+	-
+7	Spill Color Correction	溢出颜色校正	slider 0.0 100.0 0.0 100.0 1 false none	float 50.0	+	-
+8	Luma Correction	亮度校正	slider 0.0 100.0 0.0 100.0 1 false none	float 0.0	+	-
+9	Ultra Settings	极致设置	group_end	-	+	-
+@ADBE Stereo 3D Controls	Stereo 3D Controls	Perspective
+1	Camera Separation	摄像机分离	group_start	-	+	-
+2	Configuration	配置	popup Center|Left Hero|Right Hero	int 1	+	-
+3	Stereo Scene Depth	立体场景深度	slider 0.0 100.0 0.0 100.0 1 false percent	float 3.0	+	-
+4			group_end	-	+	-
+5	Convergence Options	聚合选项	group_start	-	+	-
+6	Converge Cameras	聚合摄像机	checkbox	bool false	+	-
+7	Converge To	聚合到	popup Camera Position|Camera Point of Interest|Focus Distance	int 2	+	-
+8	Convergence Z Offset	聚合 Z 偏移	slider -50000.0 50000.0 -1000.0 1000.0 1 false none	float 0.0	+	-
+9			group_end	-	+	-
+@ADBE SubspaceStabilizer	Warp Stabilizer	Distort
+1			display	-	+	-
+11			display	-	+	-
+12	Stabilization	稳定	group_start	-	+	-
+19	Result	结果	popup Smooth Motion|No Motion	int 1	+	{"cannot_animate":true,"cannot_time_vary":true}
+20	Smoothness	平滑度	slider 0.0 1000.0 0.0 100.0 1 false percent	float 50.0	+	{"cannot_animate":true,"cannot_time_vary":true}
+28	Method	方法	popup Position|Position, Scale, Rotation|Perspective|Subspace Warp	int 4	+	{"cannot_animate":true,"cannot_time_vary":true}
+44	Preserve Scale	保持缩放	checkbox	bool false	+	{"cannot_animate":true,"cannot_time_vary":true}
+13			group_end	-	+	-
+8	Borders	边界	group_start	-	+	-
+22	Framing	取景	popup Stabilize Only|Stabilize, Crop|Stabilize, Crop, Auto-scale|Stabilize, Synthesize Edges	int 3	+	{"cannot_animate":true,"cannot_time_vary":true}
+17	Auto-scale	自动缩放	group_start	-	+	-
+4	Maximum Scale	最大缩放	slider 100.0 10000.0 100.0 150.0 1 false percent	float 150.0	+	{"cannot_animate":true,"cannot_time_vary":true}
+3	Action-safe Margin	动作安全边距	slider 0.0 100.0 0.0 100.0 1 false percent	float 0.0	+	{"cannot_animate":true,"cannot_time_vary":true}
+18			group_end	-	+	-
+16	Additional Scale	其他缩放	slider 0.0 10000.0 0.0 100.0 1 false percent	float 100.0	+	-
+9			group_end	-	+	-
+24	Advanced	高级	group_start	-	+	-
+36	Detailed Analysis	详细分析	checkbox	bool false	+	{"cannot_animate":true,"cannot_time_vary":true}
+308	Fast Analysis	快速分析	checkbox	bool true	+	{"cannot_animate":true,"cannot_time_vary":true}
+37	Rolling Shutter Ripple	果冻效应波纹	popup Automatic Reduction|Enhanced Reduction	int 1	+	{"cannot_animate":true,"cannot_time_vary":true}
+23	Crop Less <-> Smooth More	更少裁剪 <-> 更平滑	slider 0.0 100.0 0.0 100.0 1 false percent	float 50.0	+	{"cannot_animate":true,"cannot_time_vary":true}
+38	Synthesis Input Range (seconds)	合成输入范围（秒）	slider 0.0 999.0 0.0 100.0 1 false none	float 0.5	+	{"cannot_animate":true,"cannot_time_vary":true}
+35	Synthesis Edge Feather	合成边缘羽化	slider 0.0 999.0 0.0 100.0 1 false none	float 10.0	+	-
+29	Synthesis Edge Cropping	合成边缘裁剪	group_start	-	+	-
+31	Left	左侧	slider 0.0 999.0 0.0 100.0 1 false none	float 0.0	+	-
+32	Top	顶部	slider 0.0 999.0 0.0 100.0 1 false none	float 0.0	+	-
+33	Right	右侧	slider 0.0 999.0 0.0 100.0 1 false none	float 0.0	+	-
+34	Bottom	底部	slider 0.0 999.0 0.0 100.0 1 false none	float 0.0	+	-
+30			group_end	-	+	-
+47	Objective	目标	popup Stabilize|(-|Reversible Stabilization|Reverse Stabilization|Apply Motion to Target|Apply Motion to Target Over Original	int 1	+	{"cannot_animate":true,"cannot_time_vary":true}
+46	Target Layer	目标图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+280	Show Track Points	显示跟踪点	checkbox	bool false	+	{"cannot_animate":true,"cannot_time_vary":true}
+301	Track Point Size	跟踪点大小	slider 0.0 10000.0 0.0 100.0 1 false percent	float 100.0	+	{"cannot_animate":true,"cannot_time_vary":true}
+306	Auto-delete Points Across Time	跨时间自动删除点	checkbox	bool true	+	{"cannot_animate":true,"cannot_time_vary":true}
+26	Hide Warning Banner	隐藏警告横幅	checkbox	bool false	+	{"cannot_animate":true,"cannot_time_vary":true}
+25			group_end	-	+	-
+305	AnalysisDeletedTrackPoints	AnalysisDeletedTrackPoints	arbitrary_data	-	+	-
+@ADBE Texturize	Texturize	Stylize
+1	Texture Layer	纹理图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65537	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+2	Light Direction	灯光方向	angle	float 135.0	+	-
+3	Texture Contrast	纹理对比度	slider 0.0 2.0 0.0 2.0 2 false none	float 1.0	+	-
+4	Texture Placement	纹理位置	popup Tile Texture|Center Texture|Stretch Texture to Fit	int 1	+	-
+@ADBE Three-Way Color Corrector	Three-Way Color Corrector	Obsolete
+1	Output	输出	popup Composite|Luma|Mask|Tonal Range	int 1	+	-
+2	Show Split View	显示拆分视图	checkbox	bool false	+	-
+3	Layout	布局	popup Horizontal|Vertical	int 1	+	-
+4	Split View Percent	拆分视图百分比	slider 0.0 100.0 0.0 100.0 2 false none	float 50.0	+	-
+5	Black Balance	黑平衡	color	color 0.0 0.0 0.0 1.0	+	-
+6	Gray Balance	灰平衡	color	color 0.501961 0.501961 0.501961 1.0	+	-
+7	White Balance	白平衡	color	color 1.0 1.0 1.0 1.0	+	-
+8	Tonal Range Definition	色调范围定义	group_start	-	+	-
+10	Shadow Threshold	阴影阈值	slider 0.0 255.0 0.0 255.0 2 false none	float 64.0	+	-
+11	Shadow Softness	阴影柔和度	slider 0.0 255.0 0.0 255.0 2 false none	float 10.0	+	-
+12	Highlight Threshold	高光阈值	slider 0.0 253.0 0.0 253.0 2 false none	float 192.0	+	-
+13	Highlight Softness	高光柔和度	slider 0.0 255.0 0.0 255.0 2 false none	float 10.0	+	-
+15			group_end	-	+	-
+17	Master Controls	主参数	group_start	-	+	-
+18	Hue Balance and Angle	色相平衡和角度	group_start	-	+	-
+19	Hue Angle	色相角度	angle	float 0.0	+	-
+20	Balance Magnitude	平衡数量级	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+21	Balance Gain	平衡增益	slider 1.0 100.0 1.0 100.0 2 false none	float 50.0	+	-
+22	Balance Angle	平衡角度	angle	float 0.0	+	-
+23			group_end	-	+	-
+24	Saturation	饱和度	slider 0.0 200.0 0.0 200.0 2 false none	float 100.0	+	-
+28	Input Black Level	输入黑色阶	slider 0.0 253.0 0.0 253.0 2 false none	float 0.0	+	-
+25	Input Black Level Eyedropper	输入黑色拾色器	color	color 0.0 0.0 0.0 1.0	+	-
+29	Input Gray Level	输入灰色阶	slider 0.1 9.97 0.1 9.97 2 false none	float 1.0	+	-
+26	Input Gray Level Eyedropper	输入灰色拾色器	color	color 0.501961 0.501961 0.501961 1.0	+	-
+30	Input White Level	输入白色阶	slider 2.0 255.0 2.0 255.0 2 false none	float 255.0	+	-
+27	Input White Level Eyedropper	输入白色拾色器	color	color 1.0 1.0 1.0 1.0	+	-
+31	Output Black Level	输出黑色阶	slider 0.0 253.0 0.0 253.0 2 false none	float 0.0	+	-
+32	Output White Level	输出白色阶	slider 2.0 255.0 2.0 255.0 2 false none	float 255.0	+	-
+33			group_end	-	+	-
+34	Shadow Controls	阴影参数	group_start	-	+	-
+35	Hue Balance and Angle	色相平衡和角度	group_start	-	+	-
+36	Hue Angle	色相角度	angle	float 0.0	+	-
+37	Balance Magnitude	平衡数量级	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+38	Balance Gain	平衡增益	slider 1.0 100.0 1.0 100.0 2 false none	float 50.0	+	-
+39	Balance Angle	平衡角度	angle	float 0.0	+	-
+40			group_end	-	+	-
+41	Saturation	饱和度	slider 0.0 200.0 0.0 200.0 2 false none	float 100.0	+	-
+50			group_end	-	+	-
+51	Midtone Controls	中间调参数	group_start	-	+	-
+52	Hue Balance and Angle	色相平衡和角度	group_start	-	+	-
+53	Hue Angle	色相角度	angle	float 0.0	+	-
+54	Balance Magnitude	平衡数量级	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+55	Balance Gain	平衡增益	slider 1.0 100.0 1.0 100.0 2 false none	float 50.0	+	-
+56	Balance Angle	平衡角度	angle	float 0.0	+	-
+57			group_end	-	+	-
+58	Saturation	饱和度	slider 0.0 200.0 0.0 200.0 2 false none	float 100.0	+	-
+67			group_end	-	+	-
+68	Highlight Controls	高亮参数	group_start	-	+	-
+69	Hue Balance and Angle	色相平衡和角度	group_start	-	+	-
+70	Hue Angle	色相角度	angle	float 0.0	+	-
+71	Balance Magnitude	平衡数量级	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+72	Balance Gain	平衡增益	slider 1.0 100.0 1.0 100.0 2 false none	float 50.0	+	-
+73	Balance Angle	平衡角度	angle	float 0.0	+	-
+74			group_end	-	+	-
+75	Saturation	饱和度	slider 0.0 200.0 0.0 200.0 2 false none	float 100.0	+	-
+84			group_end	-	+	-
+85	Secondary Color Correction	辅助颜色校正	group_start	-	+	-
+89	Hue	色相	group_start	-	+	-
+92	Start Threshold	起始阈值	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+93	Start Softness	起始柔和度	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+94	End Threshold	结尾阈值	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+95	End Softness	结尾柔和度	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+97			group_end	-	+	-
+98	Saturation	饱和度	group_start	-	+	-
+100	Start Threshold	起始阈值	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+101	Start Softness	起始柔和度	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+102	End Threshold	结尾阈值	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+103	End Softness	结尾柔和度	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+105			group_end	-	+	-
+106	Luma	亮度	group_start	-	+	-
+108	Start Threshold	起始阈值	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+109	Start Softness	起始柔和度	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+110	End Threshold	结尾阈值	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+111	End Softness	结尾柔和度	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+113			group_end	-	+	-
+114	Soften	柔化	slider 0.0 50.0 0.0 50.0 2 false none	float 0.0	+	-
+115	Edge Thinning	薄化边缘	slider -100.0 100.0 -100.0 100.0 2 false none	float 0.0	+	-
+119	Invert	反转	popup None|Invert Limit Color|Invert Mask	int 1	+	-
+118			group_end	-	+	-
+81	[?]	[?]	checkbox	bool false	+	-
+@ADBE Tile	Motion Tile	Stylize
+1	Tile Center	拼贴中心	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+2	Tile Width	拼贴宽度	slider 0.0 100.0 0.0 100.0 1 false percent	float 100.0	+	-
+3	Tile Height	拼贴高度	slider 0.0 100.0 0.0 100.0 1 false percent	float 100.0	+	-
+4	Output Width	输出宽度	slider 0.0 30000.0 0.0 300.0 1 false percent	float 100.0	+	-
+5	Output Height	输出高度	slider 0.0 30000.0 0.0 300.0 1 false percent	float 100.0	+	-
+6	Mirror Edges	镜像边缘	checkbox	bool false	+	-
+7	Phase	相位	angle	float 0.0	+	-
+8	Horizontal Phase Shift	水平位移	checkbox	bool false	+	-
+@ADBE Time Displacement	Time Displacement	Time
+1	Time Displacement Layer	时间置换图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65537	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+2	Max Displacement Time [sec]	最大移位时间 [秒]	slider -3600.0 3600.0 -10.0 10.0 2 false seconds	float 1.0	+	-
+3	Time Resolution [fps]	时间分辨率 [fps]	slider 0.009995 3600.0 1.0 120.0 2 false none	float 60.0	+	-
+4	If Layer Sizes Differ	如果图层大小不同	checkbox	bool true	+	-
+@ADBE Timecode	Timecode	Text
+2	Display Format	显示格式	popup SMPTE HH:MM:SS:FFF|Frame numbers|Feet + Frames (35mm)|Feet + Frames (16mm)	int 1	+	-
+9	Time Source	时间源	popup Layer Source|Composition|Custom	int 1	+	-
+13	Custom	自定义	group_start	-	+	-
+3	Time Units	时间单位	slider 1.0 1000.0 1.0 1000.0 0 true none	int 30	+	-
+8	Drop Frame	丢帧	checkbox	bool false	+	-
+4	Starting Frame	开始帧	slider -100000.0 10000000.0 -100000.0 10000000.0 0 true none	int 0	+	-
+14			group_end	-	+	-
+5	Text Position	文本位置	point	vec2 64.0 36.0	+	{"reference_point_default":true}
+6	Text Size	文字大小	slider 8.0 128.0 8.0 128.0 1 false pixels	float 36.0	+	-
+7	Text Color	文本颜色	color	color 1.0 1.0 1.0 1.0	+	-
+10	Show Box	显示方框	checkbox	bool true	+	-
+11	Box Color	方框颜色	color	color 0.0 0.0 0.0 1.0	+	-
+12	Opacity	不透明度	slider 0.0 100.0 0.0 100.0 1 false percent	float 100.0	+	-
+15	Composite On Original	在原始图像上合成	checkbox	bool true	+	-
+@ADBE Timewarp	Timewarp	Time
+1	Method	方法	popup Whole Frames|Frame Mix|Pixel Motion	int 3	+	-
+2	Adjust Time By	调整时间方式	popup Speed|Source Frame	int 1	+	-
+3	Speed	速度	slider -5000.0 5000.0 0.0 200.0 1 false none	float 50.0	+	-
+4	Source Frame	源帧	slider -5000.0 5000.0 0.0 300.0 2 false none	float 0.0	+	-
+5	Tuning	调节	group_start	-	+	-
+6	Vector Detail	矢量详细信息	slider 5.0 100.0 5.0 100.0 1 false percent	float 20.0	+	-
+7	Smoothing	平滑	group_start	-	+	-
+8	Global Smoothness	全局平滑度	slider -5000.0 5000.0 0.0 1000.0 1 false none	float 500.0	+	-
+9	Local Smoothness	局部平滑度	slider -5000.0 5000.0 0.0 1000.0 1 false none	float 500.0	+	-
+10	Smoothing Iterations	平滑迭代	slider 1.0 300.0 1.0 300.0 0 true none	int 5	+	-
+11	Smoothing	平滑	group_end	-	+	-
+12	Build From One Image	从一个图像开始构建	checkbox	bool false	+	-
+13	Correct Luminance Changes	适当明亮度更改	checkbox	bool false	+	-
+14	Filtering	过滤	popup Normal|Extreme	int 1	+	-
+15	Error Threshold	错误阈值	slider 0.0 100.0 0.0 100.0 2 false none	float 1.0	+	-
+16	Block Size	块大小	slider 4.0 1000.0 4.0 1000.0 0 true none	int 6	+	-
+17	Weighting	权重	group_start	-	+	-
+18	Red Weight	红色权重	slider 0.0 100.0 0.0 100.0 2 false none	float 29.899994	+	-
+19	Green Weight	绿色权重	slider 0.0 100.0 0.0 100.0 2 false none	float 58.699997	+	-
+20	Blue Weight	蓝色权重	slider 0.0 100.0 0.0 100.0 2 false none	float 11.440002	+	-
+277	Weighting	权重	group_end	-	+	-
+278	Tuning	调节	group_end	-	+	-
+23	Motion Blur	运动模糊	group_start	-	+	-
+24	Enable Motion Blur	启用运动模糊	checkbox	bool false	+	-
+25	Shutter Control	快门控制	popup Manual|Automatic	int 2	+	-
+26	Shutter Angle	快门角度	slider 0.0 5000.0 0.0 360.0 1 false degrees	float 180.0	+	-
+27	Shutter Samples	快门采样	slider 1.0 1000.0 1.0 1000.0 0 true none	int 5	+	-
+28	Motion Blur	运动模糊	group_end	-	+	-
+29	Matte Layer	遮罩图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+30	Matte Channel	遮罩通道	popup Luminance|Inverted Luminance|Alpha|Inverted Alpha	int 3	+	-
+31	Warp Layer	变形图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+32	Show	显示	popup Normal|Matte|Foreground|Background	int 1	+	-
+33	Source Crops	源裁剪	group_start	-	+	-
+34	Left	左侧	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+35	Right	右侧	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+36	Bottom	底部	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+37	Top	顶部	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+38	Source Crops	源裁剪	group_end	-	+	-
+@ADBE Turbulent Displace	Turbulent Displace	Distort
+1	Displacement	置换	popup Turbulent|Bulge|Twist|(-|Turbulent Smoother|Bulge Smoother|Twist Smoother|(-|Vertical Displacement|Horizontal Displacement|Cross Displacement	int 1	+	-
+2	Amount	数量	slider -10000.0 10000.0 -10000.0 10000.0 2 false none	float 50.0	+	-
+3	Size	大小	slider 2.0 1000.0 2.0 1000.0 2 false none	float 100.0	+	-
+4	Offset (Turbulence)	偏移（湍流）	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+5	Complexity	复杂度	slider 1.0 10.0 1.0 10.0 2 false none	float 1.0	+	-
+6	Evolution	演化	angle	float 0.0	+	-
+7	Evolution Options	演化选项	group_start	-	+	-
+8	Cycle Evolution	循环演化	checkbox	bool false	+	-
+9	Cycle (in Revolutions)	循环（旋转次数）	slider 1.0 88.0 1.0 88.0 0 true none	int 1	+	-
+10	Random Seed	随机植入	slider 0.0 100000.0 0.0 100000.0 0 true none	int 0	+	-
+11	Random Seed	随机植入	group_end	-	+	-
+12	Pinning	固定	popup None|(-|Pin All|Pin Horizontal|Pin Vertical|Pin Left|Pin Right|Pin Top|Pin Bottom|(-|Pin All Locked|Pin Horizontal Locked|Pin Vertical Locked|Pin Left Locked|Pin Right Locked|Pin Top Locked|Pin Bottom Locked	int 3	+	-
+13	Resize Layer	调整图层大小	checkbox	bool false	+	-
+14	Antialiasing for Best Quality	消除锯齿（最佳品质）	popup Low|High	int 1	+	-
+@ADBE Twirl	Twirl	Distort
+1	Angle	角度	angle	float 0.0	+	-
+2	Twirl Radius	旋转扭曲半径	slider 0.0 100.0 0.0 100.0 2 false none	float 30.0	+	-
+3	Twirl Center	旋转扭曲中心	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+@ADBE Unsharp Mask2	Unsharp Mask	Blur & Sharpen
+4	Color Mode	颜色模式	checkbox	bool false	+	-
+1	Amount	数量	slider -500.0 500.0 -500.0 500.0 1 false percent	float 0.0	+	-
+2	Radius	半径	slider 0.100006 500.0 0.100006 10.0 1 false pixels	float 1.0	+	-
+3	Threshold	阈值	slider 0.0 1.0 0.0 1.0 3 false none	float 0.0	+	-
+@ADBE Upscale	Detail-preserving Upscale	Distort
+3			button	-	+	-
+4			button	-	+	-
+1	Scale	缩放	slider 100.0 30000.0 100.0 30000.0 2 false percent	float 100.0	+	-
+2	Reduce Noise	减少杂色	slider 0.0 100.0 0.0 100.0 2 false percent	float 0.0	+	-
+7	Detail	详细信息	slider 0.0 100.0 0.0 100.0 2 false percent	float 50.0	+	-
+5	Alpha	Alpha	popup Detail-preserving|Bicubic	int 2	+	-
+@ADBE WRPMESH	Warp	Distort
+1	Warp Style	变形样式	popup Arc|Arc Lower|Arc Upper|Arch|Bulge|Shell Lower|Shell Upper|Flag|Wave|Fish|Rise|FishEye|Inflate|Twist|Squeeze	int 1	+	-
+2	Warp Axis	变形轴	popup Horizontal|Vertical	int 1	+	-
+3	Bend	弯曲	slider -100.0 100.0 -100.0 100.0 2 false none	float 50.0	+	-
+4	Horizontal Distortion	水平扭曲	slider -100.0 100.0 -100.0 100.0 2 false none	float 0.0	+	-
+5	Vertical Distortion	垂直扭曲	slider -100.0 100.0 -100.0 100.0 2 false none	float 0.0	+	-
+@ADBE Wave Warp	Wave Warp	Distort
+1	Wave Type	波浪类型	popup Sine|Square|Triangle|Sawtooth|Circle|Semicircle|Uncircle|Noise|Smooth Noise	int 1	+	-
+2	Wave Height	波形高度	slider -32000.0 32000.0 -32000.0 32000.0 0 true none	int 10	+	-
+3	Wave Width	波形宽度	slider 1.0 32000.0 1.0 32000.0 0 true none	int 40	+	-
+4	Direction	方向	angle	float 90.0	+	-
+5	Wave Speed	波形速度	slider -100.0 100.0 -100.0 100.0 2 false none	float 1.0	+	-
+6	Pinning	固定	popup None|All Edges|Center|(-|Left Edge|Top Edge|Right Edge|Bottom Edge|(-|Horizontal Edges|Vertical Edges	int 1	+	-
+7	Phase	相位	angle	float 0.0	+	-
+8	Antialiasing (Best Quality)	消除锯齿（最佳品质）	popup Low|Medium|High	int 1	+	-
+@APC CardWipeCam	Card Wipe	Transition
+2	Transition Completion	过渡完成	slider 0.0 100.0 0.0 100.0 2 false none	float 25.0	+	-
+4	Transition Width	过渡宽度	slider 0.0 100.0 0.0 100.0 2 false none	float 50.0	+	-
+6	Back Layer	背面图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65542	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+8	Rows & Columns	行数和列数	popup Independent|Columns Follows Rows	int 1	+	-
+10	Rows	行数	slider 1.0 1000.0 1.0 1000.0 2 false none	float 9.0	+	-
+12	Columns	列数	slider 1.0 1000.0 1.0 1000.0 2 false none	float 12.0	+	-
+14	Card Scale	卡片缩放	slider 0.0 10.0 0.0 10.0 2 false none	float 1.0	+	-
+16	Flip Axis	翻转轴	popup X|Y|Random	int 1	+	-
+18	Flip Direction	翻转方向	popup Positive|Negative|Random	int 1	+	-
+20	Flip Order	翻转顺序	popup Left to Right|Right to Left|Top to Bottom|Bottom to Top|Top Left to Bottom Right|Top Right to Bottom Left|Bottom Left to Top Right|Bottom Right to Top Left|Gradient	int 1	+	-
+22	Gradient Layer	渐变图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65558	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+24	Timing Randomness	随机时间	slider 0.0 1.0 0.0 1.0 2 false none	float 0.0	+	-
+26	Random Seed	随机植入	slider 1.0 1000.0 1.0 1000.0 2 false none	float 1.0	+	-
+28	Camera System	摄像机系统	popup Camera Position|Corner Pins|Comp Camera	int 1	+	-
+98	Camera Position	摄像机位置	group_start	-	+	-
+30	X Rotation	X 轴旋转	angle	float 0.0	+	-
+32	Y Rotation	Y 轴旋转	angle	float 0.0	+	-
+34	Z Rotation	Z 轴旋转	angle	float 0.0	+	-
+36	X,Y Position	X、Y 位置	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+38	Z Position	Z 位置	slider -1000.0 1000.0 -1000.0 1000.0 2 false none	float 2.0	+	-
+40	Focal Length	焦距	slider 10.0 1000.0 10.0 1000.0 2 false none	float 70.0	+	-
+42	Transform Order	变换顺序	popup Rotate XYZ, Position|Rotate XZY, Position|Rotate YXZ, Position|Rotate YZX, Position|Rotate ZXY, Position|Rotate ZYX, Position|Position, Rotate XYZ|Position, Rotate XZY|Position, Rotate YXZ|Position, Rotate YZX|Position, Rotate ZXY|Position, Rotate ZYX	int 1	+	-
+47			group_end	-	+	-
+100	Corner Pins	边角定位	group_start	-	+	-
+44	Upper Left  Corner	左上角	point	vec2 0.0 0.0	+	{"reference_point_default":true}
+46	Upper Right Corner	右上角	point	vec2 640.0 0.0	+	{"reference_point_default":true}
+48	Lower Left  Corner	左下角	point	vec2 0.0 360.0	+	{"reference_point_default":true}
+50	Lower Right Corner	右下角	point	vec2 640.0 360.0	+	{"reference_point_default":true}
+52	Auto Focal Length	自动焦距	checkbox	bool false	+	-
+54	Focal Length	焦距	slider 10.0 1000.0 10.0 1000.0 2 false none	float 70.0	+	-
+63			group_end	-	+	-
+102	Lighting	灯光	group_start	-	+	-
+64	Light Type	灯光类型	popup Point Source|Distant Source|First Comp Light	int 2	+	-
+56	Light Intensity	灯光强度	slider 0.0 50.0 0.0 50.0 2 false none	float 1.0	+	-
+58	Light Color	灯光颜色	color	color 1.0 1.0 1.0 1.0	+	-
+60	Light Position	灯光位置	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+62	Light Depth	灯光深度	slider -100.0 100.0 -100.0 100.0 2 false none	float 1.0	+	-
+66	Ambient Light	周围光	slider 0.0 2.0 0.0 2.0 2 false none	float 0.25	+	-
+79			group_end	-	+	-
+104	Material	材质	group_start	-	+	-
+68	Diffuse Reflection	漫反射	slider 0.0 2.0 0.0 2.0 2 false none	float 0.75	+	-
+70	Specular Reflection	镜面反射	slider 0.0 2.0 0.0 2.0 2 false none	float 0.0	+	-
+72	Highlight Sharpness	高光锐度	slider 0.0 100.0 0.0 100.0 2 false none	float 10.0	+	-
+89			group_end	-	+	-
+91	Position Jitter	位置抖动	group_start	-	+	-
+74	X Jitter Amount	X 抖动量	slider 0.0 5.0 0.0 5.0 2 false none	float 0.0	+	-
+76	X Jitter Speed	X 抖动速度	slider 0.0 1000.0 0.0 1000.0 2 false none	float 1.0	+	-
+78	Y Jitter Amount	Y 抖动量	slider 0.0 5.0 0.0 5.0 2 false none	float 0.0	+	-
+80	Y Jitter Speed	Y 抖动速度	slider 0.0 1000.0 0.0 1000.0 2 false none	float 1.0	+	-
+82	Z Jitter Amount	Z 抖动量	slider 0.0 25.0 0.0 25.0 2 false none	float 0.0	+	-
+84	Z Jitter Speed	Z 抖动速度	slider 0.0 1000.0 0.0 1000.0 2 false none	float 1.0	+	-
+105			group_end	-	+	-
+107	Rotation Jitter	旋转抖动	group_start	-	+	-
+86	X Rot Jitter Amount	X 旋转抖动量	slider 0.0 360.0 0.0 360.0 2 false none	float 0.0	+	-
+88	X Rot Jitter Speed	X 旋转抖动速度	slider 0.0 1000.0 0.0 1000.0 2 false none	float 1.0	+	-
+90	Y Rot Jitter Amount	Y 旋转抖动量	slider 0.0 360.0 0.0 360.0 2 false none	float 0.0	+	-
+92	Y Rot Jitter Speed	Y 旋转抖动速度	slider 0.0 1000.0 0.0 1000.0 2 false none	float 1.0	+	-
+94	Z Rot Jitter Amount	Z 旋转抖动量	slider 0.0 360.0 0.0 360.0 2 false none	float 0.0	+	-
+96	Z Rot Jitter Speed	Z 旋转抖动速度	slider 0.0 1000.0 0.0 1000.0 2 false none	float 1.0	+	-
+121			group_end	-	+	-
+@APC Colorama	Colorama	Color Correction
+3	Input Phase	输入相位	group_start	-	+	-
+2	Get Phase From	获取相位，自	popup Intensity|Red|Green|Blue|Hue|Lightness|Saturation|Value|Alpha|Zero	int 1	+	-
+4	Add Phase	添加相位	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+6	Add Phase From	添加相位，自	popup Intensity|Red|Green|Blue|Hue|Lightness|Saturation|Value|Alpha|Zero	int 1	+	-
+40	Add Mode	添加模式	popup Wrap|Clamp|Average|Screen	int 1	+	-
+8	Phase Shift	相移	angle	float 0.0	+	-
+15			group_end	-	+	-
+17	Output Cycle	输出循环	group_start	-	+	-
+10	Use Preset Palette	使用预设调板	popup [none]|Alpha Ramp|Hue Cycle|Negative|Ramp Red|Ramp Green|Ramp Blue|Ramp Grey|RGB|Saturation Ramp|Solarize Red|Solarize Green|Solarize Blue|Solarize Grey|(-|Carribean|Clay|Copper|Deep Ocean|Earthenware|Fire|Fire And Smoke|Golden 1|Golden 2|Granite|Horizon|Leather|Moldy|Mossy|Old Glory|Rusty|Sepia 1|Sepia 2|Skink|Sunset	int 1	+	-
+12	Output Cycle	输出循环	arbitrary_data	bytes	+	-
+38	Cycle Repetitions	循环重复次数	slider 0.0 64.0 0.0 64.0 2 false none	float 1.0	+	-
+14	Interpolate Palette	插值调板	checkbox	bool true	+	-
+27			group_end	-	+	-
+29	Modify	修改	group_start	-	+	-
+16	Modify	修改	popup All|Red|Green|Blue|RG|GB|RB|Hue|Lightness|Saturation|HL|LS|HS|None	int 1	+	-
+18	Modify Alpha	修改 Alpha	checkbox	bool true	+	-
+34	Change Empty Pixels	更改空像素	checkbox	bool false	+	-
+37			group_end	-	+	-
+39	Pixel Selection	像素选区	group_start	-	+	-
+20	Matching Color	匹配颜色	color	color 1.0 0.0 0.0 1.0	+	-
+22	Matching Tolerance	匹配容差	slider 0.0 1.0 0.0 1.0 2 false none	float 0.5	+	-
+24	Matching Softness	匹配柔和度	slider 0.0 1.0 0.0 1.0 2 false none	float 0.0	+	-
+26	Matching Mode	匹配模式	popup Off|RGB|Hue|Chroma	int 1	+	-
+49			group_end	-	+	-
+51	Masking	蒙版	group_start	-	+	-
+28	Mask Layer	蒙版图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+30	Masking Mode	蒙版模式	popup Off|Intensity|Alpha|Inverted Intensity|Inverted Alpha	int 1	+	-
+57			group_end	-	+	-
+32	Composite Over Layer	在图层上合成	checkbox	bool true	+	-
+36	Blend With Original	与原始图像混合	slider 0.0 100.0 0.0 100.0 2 false percent	float 0.0	+	-
+@APC Radio Waves	Radio Waves	Generate
+4	Producer Point	产生点	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+6	Parameters are set at	参数设置为	popup Birth|Each Frame	int 1	+	-
+64	Render Quality	渲染品质	slider 1.0 16.0 1.0 16.0 2 false none	float 4.0	+	-
+2	Wave Type	波浪类型	popup Polygon|Image Contours|Mask	int 1	+	-
+68	Polygon	多边形	group_start	-	+	-
+8	Sides	边	slider 3.0 128.0 3.0 128.0 2 false none	float 64.0	+	-
+10	Curve Size	曲线大小	slider 0.0 1.0 0.0 1.0 2 false none	float 0.0	+	-
+12	Curvyness	曲线弯曲度	slider 0.0 1.0 0.0 1.0 2 false none	float 0.0	+	-
+14	Star	星形	checkbox	bool false	+	-
+16	Star Depth	星深度	slider -1.0 10.0 -1.0 10.0 2 false none	float -0.5	+	-
+23			group_end	-	+	-
+70	Image Contour	图像等高线	group_start	-	+	-
+18	Source Layer	源图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65554	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+20	Source Center	源中心	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+22	Value Channel	值通道	popup Intensity|Red|Green|Blue|Alpha|Hue|Lightness|Saturation|Value	int 5	+	-
+24	Invert Input	反转输入	checkbox	bool false	+	-
+26	Value Threshold	值阈值	slider 0.0 255.0 0.0 255.0 2 false none	float 127.0	+	-
+28	Pre-Blur	预模糊	slider 0.0 50.0 0.0 50.0 2 false none	float 0.0	+	-
+30	Tolerance	容差	slider 0.0 5.0 0.0 5.0 2 false none	float 0.5	+	-
+32	Contour	等高线	slider 1.0 1000.0 1.0 1000.0 2 false none	float 1.0	+	-
+43			group_end	-	+	-
+72	Mask	蒙版	group_start	-	+	-
+66	Mask	蒙版	path	-	+	-
+49			group_end	-	+	-
+51	Wave Motion	波动	group_start	-	+	-
+34	Frequency	频率	slider 0.0 500.0 0.0 500.0 2 false none	float 1.0	+	-
+36	Expansion	扩展	slider 0.0 1000.0 0.0 1000.0 2 false none	float 5.0	+	-
+38	Orientation	方向	angle	float 0.0	+	-
+42	Direction	方向	angle	float 90.0	+	-
+40	Velocity	速率	slider 0.0 10000.0 0.0 10000.0 2 false none	float 0.0	+	-
+44	Spin	旋转	slider -10000.0 10000.0 -10000.0 10000.0 2 false none	float 0.0	+	-
+56	Lifespan (sec) 	寿命（秒）	slider 0.0 1000.0 0.0 1000.0 2 false none	float 10.0	+	-
+62	Reflection	反射	checkbox	bool false	+	-
+69			group_end	-	+	-
+71	Stroke	描边	group_start	-	+	-
+48	Profile	配置文件	popup Square|Triangle|Sawtooth Out|Sawtooth In|Gaussian|Bell|Sine	int 1	+	-
+46	Color	颜色	color	color 0.0 0.0 1.0 1.0	+	-
+54	Opacity	不透明度	slider 0.0 1.0 0.0 1.0 2 false none	float 1.0	+	-
+58	Fade-in Time	淡入时间	slider 0.0 300.0 0.0 300.0 2 false none	float 0.0	+	-
+60	Fade-out Time	淡出时间	slider 0.0 300.0 0.0 300.0 2 false none	float 5.0	+	-
+50	Start Width	开始宽度	slider 1.0 100.0 1.0 100.0 2 false none	float 5.0	+	-
+52	End Width	末端宽度	slider 1.0 100.0 1.0 100.0 2 false none	float 5.0	+	-
+87			group_end	-	+	-
+@APC Vegas	Vegas	Generate
+52	Stroke	描边	popup Image Contours|Mask/Path	int 1	+	-
+54	Image Contours	图像等高线	group_start	-	+	-
+2	Input Layer	输入图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65538	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+4	Invert Input	反转输入	checkbox	bool false	+	-
+6	If Layer Sizes Differ	如果图层大小不同	popup Center|Stretch to Fit	int 1	+	-
+10	Channel	通道	popup Intensity|Red|Green|Blue|Alpha|Hue|Lightness|Saturation|Value	int 1	+	-
+12	Threshold	阈值	slider 0.0 255.0 0.0 255.0 0 true none	int 127	+	-
+14	Pre-Blur	预模糊	slider 0.0 50.0 0.0 50.0 3 false pixels	float 0.0	+	-
+16	Tolerance	容差	slider 0.0 5.0 0.0 5.0 3 false pixels	float 0.5	+	-
+44	Render	渲染	popup All Contours|Selected Contour	int 1	+	-
+46	Selected Contour	选定等高线	slider 1.0 1000.0 1.0 1000.0 0 true none	int 1	+	-
+48	Shorter Contours Have	设置较短的等高线	popup Same Number of Segments|Fewer Segments	int 1	+	-
+27			group_end	-	+	-
+56	Mask/Path	蒙版/路径	group_start	-	+	-
+50	Path	路径	path	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+33			group_end	-	+	-
+35	Segments	片段	group_start	-	+	-
+28	Segments	片段	slider 1.0 250.0 1.0 250.0 0 true none	int 32	+	-
+24	Length	长度	slider 0.0 1.0 0.0 1.0 1 false percent	float 1.0	+	-
+26	Segment Distribution	片段分布	popup Bunched|Even	int 2	+	-
+30	Rotation	旋转	angle	float 0.0	+	-
+32	Random Phase	随机相位	checkbox	bool false	+	-
+34	Random Seed	随机植入	slider 1.0 1000.0 1.0 1000.0 0 true none	int 1	+	-
+49			group_end	-	+	-
+51	Rendering	正在渲染	group_start	-	+	-
+8	Blend Mode	混合模式	popup Transparent|Over|Under|Stencil	int 2	+	-
+18	Color	颜色	color	color 1.0 1.0 0.0 1.0	+	-
+20	Width	宽度	slider 0.5 100.0 0.5 100.0 3 false pixels	float 2.0	+	-
+22	Hardness	硬度	slider 0.0 1.0 0.0 1.0 1 false percent	float 0.0	+	-
+36	Start Opacity	起始点不透明度	slider 0.0 1.0 0.0 1.0 1 false percent	float 1.0	+	-
+38	Mid-point Opacity	中点不透明度	slider -1.0 1.0 -1.0 1.0 3 false percent	float 0.0	+	-
+40	Mid-point Position	中点位置	slider 0.0009918212890625 0.998992919921875 0.0009918212890625 0.998992919921875 3 false percent	float 0.5	+	-
+42	End Opacity	结束点不透明度	slider 0.0 1.0 0.0 1.0 1 false percent	float 0.0	+	-
+69			group_end	-	+	-
+@CC Bend It	CC Bend It	Distort
+1	Bend	Bend	slider -250.0 250.0 -250.0 250.0 2 false pixels	float 0.0	+	-
+2	Start	Start	point	vec2 320.0 270.0	+	{"reference_point_default":true}
+3	End	End	point	vec2 320.0 90.0	+	{"reference_point_default":true}
+4	Render Prestart	Render Prestart	popup None|Static|Bend|Mirror	int 3	+	-
+5	Distort	Distort	popup Legal|Extended	int 1	+	-
+@CC Bender	CC Bender	Distort
+1	Amount	Amount	slider -250.0 250.0 -250.0 250.0 2 false pixels	float 0.0	+	-
+2	Style	Style	popup Bend|Marilyn|Sharp|Boxer	int 1	+	-
+3	Adjust To Distance	Adjust To Distance	checkbox	bool false	+	-
+4	Top	Top	point	vec2 320.0 90.0	+	{"reference_point_default":true}
+5	Base	Base	point	vec2 320.0 270.0	+	{"reference_point_default":true}
+@CC Blobbylize	CC Blobbylize	Distort
+1	Blobbiness	Blobbiness	group_start	-	+	-
+2	Blob Layer	Blob Layer	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65538	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+3	Property	Property	popup Red|Green|Blue|Alpha|Luminance|Lightness	int 6	+	-
+4	Softness	Softness	slider 0.0 500.0 0.0 500.0 2 false none	float 20.0	+	-
+5	Cut Away	Cut Away	slider 0.0 100.0 0.0 100.0 2 false none	float 25.0	+	-
+6			group_end	-	+	-
+7	Light	Light	group_start	-	+	-
+22	Using	Using	popup Effect Light|AE Lights	int 1	+	-
+8	Light Intensity	Light Intensity	slider 0.0 1000.0 0.0 1000.0 2 false none	float 100.0	+	-
+9	Light Color	Light Color	color	color 1.0 1.0 1.0 1.0	+	-
+10	Light Type	Light Type	popup Distant Light|Point Light	int 1	+	-
+11	Light Height	Light Height	slider -100.0 100.0 -100.0 100.0 2 false pixels	float 65.0	+	-
+12	Light Position	Light Position	point	vec2 160.0 90.0	+	{"reference_point_default":true}
+13	Light Direction	Light Direction	angle	float -45.0	+	-
+14			group_end	-	+	-
+15	Shading	Shading	group_start	-	+	-
+16	Ambient	Ambient	slider 0.0 200.0 0.0 200.0 2 false none	float 75.0	+	-
+17	Diffuse	Diffuse	slider 0.0 100.0 0.0 100.0 2 false none	float 25.0	+	-
+18	Specular	Specular	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+19	Roughness	Roughness	slider 0.000992 0.5 0.000992 0.5 4 false none	float 0.024994	+	-
+20	Metal	Metal	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+21			group_end	-	+	-
+@CC Burn Film	CC Burn Film	Stylize
+1	Burn	Burn	slider 0.0 100.0 0.0 100.0 1 false none	float 0.0	+	-
+2	Center	Center	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+3	Random Seed	Random Seed	slider 0.0 5000.0 0.0 5000.0 0 true none	int 0	+	-
+@CC Cylinder	CC Cylinder	Perspective
+2	Radius (%)	Radius (%)	slider 0.0 30000.0 0.0 30000.0 2 false none	float 100.0	+	-
+3	Position	Position	group_start	-	+	-
+4	Position X	Position X	slider -30000.0 30000.0 -30000.0 30000.0 2 false none	float 0.0	+	-
+5	Position Y	Position Y	slider -30000.0 30000.0 -30000.0 30000.0 2 false none	float 0.0	+	-
+6	Position Z	Position Z	slider -30000.0 30000.0 -30000.0 30000.0 2 false none	float 0.0	+	-
+7			group_end	-	+	-
+8	Rotation	Rotation	group_start	-	+	-
+9	Rotation X	Rotation X	angle	float 0.0	+	-
+10	Rotation Y	Rotation Y	angle	float 0.0	+	-
+11	Rotation Z	Rotation Z	angle	float 0.0	+	-
+27	Rotation Order	Rotation Order	popup XYZ|XZY|YXZ|YZX|ZXY|ZYX	int 3	+	-
+12			group_end	-	+	-
+13	Render	Render	popup Full|Outside|Inside	int 1	+	-
+14	Light	Light	group_start	-	+	-
+15	Light Intensity	Light Intensity	slider 0.0 1000.0 0.0 1000.0 2 false none	float 100.0	+	-
+16	Light Color	Light Color	color	color 1.0 1.0 1.0 1.0	+	-
+17	Light Height	Light Height	slider -100.0 100.0 -100.0 100.0 2 false pixels	float 25.0	+	-
+18	Light Direction	Light Direction	angle	float -45.0	+	-
+19			group_end	-	+	-
+20	Shading	Shading	group_start	-	+	-
+21	Ambient	Ambient	slider 0.0 200.0 0.0 200.0 2 false none	float 50.0	+	-
+22	Diffuse	Diffuse	slider 0.0 100.0 0.0 100.0 2 false none	float 50.0	+	-
+23	Specular	Specular	slider 0.0 100.0 0.0 100.0 2 false none	float 50.0	+	-
+24	Roughness	Roughness	slider 0.000992 0.5 0.000992 0.5 2 false none	float 0.039993	+	-
+25	Metal	Metal	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+26			group_end	-	+	-
+@CC Environment	CC Environment	Perspective
+1	Environment	Environment	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65537	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+4	Mapping	Mapping	popup Spherical|Probe|Vertical Cross	int 1	+	-
+2	Horizontal Pan	Horizontal Pan	slider -10000.0 10000.0 -10000.0 10000.0 2 false none	float 0.0	+	-
+3	Filter Environment	Filter Environment	checkbox	bool false	+	-
+5	Lens Distortion	Lens Distortion	slider -200.0 500.0 -200.0 500.0 2 false none	float 0.0	+	-
+@CC Flo Motion	CC Flo Motion	Distort
+1	Finer Controls	Finer Controls	checkbox	bool false	+	-
+2	Knot 1	Knot 1	point	vec2 160.0 90.0	+	{"reference_point_default":true}
+3	Amount 1	Amount 1	slider -1600.0 1600.0 -1600.0 1600.0 2 false none	float 0.0	+	-
+4	Knot 2	Knot 2	point	vec2 480.0 270.0	+	{"reference_point_default":true}
+5	Amount 2	Amount 2	slider -1600.0 1600.0 -1600.0 1600.0 2 false none	float 0.0	+	-
+6	Tile Edges	Tile Edges	checkbox	bool true	+	-
+7	Antialiasing	Antialiasing	popup Low|Medium|High	int 2	+	-
+8	Falloff	Falloff	slider 0.0 10.0 0.0 10.0 2 false none	float 1.0	+	-
+@CC Force Motion Blur	CC Force Motion Blur	Time
+1	Motion Blur Samples	Motion Blur Samples	slider 1.0 255.0 1.0 255.0 0 true none	int 8	+	-
+2	Override Shutter Settings	Override Shutter Settings	checkbox	bool true	+	-
+3	Shutter Angle	Shutter Angle	slider 0.0 3600.0 0.0 360.0 1 false degrees	float 180.0	+	-
+5	Shutter Phase	Shutter Phase	slider -360.0 360.0 -360.0 360.0 1 false degrees	float 0.0	+	-
+4	Native Motion Blur	Native Motion Blur	popup On|Off	int 2	+	-
+@CC Glass	CC Glass	Stylize
+1	Surface	Surface	group_start	-	+	-
+2	Bump Map	Bump Map	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65538	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+3	Property	Property	popup Red|Green|Blue|Alpha|Luminance|Lightness	int 6	+	-
+4	Softness	Softness	slider 0.0 500.0 0.0 500.0 2 false none	float 20.0	+	-
+5	Height	Height	slider -100.0 100.0 -100.0 100.0 2 false pixels	float 25.0	+	-
+6	Displacement	Displacement	slider -500.0 500.0 -500.0 500.0 2 false pixels	float 100.0	+	-
+7			group_end	-	+	-
+8	Light	Light	group_start	-	+	-
+23	Using	Using	popup Effect Light|AE Lights	int 1	+	-
+9	Light Intensity	Light Intensity	slider 0.0 1000.0 0.0 1000.0 2 false none	float 100.0	+	-
+10	Light Color	Light Color	color	color 1.0 1.0 1.0 1.0	+	-
+11	Light Type	Light Type	popup Distant Light|Point Light	int 1	+	-
+12	Light Height	Light Height	slider -100.0 100.0 -100.0 100.0 2 false pixels	float 65.0	+	-
+13	Light Position	Light Position	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+14	Light Direction	Light Direction	angle	float -45.0	+	-
+15			group_end	-	+	-
+16	Shading	Shading	group_start	-	+	-
+17	Ambient	Ambient	slider 0.0 200.0 0.0 200.0 2 false none	float 50.0	+	-
+18	Diffuse	Diffuse	slider 0.0 100.0 0.0 100.0 2 false none	float 50.0	+	-
+19	Specular	Specular	slider 0.0 100.0 0.0 100.0 2 false none	float 50.0	+	-
+20	Roughness	Roughness	slider 0.000992 0.5 0.000992 0.5 2 false none	float 0.024994	+	-
+21	Metal	Metal	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+22			group_end	-	+	-
+@CC Glass Wipe	CC Glass Wipe	Transition
+1	Completion	Completion	slider 0.0 100.0 0.0 100.0 2 false percent	float 0.0	+	-
+2	Layer to Reveal	Layer to Reveal	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65538	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+3	Gradient Layer	Gradient Layer	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65539	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+4	Softness	Softness	slider 5.0 100.0 5.0 100.0 2 false percent	float 10.0	+	-
+5	Displacement Amount	Displacement Amount	slider 0.0 500.0 0.0 500.0 2 false none	float 25.0	+	-
+@CC Glue Gun	CC Glue Gun	Generate
+1	Brush Position	Brush Position	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+2	Stroke Width	Stroke Width	slider 0.0 1024.0 0.0 1024.0 2 false none	float 4.0	+	-
+3	Density	Density	slider 0.0 200.0 0.0 200.0 2 false none	float 25.0	+	-
+4	Time Span (sec)	Time Span (sec)	slider 0.0 3000.0 0.0 3000.0 2 false none	float 0.0	+	-
+5	Reflection	Reflection	slider 0.0 200.0 0.0 200.0 2 false none	float 100.0	+	-
+6	Strength	Strength	slider 0.0 100.0 0.0 100.0 2 false percent	float 100.0	+	-
+7	Style	Style	group_start	-	+	-
+8	Paint Style	Paint Style	popup Plain|Wobbly	int 1	+	-
+9	Wobble Width	Wobble Width	slider 0.0 1024.0 0.0 1024.0 2 false none	float 2.5	+	-
+10	Wobble Height	Wobble Height	slider 0.0 1024.0 0.0 1024.0 2 false none	float 2.5	+	-
+11	Wobble Speed	Wobble Speed	slider 0.0 30000.0 0.0 30000.0 2 false none	float 100.0	+	-
+12			group_end	-	+	-
+13	Light	Light	group_start	-	+	-
+28	Using	Using	popup Effect Light|AE Lights	int 1	+	-
+14	Light Intensity	Light Intensity	slider 0.0 1000.0 0.0 1000.0 2 false none	float 100.0	+	-
+15	Light Color	Light Color	color	color 1.0 1.0 1.0 1.0	+	-
+16	Light Type	Light Type	popup Distant Light|Point Light	int 1	+	-
+17	Light Height	Light Height	slider -100.0 100.0 -100.0 100.0 2 false pixels	float 65.0	+	-
+18	Light Position	Light Position	point	vec2 160.0 90.0	+	{"reference_point_default":true}
+19	Light Direction	Light Direction	angle	float -45.0	+	-
+20			group_end	-	+	-
+21	Shading	Shading	group_start	-	+	-
+22	Ambient	Ambient	slider 0.0 200.0 0.0 200.0 2 false none	float 100.0	+	-
+23	Diffuse	Diffuse	slider 0.0 100.0 0.0 100.0 2 false none	float 25.0	+	-
+24	Specular	Specular	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+25	Roughness	Roughness	slider 0.000992 0.5 0.000992 0.5 4 false none	float 0.024994	+	-
+26	Metal	Metal	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+27			group_end	-	+	-
+@CC Griddler	CC Griddler	Distort
+1	Horizontal Scale	Horizontal Scale	slider -2000.0 2000.0 -2000.0 2000.0 2 false none	float 100.0	+	-
+2	Vertical Scale	Vertical Scale	slider -2000.0 2000.0 -2000.0 2000.0 2 false none	float 100.0	+	-
+3	Tile Size	Tile Size	slider 1.0 200.0 1.0 200.0 2 false percent	float 10.0	+	-
+4	Rotation	Rotation	angle	float 0.0	+	-
+5	Cut Tiles	Cut Tiles	checkbox	bool true	+	-
+@CC Image Wipe	CC Image Wipe	Transition
+1	Completion	Completion	slider 0.0 1.0 0.0 1.0 2 false none	float 0.0	+	-
+2	Border Softness	Border Softness	slider 0.0 1.0 0.0 1.0 2 false none	float 0.099991	+	-
+3	Auto Softness	Auto Softness	checkbox	bool false	+	-
+8	Gradient	Gradient	group_start	-	+	-
+5	Layer	Layer	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65541	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+6	Property	Property	popup Red|Green|Blue|Alpha|Luminance|Lightness|Hue|Saturation	int 5	+	-
+4	Blur	Blur	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+7	Inverse Gradient	Inverse Gradient	checkbox	bool false	+	-
+9			group_end	-	+	-
+@CC Kaleida	CC Kaleida	Stylize
+1	Center	Center	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+2	Size	Size	slider 1.0 1000.0 1.0 1000.0 2 false percent	float 20.0	+	-
+3	Mirroring	Mirroring	popup Unfold|Wheel|Fish Head|Can Meas|Flip Flop|Flower|Dia Cross|Flipper|Starlish	int 6	+	-
+4	Rotation	Rotation	angle	float 0.0	+	-
+5	Floating Center	Floating Center	checkbox	bool false	+	-
+@CC Lens	CC Lens	Distort
+1	Center	Center	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+2	Size	Size	slider 0.0 500.0 0.0 500.0 2 false none	float 50.0	+	-
+3	Convergence	Convergence	slider -200.0 100.0 -200.0 100.0 2 false none	float 100.0	+	-
+@CC Light Burst 2.5	CC Light Burst 2.5	Generate
+1	Center	Center	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+2	Intensity	Intensity	slider 0.0 30000.0 0.0 30000.0 2 false none	float 100.0	+	-
+3	Ray Length	Ray Length	slider -1000.0 1000.0 -1000.0 1000.0 2 false none	float 50.0	+	-
+4	Burst	Burst	popup Straight|Fade|Center	int 2	+	-
+5	Halo Alpha	Halo Alpha	checkbox	bool false	+	-
+6	Set Color	Set Color	checkbox	bool false	+	-
+7	Color	Color	color	color 1.0 0.901961 0.25098 1.0	+	-
+@CC Light Rays	CC Light Rays	Generate
+1	Intensity	Intensity	slider 0.0 10000.0 0.0 10000.0 2 false none	float 100.0	+	-
+2	Center	Center	point	vec2 160.0 90.0	+	{"reference_point_default":true}
+3	Radius	Radius	slider 0.0 10000.0 0.0 10000.0 2 false none	float 40.0	+	-
+4	Warp Softness	Warp Softness	slider 0.0 400.0 0.0 400.0 2 false none	float 50.0	+	-
+5	Shape	Shape	popup Round|Square	int 1	+	-
+6	Direction	Direction	angle	float 0.0	+	-
+7	Color from Source	Color from Source	checkbox	bool true	+	-
+10	Allow Brightening	Allow Brightening	checkbox	bool true	+	-
+8	Color	Color	color	color 1.0 1.0 1.0 1.0	+	-
+9	Transfer Mode	Transfer Mode	popup None|Add|Lighten|Screen	int 2	+	-
+@CC Mr. Smoothie	CC Mr. Smoothie	Stylize
+1	Flow Layer	Flow Layer	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65537	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+2	Property	Property	popup Red|Green|Blue|Alpha|Luminance|Lightness|Hue|Saturation	int 5	+	-
+3	Smoothness	Smoothness	slider 0.0 511.0 0.0 511.0 2 false none	float 4.0	+	-
+4	Sample A	Sample A	point	vec2 160.0 90.0	+	{"reference_point_default":true}
+5	Sample B	Sample B	point	vec2 480.0 270.0	+	{"reference_point_default":true}
+6	Phase	Phase	angle	float 0.0	+	-
+7	Color Loop	Color Loop	popup AB|BA|ABA|BAB	int 1	+	-
+@CC Page Turn	CC Page Turn	Distort
+8	Controls	Controls	popup Classic UI|(-|Top Left Corner|Top Right Corner|Bottom Left Corner|Bottom Right Corner	int 6	+	-
+1	Fold Position	Fold Position	point	vec2 480.0 180.0	+	{"reference_point_default":true}
+2	Fold Direction	Fold Direction	angle	float -60.0	+	-
+3	Fold Radius	Fold Radius	slider 4.0 1000.0 4.0 1000.0 2 false pixels	float 50.0	+	-
+4	Light Direction	Light Direction	angle	float -60.0	+	-
+7	Render	Render	popup Front & Back Page|Back Page|Front Page	int 1	+	-
+5	Back Page	Back Page	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65541	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+9	Back Opacity	Back Opacity	slider 0.0 100.0 0.0 100.0 2 false none	float 85.0	+	-
+6	Paper Color	Paper Color	color	color 0.768627 0.768627 0.705882 1.0	+	-
+@CC Plastic	CC Plastic	Stylize
+1	Surface Bump	Surface Bump	group_start	-	+	-
+2	Bump Layer	Bump Layer	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65538	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+3	Property	Property	popup Red|Green|Blue|Alpha|Luminance|Lightness	int 5	+	-
+4	Softness	Softness	slider 0.0 500.0 0.0 500.0 2 false none	float 20.0	+	-
+5	Height	Height	slider -100.0 100.0 -100.0 100.0 2 false pixels	float 25.0	+	-
+6	Cut Min	Cut Min	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+7	Cut Max	Cut Max	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+8			group_end	-	+	-
+9	Light	Light	group_start	-	+	-
+26	Using	Using	popup Effect Light|AE Lights	int 1	+	-
+10	Light Intensity	Light Intensity	slider 0.0 1000.0 0.0 1000.0 2 false none	float 100.0	+	-
+11	Light Color	Light Color	color	color 1.0 1.0 1.0 1.0	+	-
+12	Light Type	Light Type	popup Distant Light|Point Light	int 1	+	-
+13	Light Height	Light Height	slider -100.0 100.0 -100.0 100.0 2 false pixels	float 65.0	+	-
+14	Light Position	Light Position	point	vec2 160.0 90.0	+	{"reference_point_default":true}
+15	Light Direction	Light Direction	angle	float -45.0	+	-
+16	Ambient Light Color	Ambient Light Color	color	color 1.0 1.0 1.0 1.0	+	-
+17			group_end	-	+	-
+18	Shading	Shading	group_start	-	+	-
+19	Ambient	Ambient	slider 0.0 200.0 0.0 200.0 2 false none	float 75.0	+	-
+20	Diffuse	Diffuse	slider 0.0 100.0 0.0 100.0 2 false none	float 25.0	+	-
+21	Dust	Dust	slider 0.0 100.0 0.0 100.0 2 false none	float 25.0	+	-
+22	Specular	Specular	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+23	Roughness	Roughness	slider 0.000992 0.5 0.000992 0.5 4 false none	float 0.024994	+	-
+24	Metal	Metal	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+25			group_end	-	+	-
+@CC Power Pin	CC Power Pin	Distort
+2	Top Left	Top Left	point	vec2 0.0 0.0	+	{"reference_point_default":true}
+3	Top Right	Top Right	point	vec2 640.0 0.0	+	{"reference_point_default":true}
+4	Bottom Left	Bottom Left	point	vec2 0.0 360.0	+	{"reference_point_default":true}
+5	Bottom Right	Bottom Right	point	vec2 640.0 360.0	+	{"reference_point_default":true}
+6	Perspective	Perspective	slider 0.0 1.0 0.0 1.0 3 false percent	float 1.0	+	-
+7	Unstretch	Unstretch	checkbox	bool false	+	-
+8	Expansion (%)	Expansion (%)	group_start	-	+	-
+9	Top	Top	slider -200.0 200.0 -200.0 200.0 2 false none	float 0.0	+	-
+10	Left	Left	slider -200.0 200.0 -200.0 200.0 2 false none	float 0.0	+	-
+11	Right	Right	slider -200.0 200.0 -200.0 200.0 2 false none	float 0.0	+	-
+12	Bottom	Bottom	slider -200.0 200.0 -200.0 200.0 2 false none	float 0.0	+	-
+13			group_end	-	+	-
+@CC Radial Blur	CC Radial Blur	Blur & Sharpen
+1	Type	Type	popup Straight Zoom|Fading Zoom|Centered Zoom|(-|Rotate|Scratch|Rotate Fading	int 6	+	-
+2	Amount	Amount	slider -250.0 250.0 -250.0 250.0 2 false none	float 0.0	+	-
+3	Quality	Quality	slider 10.0 100.0 10.0 100.0 2 false none	float 50.0	+	-
+4	Center	Center	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+@CC Radial Fast Blur	CC Radial Fast Blur	Blur & Sharpen
+1	Center	Center	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+2	Amount	Amount	slider 0.0 100.0 0.0 100.0 2 false none	float 50.0	+	-
+3	Zoom	Zoom	popup Standard|Brightest|Darkest	int 1	+	-
+@CC Rain	CC Rain (obsolete)	Obsolete
+1	Amount	Amount	slider 0.0 10000.0 0.0 10000.0 2 false none	float 300.0	+	-
+2	Speed	Speed	slider 0.099991 10.0 0.099991 10.0 2 false none	float 1.0	+	-
+3	Angle	Angle	slider -60.0 60.0 -60.0 60.0 2 false pixels	float 10.0	+	-
+4	Angle Variation	Angle Variation	slider 0.0 60.0 0.0 60.0 2 false none	float 10.0	+	-
+5	Drop Size	Drop Size	slider 0.0 30.0 0.0 30.0 2 false none	float 2.0	+	-
+6	Opacity	Opacity	slider 0.0 1.0 0.0 1.0 2 false percent	float 0.199997	+	-
+7	Source Depth	Source Depth	slider 0.0 1.0 0.0 1.0 3 false none	float 1.0	+	-
+@CC RepeTile	CC RepeTile	Stylize
+1	Expand Right	Expand Right	slider 0.0 20000.0 0.0 20000.0 2 false none	float 0.0	+	-
+2	Expand Left	Expand Left	slider 0.0 20000.0 0.0 20000.0 2 false none	float 0.0	+	-
+3	Expand Down	Expand Down	slider 0.0 20000.0 0.0 20000.0 2 false none	float 0.0	+	-
+4	Expand Up	Expand Up	slider 0.0 20000.0 0.0 20000.0 2 false none	float 0.0	+	-
+5	Tiling	Tiling	popup Repeat|Checker Flip H|Checker Flip V|Unfold|Checker 180 deg|Checker Flip 45 deg|Checker 90 deg CCW|Checker 90 deg CW|Rosette|Random|None|(-|Turn CW|Turn CCW|Twist|Slide|Brick	int 1	+	-
+6	Blend Borders	Blend Borders	slider 0.0 1.0 0.0 1.0 2 false percent	float 0.0	+	-
+@CC Ripple Pulse	CC Ripple Pulse	Distort
+1	Center	Center	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+2	Pulse Level (Animate)	Pulse Level (Animate)	slider -10000.0 10000.0 -10000.0 10000.0 2 false none	float 100.0	+	-
+3	Time Span (sec)	Time Span (sec)	slider 0.0 10.0 0.0 10.0 2 false none	float 1.0	+	-
+4	Amplitude	Amplitude	slider -10000.0 10000.0 -10000.0 10000.0 2 false none	float 100.0	+	-
+5	Render Bump Map (RGBA)	Render Bump Map (RGBA)	checkbox	bool false	+	-
+@CC Simple Wire Removal	CC Simple Wire Removal	Keying
+1	Point A	Point A	point	vec2 320.0 270.0	+	{"reference_point_default":true}
+2	Point B	Point B	point	vec2 320.0 90.0	+	{"reference_point_default":true}
+3	Removal Style	Removal Style	popup Fade|Frame Offset|Displace|Displace Horizontal	int 3	+	-
+4	Thickness	Thickness	slider 0.0 100.0 0.0 100.0 1 false pixels	float 2.0	+	-
+5	Slope	Slope	slider 0.0 1.0 0.0 1.0 2 false none	float 0.5	+	-
+6	Mirror Blend	Mirror Blend	slider 0.0 1.0 0.0 1.0 2 false none	float 0.25	+	-
+7	Frame Offset	Frame Offset	slider -120.0 120.0 -120.0 120.0 0 true none	int 5	+	-
+@CC Slant	CC Slant	Distort
+1	Slant	Slant	slider -1000.0 1000.0 -1000.0 1000.0 2 false none	float 0.0	+	-
+2	Stretching	Stretching	checkbox	bool true	+	-
+3	Height	Height	slider -1000.0 1000.0 -1000.0 1000.0 2 false none	float 100.0	+	-
+4	Floor	Floor	point	vec2 320.0 360.0	+	{"reference_point_default":true}
+5	Set Color	Set Color	checkbox	bool false	+	-
+6	Color	Color	color	color 0.0 0.0 0.0 1.0	+	-
+@CC Smear	CC Smear	Distort
+1	From	From	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+2	To	To	point	vec2 480.0 90.0	+	{"reference_point_default":true}
+3	Reach	Reach	slider -1000.0 1000.0 -1000.0 1000.0 2 false none	float 100.0	+	-
+4	Radius	Radius	slider 0.0 4000.0 0.0 4000.0 2 false none	float 80.0	+	-
+5	Tip Type	Tip Type	popup Classic|Round|Bell|Wizard	int 1	+	-
+@CC Snow	CC Snow (obsolete)	Obsolete
+1	Amount	Amount	slider 0.0 32000.0 0.0 32000.0 2 false none	float 1000.0	+	-
+2	Speed	Speed	slider -30.0 30.0 -30.0 30.0 2 false none	float 1.0	+	-
+3	Amplitude	Amplitude	slider 0.0 50.0 0.0 50.0 2 false none	float 2.0	+	-
+4	Frequency	Frequency	slider 0.0 10.0 0.0 10.0 2 false none	float 1.0	+	-
+5	Flake Size	Flake Size	slider 0.0 50.0 0.0 50.0 2 false none	float 2.0	+	-
+6	Source Depth	Source Depth	slider 0.0 1.0 0.0 1.0 3 false none	float 1.0	+	-
+7	Opacity	Opacity	slider 0.0 1.0 0.0 1.0 2 false percent	float 0.5	+	-
+@CC Sphere	CC Sphere	Perspective
+1	Rotation	Rotation	group_start	-	+	-
+2	Rotation X	Rotation X	angle	float 0.0	+	-
+3	Rotation Y	Rotation Y	angle	float 0.0	+	-
+4	Rotation Z	Rotation Z	angle	float 0.0	+	-
+26	Rotation Order	Rotation Order	popup XYZ|XZY|YXZ|YZX|ZXY|ZYX	int 1	+	-
+5			group_end	-	+	-
+6	Radius	Radius	slider 0.0 10000.0 0.0 10000.0 2 false none	float 200.0	+	-
+7	Offset	Offset	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+8	Render	Render	popup Full|Outside|Inside	int 1	+	-
+9	Light	Light	group_start	-	+	-
+10	Light Intensity	Light Intensity	slider 0.0 1000.0 0.0 1000.0 2 false none	float 100.0	+	-
+11	Light Color	Light Color	color	color 1.0 1.0 1.0 1.0	+	-
+12	Light Height	Light Height	slider -100.0 100.0 -100.0 100.0 2 false pixels	float 40.0	+	-
+13	Light Direction	Light Direction	angle	float -85.0	+	-
+14			group_end	-	+	-
+15	Shading	Shading	group_start	-	+	-
+16	Ambient	Ambient	slider 0.0 200.0 0.0 200.0 2 false none	float 10.0	+	-
+17	Diffuse	Diffuse	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+18	Specular	Specular	slider 0.0 100.0 0.0 100.0 2 false none	float 10.0	+	-
+19	Roughness	Roughness	slider 0.000992 0.5 0.000992 0.5 2 false none	float 0.049988	+	-
+20	Metal	Metal	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+21	Reflective	Reflective	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+22	Reflection Map	Reflection Map	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65558	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+23	Internal Shadows	Internal Shadows	checkbox	bool false	+	-
+24	Transparency Falloff	Transparency Falloff	checkbox	bool false	+	-
+25			group_end	-	+	-
+@CC Split	CC Split	Distort
+1	Point A	Point A	point	vec2 160.0 180.0	+	{"reference_point_default":true}
+2	Point B	Point B	point	vec2 480.0 180.0	+	{"reference_point_default":true}
+3	Split	Split	slider 0.0 250.0 0.0 250.0 2 false none	float 0.0	+	-
+@CC Split 2	CC Split 2	Distort
+1	Point A	Point A	point	vec2 160.0 180.0	+	{"reference_point_default":true}
+2	Point B	Point B	point	vec2 480.0 180.0	+	{"reference_point_default":true}
+3	Split 1	Split 1	slider 0.0 250.0 0.0 250.0 2 false none	float 0.0	+	-
+4	Split 2	Split 2	slider 0.0 250.0 0.0 250.0 2 false none	float 0.0	+	-
+@CC Spotlight	CC Spotlight	Perspective
+1	From	From	point	vec2 576.0 36.0	+	{"reference_point_default":true}
+2	To	To	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+3	Height	Height	slider 0.0 100.0 0.0 100.0 2 false none	float 50.0	+	-
+4	Cone Angle	Cone Angle	slider 0.0 360.0 0.0 360.0 2 false none	float 10.0	+	-
+5	Edge Softness	Edge Softness	slider 0.0 1.0 0.0 1.0 2 false percent	float 0.25	+	-
+6	Color	Color	color	color 1.0 1.0 1.0 1.0	+	-
+7	Intensity	Intensity	slider 0.0 200.0 0.0 200.0 2 false none	float 75.0	+	-
+8	Render	Render	popup Light Only|Light Add|Light Add+|Light Shadow|(-|Gel Only|Gel Add|Gel Add+|Gel Shadow	int 4	+	-
+9	Gel Layer	Gel Layer	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65545	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+@CC Tiler	CC Tiler	Distort
+1	Scale	Scale	slider 0.0 1.0 0.0 1.0 2 false percent	float 1.0	+	-
+2	Center	Center	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+3	Blend w. Original	Blend w. Original	slider 0.0 1.0 0.0 1.0 2 false percent	float 0.0	+	-
+@CC Twister	CC Twister	Transition
+2	Completion	Completion	slider 0.0 1.0 0.0 1.0 2 false percent	float 0.0	+	-
+1	Backside	Backside	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65537	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+3	Shading	Shading	checkbox	bool true	+	-
+4	Center	Center	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+5	Axis	Axis	angle	float -120.0	+	-
+@CC Vector Blur	CC Vector Blur	Blur & Sharpen
+1	Type	Type	popup Natural|Constant Length|Perpendicular|Direction Center|Direction Fading	int 1	+	-
+2	Amount	Amount	slider -500.0 500.0 -500.0 500.0 2 false none	float 0.0	+	-
+3	Angle Offset	Angle Offset	angle	float 0.0	+	-
+4	Ridge Smoothness	Ridge Smoothness	slider 0.0 100.0 0.0 100.0 2 false none	float 1.0	+	-
+5	Vector Map	Vector Map	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65541	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+6	Property	Property	popup Red|Green|Blue|Alpha|Luminance|Lightness|Hue|Saturation	int 6	+	-
+7	Map Softness	Map Softness	slider 0.0 500.0 0.0 500.0 2 false none	float 15.0	+	-
+@CC WarpoMatic	CC WarpoMatic	Transition
+1	Completion	Completion	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+2	Layer to Reveal	Layer to Reveal	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65538	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+3	Reactor	Reactor	popup Brightness|Contrast Differences|Brightness Differences|Local Differences	int 1	+	-
+4	Smoothness	Smoothness	slider 5.0 250.0 5.0 250.0 2 false percent	float 50.0	+	-
+5	Warp Amount	Warp Amount	slider -1000.0 1000.0 -1000.0 1000.0 2 false none	float 25.0	+	-
+6	Warp Direction	Warp Direction	popup Joint|Opposing|Twisting	int 1	+	-
+7	Blend Span	Blend Span	slider 1.0 100.0 1.0 100.0 2 false percent	float 75.0	+	-
+@CC Wide Time	CC Wide Time	Time
+1	Forward Steps	Forward Steps	slider 0.0 126.0 0.0 126.0 0 true none	int 1	+	-
+2	Backward Steps	Backward Steps	slider 0.0 126.0 0.0 126.0 0 true none	int 1	+	-
+3	Native Motion Blur	Native Motion Blur	popup On|Off	int 2	+	-
+@CS BlockLoad	CC Block Load	Stylize
+1	Completion	Completion	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+2	Scans	Scans	slider 1.0 16.0 1.0 16.0 0 true none	int 4	+	-
+3	Start Cleared	Start Cleared	checkbox	bool true	+	-
+4	Bilinear	Bilinear	checkbox	bool false	+	-
+@CS Composite	CC Composite	Channel
+4	Top Layer	Top Layer	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65540	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+1	Opacity	Opacity	slider 0.0 100.0 0.0 100.0 2 false percent	float 100.0	+	-
+2	Transfer Mode	Transfer Mode	popup Copy|Behind|In front|(-|Darken|Multiply|Linear Burn|Color Burn|Classic Color Burn|(-|Add|Lighten|Screen|Linear Dodge|Color Dodge|Classic Color Dodge|(-|Overlay|Soft Light|Hard Light|Linear Light|Vivid Light|Pin Light|Hard Mix|(-|Difference|Classic Difference|Exclusion|(-|Hue|Saturation|Color|Luminosity|(-|Stencil Alpha|Stencil Luma|Silhouette Alpha|Silhouette Luma|(-|Add Alpha|Luminescent Premul	int 3	+	-
+3	RGB Only	RGB Only	checkbox	bool true	+	-
+@CS CrossBlur	CC Cross Blur	Blur & Sharpen
+1	Radius X	Radius X	slider 0.0 10000.0 0.0 10000.0 2 false none	float 0.0	+	-
+2	Radius Y	Radius Y	slider 0.0 10000.0 0.0 10000.0 2 false none	float 0.0	+	-
+3	Transfer Mode	Transfer Mode	popup Blend|Add|Screen|Multiply|Lighten|Darken	int 1	+	-
+4	Repeat Edge Pixels	Repeat Edge Pixels	checkbox	bool true	+	-
+@CS HexTile	CC HexTile	Stylize
+1	Render	Render	popup Tile|Fold Aligned|Fold Seamlessly	int 1	+	-
+2	Radius	Radius	slider 3.0 10000.0 3.0 10000.0 2 false none	float 50.0	+	-
+3	Center	Center	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+4	Lock Center Tile	Lock Center Tile	checkbox	bool false	+	-
+5	Rotate	Rotate	angle	float 0.0	+	-
+6	Smearing	Smearing	slider -100.0 100.0 -100.0 100.0 2 false none	float 0.0	+	-
+@CS Vignette	CC Vignette	Stylize
+1	Amount	Amount	slider -1000.0 1000.0 -1000.0 1000.0 2 false none	float 100.0	+	-
+2	Angle of View	Angle of View	slider 0.0 120.0 0.0 120.0 2 false none	float 45.0	+	-
+3	Center	Center	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+5	Pin Highlights	Pin Highlights	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+@Keylight 906	Keylight (1.2)	Keying
+1	About	About	button	-	+	-
+2	View	View	popup Source|Source Alpha|Corrected Source|Colour Correction Edges|Screen Matte|Inside Mask|Outside Mask|Combined Matte|Status|Intermediate Result|Final Result	int 11	+	-
+3	Unpremultiply Result	Unpremultiply Result	checkbox	bool true	+	-
+4	Screen Colour	Screen Colour	color	color 0.0 0.0 0.0 1.0	+	-
+5	Screen Gain	Screen Gain	slider 0.0 5000.0 0.0 5000.0 2 false none	float 100.0	+	-
+6	Screen Balance	Screen Balance	slider 0.0 100.0 0.0 100.0 2 false none	float 50.0	+	-
+7	Despill Bias	Despill Bias	color	color 0.498039 0.498039 0.498039 1.0	+	-
+8	Alpha Bias	Alpha Bias	color	color 0.498039 0.498039 0.498039 1.0	+	-
+9	Lock Biases Together	Lock Biases Together	checkbox	bool true	+	-
+10	Screen Pre-blur	Screen Pre-blur	slider 0.0 5000.0 0.0 5000.0 2 false none	float 0.0	+	-
+11	Screen Matte	Screen Matte	group_start	-	+	-
+12	Clip Black	Clip Black	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+13	Clip White	Clip White	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+14	Clip Rollback	Clip Rollback	slider 0.0 5000.0 0.0 5000.0 2 false none	float 0.0	+	-
+15	Screen Shrink/Grow	Screen Shrink/Grow	slider -5000.0 5000.0 -5000.0 5000.0 2 false none	float 0.0	+	-
+16	Screen Softness	Screen Softness	slider 0.0 5000.0 0.0 5000.0 2 false none	float 0.0	+	-
+17	Screen Despot Black	Screen Despot Black	slider 0.0 5000.0 0.0 5000.0 2 false none	float 0.0	+	-
+18	Screen Despot White	Screen Despot White	slider 0.0 5000.0 0.0 5000.0 2 false none	float 0.0	+	-
+19	Replace Method	Replace Method	popup None|Source|Hard Colour|Soft Colour	int 4	+	-
+20	Replace Colour	Replace Colour	color	color 0.498039 0.498039 0.498039 1.0	+	-
+21	Screen Matte	Screen Matte	group_end	-	+	-
+22	Inside Mask	Inside Mask	group_start	-	+	-
+23	Inside Mask	Inside Mask	path	-	+	-
+24	Inside Mask Softness	Inside Mask Softness	slider 0.0 5000.0 0.0 5000.0 2 false none	float 0.0	+	-
+25	Invert	Invert	checkbox	bool false	+	-
+26	Replace Method	Replace Method	popup None|Source|Hard Colour|Soft Colour	int 2	+	-
+27	Replace Colour	Replace Colour	color	color 0.498039 0.498039 0.498039 1.0	+	-
+28	Source Alpha	Source Alpha	popup Ignore|Add To Inside Mask|Normal	int 3	+	-
+29	Inside Mask	Inside Mask	group_end	-	+	-
+30	Outside Mask	Outside Mask	group_start	-	+	-
+31	Outside Mask	Outside Mask	path	-	+	-
+32	Outside Mask Softness	Outside Mask Softness	slider 0.0 5000.0 0.0 5000.0 2 false none	float 0.0	+	-
+33	Invert	Invert	checkbox	bool false	+	-
+34	Outside Mask	Outside Mask	group_end	-	+	-
+35	Foreground Colour Correction	Foreground Colour Correction	group_start	-	+	-
+36	Enable Colour Correction	Enable Colour Correction	checkbox	bool false	+	-
+37	Saturation	Saturation	slider -5000.0 5000.0 -5000.0 5000.0 2 false none	float 100.0	+	-
+38	Contrast	Contrast	slider -100.0 100.0 -100.0 100.0 2 false none	float 0.0	+	-
+39	Brightness	Brightness	slider -100.0 100.0 -100.0 100.0 2 false none	float 0.0	+	-
+40	Colour Suppression	Colour Suppression	group_start	-	+	-
+41	Suppress	Suppress	popup None|Red|Green|Blue|Cyan|Magenta|Yellow	int 1	+	-
+42	Suppression Balance	Suppression Balance	slider 0.0 100.0 0.0 100.0 2 false none	float 50.0	+	-
+43	Suppression Amount	Suppression Amount	slider 0.0 5000.0 0.0 5000.0 2 false none	float 100.0	+	-
+44	Colour Suppression	Colour Suppression	group_end	-	+	-
+45	Colour Balancing	Colour Balancing	group_start	-	+	-
+46	Hue	Hue	slider -5000.0 5000.0 -5000.0 5000.0 2 false none	float 0.0	+	-
+47	Sat	Sat	slider -5000.0 5000.0 -5000.0 5000.0 2 false none	float 0.0	+	-
+48	Colour Balance Wheel	Colour Balance Wheel	button	-	+	-
+49	Colour Balancing	Colour Balancing	group_end	-	+	-
+50	Foreground Colour Correction	Foreground Colour Correction	group_end	-	+	-
+51	Edge Colour Correction	Edge Colour Correction	group_start	-	+	-
+52	Enable Edge Colour Correction	Enable Edge Colour Correction	checkbox	bool false	+	-
+53	Edge Hardness	Edge Hardness	slider 0.0 100.0 0.0 100.0 2 false none	float 50.0	+	-
+54	Edge Softness	Edge Softness	slider 0.0 5000.0 0.0 5000.0 2 false none	float 0.0	+	-
+55	Edge Grow	Edge Grow	slider -5000.0 5000.0 -5000.0 5000.0 2 false none	float 0.0	+	-
+56	Saturation	Saturation	slider -5000.0 5000.0 -5000.0 5000.0 2 false none	float 100.0	+	-
+57	Contrast	Contrast	slider -100.0 100.0 -100.0 100.0 2 false none	float 0.0	+	-
+58	Brightness	Brightness	slider -100.0 100.0 -100.0 100.0 2 false none	float 0.0	+	-
+59	Edge Colour Suppression	Edge Colour Suppression	group_start	-	+	-
+60	Suppress	Suppress	popup None|Red|Green|Blue|Cyan|Magenta|Yellow	int 1	+	-
+61	Suppression Balance	Suppression Balance	slider 0.0 100.0 0.0 100.0 2 false none	float 50.0	+	-
+62	Suppression Amount	Suppression Amount	slider 0.0 5000.0 0.0 5000.0 2 false none	float 100.0	+	-
+63	Edge Colour Suppression	Edge Colour Suppression	group_end	-	+	-
+64	Colour Balancing	Colour Balancing	group_start	-	+	-
+65	Hue	Hue	slider -5000.0 5000.0 -5000.0 5000.0 2 false none	float 0.0	+	-
+66	Sat	Sat	slider -5000.0 5000.0 -5000.0 5000.0 2 false none	float 0.0	+	-
+67	Colour Balance Wheel	Colour Balance Wheel	button	-	+	-
+68	Colour Balancing	Colour Balancing	group_end	-	+	-
+69	Edge Colour Correction	Edge Colour Correction	group_end	-	+	-
+70	Source Crops	Source Crops	group_start	-	+	-
+71	X Method	X Method	popup Colour|Repeat|Reflect|Wrap	int 1	+	-
+72	Y Method	Y Method	popup Colour|Repeat|Reflect|Wrap	int 1	+	-
+73	Edge Colour	Edge Colour	color	color 0.0 0.0 0.0 1.0	+	-
+74	Edge Colour Alpha	Edge Colour Alpha	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+75	Left	Left	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+76	Right	Right	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+77	Top	Top	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+78	Bottom	Bottom	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+79	Source Crops	Source Crops	group_end	-	+	-
+@VISINF Grain Duplication	Match Grain	Noise & Grain
+2	Viewing Mode	查看模式	popup Preview|Noise Samples|Compensation Samples|Blending Matte|Final Output	int 1	+	-
+13	Noise Source Layer	杂色源图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65549	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+200	Preview Region	预览区域	group_start	-	+	-
+14	Center	中心	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+15	Width	宽度	slider 50.0 200.0 50.0 200.0 2 false none	float 200.0	+	-
+16	Height	高度	slider 50.0 200.0 50.0 200.0 2 false none	float 200.0	+	-
+117	Show Box	显示方框	checkbox	bool true	+	-
+115	Box Color	方框颜色	color	color 1.0 1.0 1.0 1.0	+	-
+201			group_end	-	+	-
+118	Compensate for Existing Noise	补偿现有杂色	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+204	Tweaking	微调	group_start	-	+	-
+21	Intensity	强度	slider 0.0 100.0 0.0 100.0 2 false none	float 1.0	+	-
+119	Size	大小	slider 0.0 100.0 0.0 100.0 2 false none	float 1.0	+	-
+232	Softness	柔和度	slider 0.0 10.0 0.0 10.0 2 false none	float 1.0	+	-
+120	Aspect Ratio	长宽比	slider 0.0 10.0 0.0 10.0 2 false none	float 1.0	+	-
+206	Channel Intensities	通道强度	group_start	-	+	-
+22	Red Intensity	红色强度	slider 0.0 100.0 0.0 100.0 2 false none	float 1.0	+	-
+23	Green Intensity	绿色强度	slider 0.0 100.0 0.0 100.0 2 false none	float 1.0	+	-
+24	Blue Intensity	蓝色强度	slider 0.0 100.0 0.0 100.0 2 false none	float 1.0	+	-
+207			group_end	-	+	-
+220	Channel Size	通道大小	group_start	-	+	-
+122	Red Size	红色大小	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+123	Green Size	绿色大小	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+124	Blue Size	蓝色大小	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+221			group_end	-	+	-
+205			group_end	-	+	-
+226	Color	颜色	group_start	-	+	-
+31	Monochromatic	单色	checkbox	bool false	+	-
+20	Saturation	饱和度	slider 0.0 10.0 0.0 10.0 2 false none	float 1.0	+	-
+114	Tint Amount	色调量	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+25	Tint Color	色调颜色	color	color 1.0 1.0 1.0 1.0	+	-
+227			group_end	-	+	-
+216	Application	应用	group_start	-	+	-
+29	Blending Mode	混合模式	popup Film|Multiply|Add|Screen|Overlay	int 3	+	-
+128	Shadows	阴影	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+129	Midtones	中间调	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+130	Highlights	高光	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+131	Midpoint	中点	slider 0.0 1.0 0.0 1.0 2 false none	float 0.5	+	-
+210	Channel Balance	通道平衡	group_start	-	+	-
+132	Red Shadows	红色阴影	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+133	Red Midtones	红色中间调	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+134	Red Highlights	红色高光	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+135	Green Shadows	绿色阴影	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+136	Green Midtones	绿色中间调	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+137	Green Highlights	绿色高光	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+138	Blue Shadows	蓝色阴影	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+139	Blue Midtones	蓝色中间调	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+140	Blue Highlights	蓝色高光	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+211			group_end	-	+	-
+217			group_end	-	+	-
+202	Sampling	采样	group_start	-	+	-
+141	Source Frame	源帧	slider 0.0 100000.0 0.0 100000.0 2 false none	float 0.0	+	-
+10	Number of Samples	样本数量	slider 1.0 10.0 1.0 10.0 2 false none	float 8.0	+	-
+11	Sample Size	样本大小	slider 16.0 256.0 16.0 256.0 2 false none	float 24.0	+	-
+142	Sample Box Color	采样框颜色	color	color 1.0 1.0 1.0 1.0	+	-
+18	Sample Selection	样本选择	popup Automatic|Manual	int 1	+	-
+212	Noise Sample Points	杂色样本点	group_start	-	+	-
+50	1	1	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+51	2	2	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+52	3	3	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+53	4	4	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+54	5	5	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+55	6	6	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+56	7	7	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+57	8	8	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+58	9	9	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+59	10	10	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+213			group_end	-	+	-
+214	Intensity	强度	group_start	-	+	-
+70	1	1	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+71	2	2	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+72	3	3	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+73	4	4	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+74	5	5	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+75	6	6	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+76	7	7	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+77	8	8	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+78	9	9	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+79	10	10	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+215			group_end	-	+	-
+203			group_end	-	+	-
+224	Animation	动画	group_start	-	+	-
+155	Animation Speed	动画速度	slider 0.0 1.0 0.0 1.0 2 false none	float 1.0	+	-
+154	Animate Smoothly	动画流畅	checkbox	bool false	+	-
+17	Random Seed	随机植入	slider 0.0 10000.0 0.0 10000.0 2 false none	float 0.0	+	-
+225			group_end	-	+	-
+218	Blend with Original	与原始图像混合	group_start	-	+	-
+143	Amount	数量	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+153	Combine Match and Mask Using	结合匹配和蒙版使用	popup Multiply|Screen	int 1	+	-
+149	Blur Matte	模糊遮罩	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+228	Color Matching	颜色匹配	group_start	-	+	-
+147	Match Color Using	匹配颜色使用	popup Off|(-|RGB|Hue|Chroma|Luminance|Red Channel|Green Channel|Blue Channel	int 3	+	-
+144	Matching Color	匹配颜色	color	color 0.498039 0.498039 0.498039 0.498039	+	-
+145	Matching Tolerance	匹配容差	slider 0.0 1.0 0.0 1.0 2 false none	float 0.099991	+	-
+146	Matching Softness	匹配柔和度	slider 0.0 1.0 0.0 1.0 2 false none	float 0.099991	+	-
+148	Invert Match	反转匹配	checkbox	bool false	+	-
+229			group_end	-	+	-
+230	Masking Layer	蒙版图层	group_start	-	+	-
+150	Mask Layer	蒙版图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65686	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+152	Masking Mode	蒙版模式	popup Intensity|Alpha|Inverted Intensity|Inverted Alpha	int 1	+	-
+151	If Mask Size Differs	如果蒙版大小不同	popup Center|Stretch to Fit	int 1	+	-
+231			group_end	-	+	-
+219			group_end	-	+	-
+@VISINF Grain Implant	Add Grain	Noise & Grain
+21	Viewing Mode	查看模式	popup Preview|Blending Matte|Final Output	int 1	+	-
+27	Preset	预设	popup [None]|(-|Eastman Color Neg II 100T (5247)|Eastman EXR 100T (5248)|Eastman Color Neg 100T (5254)|Kodak Vision 200T (5274)|Kodak Vision 250D (5246)|Kodak Vision 320T (5277)|Eastman Color High Speed Neg 400T (5294)|Kodak Vision 500T (5279)|Kodak Expression 500T (5284)|Eastman EXR 500T (5296)|Eastman EXR 50D (5245)|Kodak Vision 800T (5289)|Kodak SFX 200T	int 1	+	-
+102	Preview Region	预览区域	group_start	-	+	-
+22	Center	中心	point	vec2 0.5 0.5	+	{"relative_default":true}
+23	Width	宽度	slider 50.0 1024.0 50.0 1024.0 2 false none	float 200.0	+	-
+24	Height	高度	slider 50.0 1024.0 50.0 1024.0 2 false none	float 200.0	+	-
+28	Show Box	显示方框	checkbox	bool true	+	-
+29	Box Color	方框颜色	color	color 1.0 1.0 1.0 1.0	+	-
+103			group_end	-	+	-
+110	Tweaking	微调	group_start	-	+	-
+8	Intensity	强度	slider 0.0 100.0 0.0 100.0 2 false none	float 1.0	+	-
+7	Size	大小	slider 0.0 10.0 0.0 10.0 2 false none	float 1.0	+	-
+130	Softness	柔和度	slider 0.0 10.0 0.0 10.0 2 false none	float 1.0	+	-
+30	Aspect Ratio	长宽比	slider 0.0 10.0 0.0 10.0 2 false none	float 1.0	+	-
+100	Channel Intensities	通道强度	group_start	-	+	-
+2	Red Intensity	红色强度	slider 0.0 10.0 0.0 10.0 2 false none	float 1.0	+	-
+3	Green Intensity	绿色强度	slider 0.0 10.0 0.0 10.0 2 false none	float 1.0	+	-
+4	Blue Intensity	蓝色强度	slider 0.0 10.0 0.0 10.0 2 false none	float 1.0	+	-
+101			group_end	-	+	-
+114	Channel Size	通道大小	group_start	-	+	-
+32	Red Size	红色大小	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+33	Green Size	绿色大小	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+34	Blue Size	蓝色大小	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+115			group_end	-	+	-
+111			group_end	-	+	-
+122	Color	颜色	group_start	-	+	-
+5	Monochromatic	单色	checkbox	bool false	+	-
+6	Saturation	饱和度	slider 0.0 2.0 0.0 2.0 2 false none	float 1.0	+	-
+11	Tint Amount	色调量	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+10	Tint Color	色调颜色	color	color 1.0 1.0 1.0 1.0	+	-
+123			group_end	-	+	-
+108	Application	应用	group_start	-	+	-
+14	Blending Mode	混合模式	popup Film|Multiply|Add|Screen|Overlay	int 1	+	-
+40	Shadows	阴影	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+41	Midtones	中间调	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+42	Highlights	高光	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+43	Midpoint	中点	slider 0.0 1.0 0.0 1.0 2 false none	float 0.5	+	-
+106	Channel Balance	通道平衡	group_start	-	+	-
+44	Red Shadows	红色阴影	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+45	Red Midtones	红色中间调	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+46	Red Highlights	红色高光	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+47	Green Shadows	绿色阴影	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+48	Green Midtones	绿色中间调	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+49	Green Highlights	绿色高光	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+50	Blue Shadows	蓝色阴影	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+51	Blue Midtones	蓝色中间调	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+52	Blue Highlights	蓝色高光	slider 0.0 5.0 0.0 5.0 2 false none	float 1.0	+	-
+107			group_end	-	+	-
+109			group_end	-	+	-
+120	Animation	动画	group_start	-	+	-
+39	Animation Speed	动画速度	slider 0.0 1.0 0.0 1.0 2 false none	float 1.0	+	-
+38	Animate Smoothly	动画流畅	checkbox	bool false	+	-
+13	Random Seed	随机植入	slider 0.0 10000.0 0.0 10000.0 0 true none	int 0	+	-
+121			group_end	-	+	-
+112	Blend with Original	与原始图像混合	group_start	-	+	-
+53	Amount	数量	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+63	Combine Match and Mask Using	结合匹配和蒙版使用	popup Multiply|Screen	int 1	+	-
+59	Blur Matte	模糊遮罩	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+124	Color Matching	颜色匹配	group_start	-	+	-
+57	Match Color Using	匹配颜色使用	popup Off|(-|RGB|Hue|Chroma|Luminance|Red Channel|Green Channel|Blue Channel	int 3	+	-
+54	Matching Color	匹配颜色	color	color 0.498039 0.498039 0.498039 0.498039	+	-
+55	Matching Tolerance	匹配容差	slider 0.0 1.0 0.0 1.0 2 false none	float 0.099991	+	-
+56	Matching Softness	匹配柔和度	slider 0.0 1.0 0.0 1.0 2 false none	float 0.099991	+	-
+58	Invert Match	反转匹配	checkbox	bool false	+	-
+125			group_end	-	+	-
+126	Masking Layer	蒙版图层	group_start	-	+	-
+60	Mask Layer	蒙版图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65596	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+62	Masking Mode	蒙版模式	popup Intensity|Alpha|Inverted Intensity|Inverted Alpha	int 1	+	-
+61	If Mask Size Differs	如果蒙版大小不同	popup Center|Stretch to Fit	int 1	+	-
+127			group_end	-	+	-
+113			group_end	-	+	-
+@VISINF Grain Removal	Remove Grain	Noise & Grain
+15	Viewing Mode	查看模式	popup Preview|Noise Samples|Blending Matte|Final Output	int 1	+	-
+100	Preview Region	预览区域	group_start	-	+	-
+16	Center	中心	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+18	Width	宽度	slider 50.0 1024.0 50.0 1024.0 2 false none	float 200.0	+	-
+19	Height	高度	slider 50.0 1024.0 50.0 1024.0 2 false none	float 200.0	+	-
+56	Show Box	显示方框	checkbox	bool true	+	-
+57	Box Color	方框颜色	color	color 1.0 1.0 1.0 1.0	+	-
+101			group_end	-	+	-
+108	Noise Reduction Settings	杂色深度减低设置	group_start	-	+	-
+1	Noise Reduction	杂色深度减低	slider 0.0 100.0 0.0 100.0 2 false none	float 1.0	+	-
+20	Passes	成功	slider 1.0 6.0 1.0 6.0 2 false none	float 3.0	+	-
+59	Mode	模式	popup Multichannel|Single Channel	int 1	+	-
+104	Channel Noise Reduction	通道杂色深度减低	group_start	-	+	-
+65	Red Noise Reduction	红色杂色深度减低	slider 0.0 100.0 0.0 100.0 2 false none	float 1.0	+	-
+66	Green Noise Reduction	绿色杂色深度减低	slider 0.0 100.0 0.0 100.0 2 false none	float 1.0	+	-
+67	Blue Noise Reduction	蓝色杂色深度减低	slider 0.0 100.0 0.0 100.0 2 false none	float 1.0	+	-
+105			group_end	-	+	-
+109			group_end	-	+	-
+118	Fine Tuning	微调	group_start	-	+	-
+64	Chroma Suppression	色度抑制	slider 0.0 10.0 0.0 10.0 2 false none	float 1.0	+	-
+62	Texture	纹理	slider 0.0 1.0 0.0 1.0 2 false none	float 0.099991	+	-
+60	Noise Size Bias	杂点大小偏差	slider -1.0 1.0 -1.0 1.0 2 false none	float 0.0	+	-
+63	Clean Solid Areas	清理固态区域	checkbox	bool false	+	-
+119			group_end	-	+	-
+114	Temporal Filtering	临时过滤	group_start	-	+	-
+22	Enable	启用	checkbox	bool false	+	-
+14	Amount	数量	slider 0.0 100.0 0.0 100.0 2 false none	float 100.0	+	-
+61	Motion Sensitivity	运动敏感度	slider 0.0 1.0 0.0 1.0 2 false none	float 0.899994	+	-
+115			group_end	-	+	-
+110	Unsharp Mask	钝化蒙版	group_start	-	+	-
+2	Amount	数量	slider 0.0 5.0 0.0 5.0 2 false none	float 0.0	+	-
+50	Radius	半径	slider 0.0 24.0 0.0 24.0 2 false none	float 1.0	+	-
+51	Threshold	阈值	slider 0.0 1.0 0.0 1.0 2 false none	float 0.0	+	-
+111			group_end	-	+	-
+102	Sampling	采样	group_start	-	+	-
+58	Source Frame	源帧	slider 0.0 100000.0 0.0 100000.0 2 false none	float 0.0	+	-
+3	Number of Samples	样本数量	slider 1.0 10.0 1.0 10.0 2 false none	float 8.0	+	-
+4	Sample Size	样本大小	slider 16.0 256.0 16.0 256.0 2 false none	float 24.0	+	-
+54	Sample Box Color	采样框颜色	color	color 1.0 1.0 1.0 1.0	+	-
+21	Sample Selection	样本选择	popup Automatic|Manual	int 1	+	-
+116	Noise Sample Points	杂色样本点	group_start	-	+	-
+30	1	1	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+31	2	2	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+32	3	3	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+33	4	4	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+34	5	5	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+35	6	6	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+36	7	7	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+37	8	8	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+38	9	9	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+39	10	10	point	vec2 320.0 180.0	+	{"reference_point_default":true}
+117			group_end	-	+	-
+103			group_end	-	+	-
+112	Blend with Original	与原始图像混合	group_start	-	+	-
+8	Amount	数量	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+72	Combine Match and Mask Using	结合匹配和蒙版使用	popup Multiply|Screen	int 1	+	-
+68	Blur Matte	模糊遮罩	slider 0.0 100.0 0.0 100.0 2 false none	float 0.0	+	-
+120	Color Matching	颜色匹配	group_start	-	+	-
+23	Match Color Using	匹配颜色使用	popup Off|(-|RGB|Hue|Chroma|Luminance|Red Channel|Green Channel|Blue Channel	int 3	+	-
+9	Matching Color	匹配颜色	color	color 0.498039 0.498039 0.498039 0.498039	+	-
+10	Matching Tolerance	匹配容差	slider 0.0 1.0 0.0 1.0 2 false none	float 0.099991	+	-
+11	Matching Softness	匹配柔和度	slider 0.0 1.0 0.0 1.0 2 false none	float 0.099991	+	-
+12	Invert Match	反转匹配	checkbox	bool false	+	-
+121			group_end	-	+	-
+122	Masking Layer	蒙版图层	group_start	-	+	-
+69	Mask Layer	蒙版图层	layer	-	+	{"cannot_animate":true,"cannot_time_vary":true}
+65605	Input Stage	输入阶段	popup Source|Masks|Effects & Masks	int 1	-	{"hidden":true,"cannot_animate":true,"cannot_time_vary":true}
+71	Masking Mode	蒙版模式	popup Intensity|Alpha|Inverted Intensity|Inverted Alpha	int 1	+	-
+70	If Mask Size Differs	如果蒙版大小不同	popup Center|Stretch to Fit	int 1	+	-
+123			group_end	-	+	-
+113			group_end	-	+	-

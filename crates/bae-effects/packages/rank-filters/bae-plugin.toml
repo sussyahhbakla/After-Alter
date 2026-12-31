@@ -1,0 +1,168 @@
+schema_version = 1
+
+[plugin]
+id = "bae.effects"
+version = "0.1.0"
+api = "0.1"
+name = "BAE built-in effects"
+description = "After Effects compatible built-in effects (workstream 07)."
+authors = ["BAE"]
+license = "Apache-2.0"
+
+[[effect]]
+id = "dust-scratches"
+name = "Dust & Scratches"
+category = "Noise & Grain"
+implementation = "wgsl"
+ae_match_names = ["ADBE Dust & Scratches"]
+shader = "shaders/dust_scratches.wgsl"
+includes = ["shaders/rank.wgsl"]
+identity_when = "params.radius == 0"
+# The window some twenty times, or that of a tile's first pixel and then a line
+# of it in and one out a step (32 bpc: twice).
+cost = "max((params.radius <= 10) * 0.47 * (2 * params.radius + 1) * (2 * params.radius + 1), (params.radius > 5) * (68 + 0.36 * ((2 * params.radius + 1) * (2 * params.radius + 1) / 256 + 2 * (2 * params.radius + 1))))"
+
+[effect.roi]
+read = "params.radius"
+
+[[effect.pass]]
+entry = "dust_scratches"
+reads = ["input"]
+writes = "output"
+when = "params.radius * frame.downsample_x < 1.5"
+
+[[effect.pass]]
+entry = "dust_scratches_shared"
+reads = ["input"]
+writes = "output"
+when = "(params.radius * frame.downsample_x >= 1.5) * (params.radius * frame.downsample_x < 5.5)"
+
+[[effect.pass]]
+entry = "dust_scratches_wide"
+reads = ["input"]
+writes = "output"
+zero_workgroup_memory = false
+when = "params.radius * frame.downsample_x >= 5.5"
+
+[[effect.param]]
+id = 1
+key = "radius"
+type = "int"
+name = "Radius"
+default = 1
+range = [0, 255]
+
+[[effect.param]]
+id = 2
+key = "threshold"
+type = "float"
+name = "Threshold"
+default = 0
+range = [0, 1]
+
+[[effect.param]]
+id = 3
+key = "operate_on_alpha_channel"
+type = "checkbox"
+name = "Operate on Alpha channel"
+default = false
+
+[[effect]]
+id = "median"
+name = "Median"
+category = "Noise & Grain"
+implementation = "wgsl"
+ae_match_names = ["ADBE PS Median"]
+shader = "shaders/median.wgsl"
+includes = ["shaders/rank.wgsl"]
+identity_when = "params.radius == 0"
+# The window some twenty times, or that of a tile's first pixel and then a line
+# of it in and one out a step (32 bpc: twice).
+cost = "max((params.radius <= 10) * 0.47 * (2 * params.radius + 1) * (2 * params.radius + 1), (params.radius > 5) * (68 + 0.36 * ((2 * params.radius + 1) * (2 * params.radius + 1) / 256 + 2 * (2 * params.radius + 1))))"
+
+[effect.roi]
+read = "params.radius"
+
+[[effect.pass]]
+entry = "median"
+reads = ["input"]
+writes = "output"
+when = "params.radius * frame.downsample_x < 1.5"
+
+[[effect.pass]]
+entry = "median_shared"
+reads = ["input"]
+writes = "output"
+when = "(params.radius * frame.downsample_x >= 1.5) * (params.radius * frame.downsample_x < 5.5)"
+
+[[effect.pass]]
+entry = "median_wide"
+reads = ["input"]
+writes = "output"
+zero_workgroup_memory = false
+when = "params.radius * frame.downsample_x >= 5.5"
+
+[[effect.param]]
+id = 1
+key = "radius"
+type = "int"
+name = "Radius"
+default = 0
+range = [0, 255]
+
+[[effect.param]]
+id = 2
+key = "operate_on_alpha_channel"
+type = "checkbox"
+name = "Operate On Alpha Channel"
+default = false
+
+[[effect]]
+id = "median-legacy"
+name = "Median (Legacy)"
+category = "Noise & Grain"
+implementation = "wgsl"
+ae_match_names = ["ADBE Median"]
+shader = "shaders/median.wgsl"
+includes = ["shaders/rank.wgsl"]
+identity_when = "params.radius == 0"
+# The window some twenty times, or that of a tile's first pixel and then a line
+# of it in and one out a step (32 bpc: twice).
+cost = "max((params.radius <= 10) * 0.47 * (2 * params.radius + 1) * (2 * params.radius + 1), (params.radius > 5) * (68 + 0.36 * ((2 * params.radius + 1) * (2 * params.radius + 1) / 256 + 2 * (2 * params.radius + 1))))"
+
+[effect.roi]
+read = "params.radius"
+
+[[effect.pass]]
+entry = "median_inside"
+reads = ["input"]
+writes = "output"
+when = "params.radius * frame.downsample_x < 1.5"
+
+[[effect.pass]]
+entry = "median_inside_shared"
+reads = ["input"]
+writes = "output"
+when = "(params.radius * frame.downsample_x >= 1.5) * (params.radius * frame.downsample_x < 5.5)"
+
+[[effect.pass]]
+entry = "median_inside_wide"
+reads = ["input"]
+writes = "output"
+zero_workgroup_memory = false
+when = "params.radius * frame.downsample_x >= 5.5"
+
+[[effect.param]]
+id = 1
+key = "radius"
+type = "int"
+name = "Radius"
+default = 0
+range = [0, 255]
+
+[[effect.param]]
+id = 2
+key = "operate_on_alpha_channel"
+type = "checkbox"
+name = "Operate On Alpha Channel"
+default = false

@@ -1,0 +1,106 @@
+schema_version = 1
+
+[plugin]
+id = "org.bae.halftone"
+version = "1.0.0"
+api = "1.0"
+name = "Halftone"
+description = "Prints the picture as dots, like a newspaper or a comic."
+authors = ["BAE"]
+license = "Apache-2.0"
+
+[market]
+category = "stylize"
+tags = ["print", "comic", "newspaper", "dots", "cmyk", "retro"]
+cover = "images/cover.jpg"
+about = "The dots grow with the darkness of the picture. Print with one ink on paper, keep the colours of the picture, or print with four inks (CMYK), each at its own angle. Size and angle can be animated."
+changes = "First version."
+repository = "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/halftone"
+
+[[effect]]
+id = "halftone"
+name = "Halftone"
+category = "Stylize"
+implementation = "wgsl"
+keywords = ["print", "comic", "newspaper", "dots", "cmyk", "retro"]
+shader = "shaders/halftone.wgsl"
+style = "compute"
+
+[effect.roi]
+extent = "input"
+read = "ceil(params.size * 1.5)"
+
+[[effect.param]]
+id = 1
+key = "style"
+type = "popup"
+name = "Style"
+choices = ["One Ink", "Colors of the Layer", "Four Inks (CMYK)"]
+default = 1
+
+[[effect.param]]
+id = 2
+key = "size"
+type = "float"
+name = "Dot Size"
+default = 12.0
+range = [2.0, 400.0]
+slider = [3.0, 60.0]
+precision = 1
+display = "pixels"
+
+[[effect.param]]
+id = 3
+key = "angle"
+type = "angle"
+name = "Angle"
+default = 45.0
+
+[[effect.param]]
+id = 4
+key = "brightness"
+type = "float"
+name = "Brightness"
+default = 0.0
+range = [-100.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 5
+key = "contrast"
+type = "float"
+name = "Contrast"
+default = 20.0
+range = [-100.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 6
+key = "ink"
+type = "color"
+name = "Ink"
+default = [0.09, 0.1, 0.2, 1.0]
+
+[[effect.param]]
+id = 7
+key = "paper"
+type = "color"
+name = "Paper"
+default = [0.97, 0.94, 0.86, 1.0]
+
+[[effect.param]]
+id = 8
+key = "blend"
+type = "float"
+name = "Blend With Original"
+default = 0.0
+range = [0.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.pass]]
+entry = "print"
+reads = ["input"]
+writes = "output"

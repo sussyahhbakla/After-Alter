@@ -1,0 +1,17 @@
+{
+ "format": "bae-animation-preset",
+ "version": 1,
+ "effects": [
+  {
+   "match_name": "ADBE Slider Control",
+   "name": "Seconds",
+   "values": { "param:0001": { "type": "float", "value": 1.0 } }
+  }
+ ],
+ "properties": [
+  {
+   "attr": "transform:opacity",
+   "expression": "value * ease(time, inPoint, inPoint + Math.max(effect(\"Seconds\")(1), 0.001), 0, 1)"
+  }
+ ]
+}

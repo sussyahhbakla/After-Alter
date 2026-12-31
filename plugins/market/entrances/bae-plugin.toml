@@ -1,0 +1,108 @@
+schema_version = 1
+
+[plugin]
+id = "org.bae.entrances"
+version = "1.0.0"
+api = "1.0"
+name = "Entrances and Exits"
+description = "15 presets that bring any layer in or take it out."
+authors = ["BAE"]
+license = "Apache-2.0"
+
+[market]
+category = "motion"
+tags = ["animation", "in", "out", "intro", "bounce", "title"]
+cover = "images/cover.jpg"
+about = "They follow the layer: trim it or move it in the timeline and the entrance still begins where the layer does, the exit ends where it ends. No keyframes to move. How long it takes and how far it goes are two sliders in Effect Controls."
+changes = "First version."
+repository = "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/entrances"
+
+[[preset]]
+id = "fade-in"
+name = "Fade In"
+file = "presets/fade-in.baepreset"
+description = "Appears."
+
+[[preset]]
+id = "rise-in"
+name = "Rise In"
+file = "presets/rise-in.baepreset"
+description = "Comes up from below and slows down."
+
+[[preset]]
+id = "drop-in"
+name = "Drop In"
+file = "presets/drop-in.baepreset"
+description = "Comes down from above and slows down."
+
+[[preset]]
+id = "from-left"
+name = "From the Left"
+file = "presets/from-left.baepreset"
+description = "Slides in from the left."
+
+[[preset]]
+id = "from-right"
+name = "From the Right"
+file = "presets/from-right.baepreset"
+description = "Slides in from the right."
+
+[[preset]]
+id = "pop-in"
+name = "Pop In"
+file = "presets/pop-in.baepreset"
+description = "Grows a little too large and settles."
+
+[[preset]]
+id = "settle-in"
+name = "Settle In"
+file = "presets/settle-in.baepreset"
+description = "Starts larger and settles to its size."
+
+[[preset]]
+id = "swing-in"
+name = "Swing In"
+file = "presets/swing-in.baepreset"
+description = "Swings and comes to rest."
+
+[[preset]]
+id = "bounce-in"
+name = "Bounce In"
+file = "presets/bounce-in.baepreset"
+description = "Falls and bounces."
+
+[[preset]]
+id = "focus-in"
+name = "Focus In"
+file = "presets/focus-in.baepreset"
+description = "Becomes sharp."
+
+[[preset]]
+id = "fade-out"
+name = "Fade Out"
+file = "presets/fade-out.baepreset"
+description = "Disappears at the end of the layer."
+
+[[preset]]
+id = "sink-out"
+name = "Sink Out"
+file = "presets/sink-out.baepreset"
+description = "Goes down at the end of the layer."
+
+[[preset]]
+id = "fly-out"
+name = "Fly Out to the Right"
+file = "presets/fly-out.baepreset"
+description = "Flies away at the end of the layer."
+
+[[preset]]
+id = "shrink-out"
+name = "Shrink Out"
+file = "presets/shrink-out.baepreset"
+description = "Swells a little and is gone."
+
+[[preset]]
+id = "blur-out"
+name = "Blur Out"
+file = "presets/blur-out.baepreset"
+description = "Loses its focus at the end of the layer."

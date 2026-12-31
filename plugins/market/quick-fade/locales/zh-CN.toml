@@ -1,0 +1,20 @@
+[plugin]
+name = "快速淡入淡出"
+description = "给选中的图层加淡入、淡出，或者两头都加。"
+
+[market]
+about = "在每个选中图层的开头或结尾加半秒的不透明度关键帧，带缓动。图层原来的不透明度不变，就是淡到的那个值；这半秒里原有的关键帧会被替换。"
+changes = "第一版。"
+tags = ["淡入", "淡出", "不透明度", "渐显", "渐隐"]
+
+[command.both]
+name = "淡入和淡出"
+description = "在选中图层的开头和结尾各加半秒。"
+
+[command.in]
+name = "淡入"
+description = "在选中图层的开头加半秒。"
+
+[command.out]
+name = "淡出"
+description = "在选中图层的结尾加半秒。"

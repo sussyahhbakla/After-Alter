@@ -1,0 +1,93 @@
+schema_version = 1
+
+[plugin]
+id = "org.bae.honeycomb"
+version = "1.0.0"
+api = "1.0"
+name = "Honeycomb Mosaic"
+description = "The picture in cells: hexagons, triangles or diamonds."
+authors = ["BAE"]
+license = "Apache-2.0"
+
+[market]
+category = "stylize"
+tags = ["mosaic", "hexagon", "low poly", "tiles", "pixelate"]
+cover = "images/cover.jpg"
+about = "Every cell has one colour of the picture. The gap between the cells and the light on their edges can be set; the size can be animated for a transition."
+changes = "First version."
+repository = "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/honeycomb"
+
+[[effect]]
+id = "honeycomb"
+name = "Honeycomb Mosaic"
+category = "Stylize"
+implementation = "wgsl"
+keywords = ["mosaic", "hexagon", "low poly", "tiles", "pixelate"]
+shader = "shaders/honeycomb.wgsl"
+style = "compute"
+
+[effect.roi]
+extent = "input"
+read = "ceil(params.size)"
+
+[[effect.param]]
+id = 1
+key = "shape"
+type = "popup"
+name = "Shape"
+choices = ["Hexagons", "Triangles", "Diamonds"]
+default = 1
+
+[[effect.param]]
+id = 2
+key = "size"
+type = "float"
+name = "Size"
+default = 44.0
+range = [3.0, 1000.0]
+slider = [6.0, 200.0]
+precision = 1
+display = "pixels"
+
+[[effect.param]]
+id = 3
+key = "gap"
+type = "float"
+name = "Gap"
+default = 3.0
+range = [0.0, 100.0]
+slider = [0.0, 20.0]
+precision = 1
+display = "pixels"
+
+[[effect.param]]
+id = 4
+key = "behind"
+type = "color"
+name = "Gap Color"
+default = [0.05, 0.05, 0.09, 1.0]
+
+[[effect.param]]
+id = 5
+key = "edge"
+type = "float"
+name = "Edge Light"
+default = 25.0
+range = [0.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 6
+key = "blend"
+type = "float"
+name = "Blend With Original"
+default = 0.0
+range = [0.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.pass]]
+entry = "cells"
+reads = ["input"]
+writes = "output"

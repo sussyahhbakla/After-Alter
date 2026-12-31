@@ -1,0 +1,61 @@
+{
+  "id": "org.bae.text-motion",
+  "kind": "preset",
+  "name": {
+    "en": "Text Motion",
+    "zh-CN": "文字动画"
+  },
+  "summary": {
+    "en": "10 presets that animate a text letter by letter.",
+    "zh-CN": "10 个预设，让文字一个字一个字地动。"
+  },
+  "about": {
+    "en": "For text layers. The words stay text: type others and the animation is still right. It begins where the layer begins. How long it takes and how far the letters move are two sliders in Effect Controls.",
+    "zh-CN": "给文字图层用。文字还是文字，改了字动画照样对。动画从图层开头开始；多长时间、字动多远，是效果控件里的两个滑块。"
+  },
+  "author": {
+    "name": "BAE"
+  },
+  "license": "Apache-2.0",
+  "repository": "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/text-motion",
+  "category": "text",
+  "shelves": [
+    "preset/text"
+  ],
+  "tags": [
+    "text",
+    "typewriter",
+    "letters",
+    "title",
+    "kinetic",
+    "typography",
+    "文字",
+    "打字机",
+    "逐字",
+    "标题",
+    "字幕",
+    "排版"
+  ],
+  "cover": {
+    "url": "pictures/org.bae.text-motion-937053e9.jpg",
+    "size": 38579,
+    "sha256": "937053e9cb34d348b20e82dbf14487c395c426434bddfb386bfcfd2c92478eaa"
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "published": "2026-12-27",
+      "package": {
+        "url": "packages/org.bae.text-motion-1.0.0.baeplugin",
+        "size": 49958,
+        "sha256": "1ea2a64fb5a49f3acd985100bfd5cf845cffbb1af5fe28a8e790594e375974b0"
+      },
+      "fingerprint": "aa284fc1b794812e15ac1cf1af2e453398f303a884571dc4436669641ae5676c",
+      "level": "content",
+      "changes": {
+        "en": "First version.",
+        "zh-CN": "第一版。"
+      }
+    }
+  ]
+}

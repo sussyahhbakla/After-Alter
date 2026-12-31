@@ -1,0 +1,41 @@
+schema_version = 1
+
+[plugin]
+id = "com.example.soft-tint"
+version = "1.0.0"
+api = "1.0"
+name = "Soft Tint"
+description = "Tints the picture with one color."
+authors = ["Example Studio"]
+license = "MIT"
+
+[market]
+category = "color"
+tags = ["tint", "color", "mood"]
+cover = "images/cover.jpg"
+about = "Mixes one color into the picture and keeps light and dark as they are."
+changes = "First version."
+repository = "https://github.com/example/soft-tint"
+
+[[effect]]
+id = "soft-tint"
+name = "Soft Tint"
+category = "Color Correction"
+implementation = "wgsl"
+shader = "shaders/soft_tint.wgsl"
+
+[[effect.param]]
+id = 1
+key = "tint"
+type = "color"
+name = "Tint Color"
+default = [1.0, 0.45, 0.2]
+
+[[effect.param]]
+id = 2
+key = "amount"
+type = "float"
+name = "Amount"
+default = 60.0
+range = [0.0, 100.0]
+display = "percent"

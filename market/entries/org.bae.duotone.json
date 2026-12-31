@@ -1,0 +1,59 @@
+{
+  "id": "org.bae.duotone",
+  "kind": "effect",
+  "name": {
+    "en": "Duotone",
+    "zh-CN": "双色调"
+  },
+  "summary": {
+    "en": "Maps dark, middle and light to colours of your own.",
+    "zh-CN": "把暗部、中间调和亮部换成自己选的颜色。"
+  },
+  "about": {
+    "en": "The look of posters and record covers: the picture in two colours, or in three with one for the middle. The balance moves the middle towards the dark or the light.",
+    "zh-CN": "海报和唱片封面常见的样子：画面只剩两种颜色，或者再给中间调一种。“平衡”把中间调往暗部或亮部移。"
+  },
+  "author": {
+    "name": "BAE"
+  },
+  "license": "Apache-2.0",
+  "repository": "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/duotone",
+  "category": "color",
+  "shelves": [
+    "effect/color-correction"
+  ],
+  "tags": [
+    "duotone",
+    "gradient map",
+    "tritone",
+    "poster",
+    "color",
+    "双色调",
+    "渐变映射",
+    "三色调",
+    "海报",
+    "调色"
+  ],
+  "cover": {
+    "url": "pictures/org.bae.duotone-3b3c70ab.jpg",
+    "size": 29647,
+    "sha256": "3b3c70ab62f40b0660ac5b5afdf3fd8bbbc2c876a8ab774b7b1aa2f487bfa052"
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "published": "2026-12-27",
+      "package": {
+        "url": "packages/org.bae.duotone-1.0.0.baeplugin",
+        "size": 35075,
+        "sha256": "00155a169a14d45aa1c41abbd700f23e223b1a3dee65c7825cb3c432d4e52846"
+      },
+      "fingerprint": "7a39c5f675ed3f610762ca05eab5c8ecdc9c4c5fb2d5db20d25611b7b335cd73",
+      "level": "content",
+      "changes": {
+        "en": "First version.",
+        "zh-CN": "第一版。"
+      }
+    }
+  ]
+}

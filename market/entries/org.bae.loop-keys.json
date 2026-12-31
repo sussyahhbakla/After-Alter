@@ -1,0 +1,62 @@
+{
+  "id": "org.bae.loop-keys",
+  "kind": "script",
+  "name": {
+    "en": "Loop Keyframes",
+    "zh-CN": "循环关键帧"
+  },
+  "summary": {
+    "en": "Repeats the keyframes of the selected layers until they end.",
+    "zh-CN": "让选中图层的关键帧一直重复到图层结束。"
+  },
+  "about": {
+    "en": "Every animated property of the selected layers repeats after its last keyframe: from the start again, or there and back. It is an expression, the keyframes stay as they are and can be changed. Another command takes it away.",
+    "zh-CN": "选中图层里每个有关键帧的属性，过了最后一个关键帧就重复：从头再来，或者来回走。用的是表达式，关键帧原样留着，随时能改；另有一条命令去掉循环。"
+  },
+  "author": {
+    "name": "BAE"
+  },
+  "license": "Apache-2.0",
+  "repository": "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/loop-keys",
+  "category": "workflow",
+  "shelves": [
+    "script/keyframe"
+  ],
+  "tags": [
+    "loop",
+    "cycle",
+    "ping pong",
+    "repeat",
+    "expression",
+    "循环",
+    "重复",
+    "来回",
+    "表达式",
+    "无限"
+  ],
+  "cover": {
+    "url": "pictures/org.bae.loop-keys-b8816d59.jpg",
+    "size": 12809,
+    "sha256": "b8816d59f2277a56c19f6feb8d384b3710a642230ad01bb1381cc79200620a1e"
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "published": "2026-12-27",
+      "package": {
+        "url": "packages/org.bae.loop-keys-1.0.0.baeplugin",
+        "size": 16463,
+        "sha256": "84a72ae36198bdbba6a9031456b6886738c665dfa494e5baec587ec7d21f934c"
+      },
+      "fingerprint": "bc7d3d2db17e84677b95bf60b8e7bb06d730c1b7e8888d8850cebe54a9f2a109",
+      "level": "script",
+      "permissions": [
+        "project:write"
+      ],
+      "changes": {
+        "en": "First version.",
+        "zh-CN": "第一版。"
+      }
+    }
+  ]
+}

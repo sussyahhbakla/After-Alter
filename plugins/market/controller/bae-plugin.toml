@@ -1,0 +1,33 @@
+schema_version = 1
+
+[plugin]
+id = "org.bae.controller"
+version = "1.0.0"
+api = "1.0"
+name = "Controller"
+description = "One null for all selected layers: move it and they come along."
+authors = ["BAE"]
+license = "Apache-2.0"
+
+[market]
+category = "workflow"
+tags = ["null", "parent", "rig", "group", "control"]
+cover = "images/cover.jpg"
+about = "Makes a null in the middle of the selected layers and parents them to it. It begins with the first of them and ends with the last. Layers that have a parent already keep it, their topmost parent gets the null."
+changes = "First version."
+repository = "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/controller"
+
+[script]
+entry = "scripts/main.js"
+
+[permissions]
+project = "write"
+
+[[command]]
+id = "make"
+name = "Controller for the Selected Layers"
+implementation = "script"
+entry = "make"
+schema = "schemas/make.json"
+menu = "Animation/BAE Tools"
+description = "A null in the middle of the selected layers, and their parent."

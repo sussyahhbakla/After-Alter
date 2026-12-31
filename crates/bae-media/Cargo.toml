@@ -1,0 +1,83 @@
+[package]
+name = "bae-media"
+description = "BAE media I/O: probing and metadata, image / image-sequence / video decoding into GPU textures, frame cache"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+bae-platform.workspace = true
+libloading.workspace = true
+bae-interop-psd.workspace = true
+tempfile.workspace = true
+bae-app.workspace = true
+bae-anim.workspace = true
+cpal.workspace = true
+rtrb.workspace = true
+bae-gpu.workspace = true
+# Time (flicks) and FrameRate shared with the document model.
+bae-model.workspace = true
+bytemuck.workspace = true
+exr.workspace = true
+flate2.workspace = true
+half.workspace = true
+# Radiance HDR, BMP, WebP (image-webp) and writing JPEG; PNG / EXR use png / exr
+# directly, reading JPEG zune-jpeg.
+image = { workspace = true, features = ["webp", "hdr", "jpeg", "bmp"] }
+image-webp = "0.2.4"
+parking_lot.workspace = true
+png.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+# Audio decoding: WAV / AIFF / PCM, MP4 / QuickTime with AAC, MP3, FLAC. No SIMD
+# features (they pull in rustfft); see the size note in the PR.
+symphonia = { workspace = true, features = ["aac", "aiff", "flac", "isomp4", "mp3", "pcm", "wav"] }
+thiserror.workspace = true
+tiff.workspace = true
+tracing.workspace = true
+weezl.workspace = true
+zune-jpeg.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+zip.workspace = true
+sha2 = { version = "0.11.1", default-features = false }
+windows = { workspace = true, features = [
+    "Win32_Foundation", "Win32_Graphics_Direct3D", "Win32_Graphics_Direct3D11",
+    "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common",
+    "Win32_Graphics_Imaging", "Win32_System_Com",
+    "Win32_Security",
+    "Win32_Media_MediaFoundation", "Win32_System_Com_StructuredStorage",
+    "Win32_System_Com", "Win32_System_LibraryLoader", "Win32_System_Ole", "Win32_System_Variant",
+] }
+
+# macOS video: AVFoundation demux + VideoToolbox decode into IOSurface-backed
+# CVPixelBuffers, wrapped as Metal textures (zero copy). Same objc2 0.6 / 0.3
+# line as wgpu-hal.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2.workspace = true
+objc2-core-audio-types = { workspace = true, features = ["CoreAudioBaseTypes"] }
+objc2-avf-audio = { workspace = true, features = ["AVAudioSettings"] }
+objc2-foundation = { workspace = true, features = ["NSArray", "NSDictionary", "NSError", "NSObjCRuntime", "NSString", "NSURL", "NSValue"] }
+objc2-core-foundation = { workspace = true, features = ["CFBase", "CFDictionary", "CFNumber", "CFString"] }
+objc2-av-foundation = { workspace = true, features = ["AVAsset", "AVAssetReader", "AVAssetReaderOutput", "AVAssetTrack", "AVAssetTrackSegment", "AVAssetWriter", "AVAssetWriterInput", "AVMediaFormat", "AVSampleCursor", "AVTime", "AVVideoSettings", "objc2-core-media", "objc2-core-video"] }
+objc2-core-media = { workspace = true, features = ["CMBase", "CMBlockBuffer", "CMFormatDescription", "CMSampleBuffer", "objc2-core-audio-types", "CMTime", "CMTimeRange", "objc2-core-video"] }
+objc2-core-video = { workspace = true, features = ["CVBase", "CVBuffer", "CVImageBuffer", "CVMetalTexture", "CVMetalTextureCache", "CVPixelBuffer", "CVPixelBufferPool", "CVPixelFormatDescription", "CVReturn", "objc2-metal"] }
+objc2-video-toolbox = { workspace = true, features = ["VTCompressionProperties", "VTCompressionSession", "VTDecompressionSession", "VTErrors", "VTVideoEncoderList", "objc2-core-media", "objc2-core-video"] }
+objc2-metal = { workspace = true, features = ["MTLDevice", "MTLPixelFormat", "MTLResource", "MTLTexture", "MTLTypes"] }
+
+[target.'cfg(windows)'.dev-dependencies]
+windows = { workspace = true, features = ["Win32_System_Threading"] }
+
+# Test fixtures: movies are written with AVAssetWriter (no binary files in git).
+[target.'cfg(target_vendor = "apple")'.dev-dependencies]
+objc2-av-foundation = { workspace = true, features = ["AVAssetWriter", "AVAssetWriterInput", "AVMediaFormat", "AVVideoSettings", "objc2-core-media", "objc2-core-video"] }
+
+[dev-dependencies]
+# Test fixtures are generated in code: JPEG / WebP encoders (tests only).
+image = { workspace = true, features = ["jpeg", "tiff", "webp"] }
+
+[lints]
+workspace = true
