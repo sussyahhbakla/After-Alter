@@ -16,16 +16,18 @@
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, mpsc};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, TryLockError, mpsc};
 use std::time::Duration;
 
 use anyhow::Context as _;
 use bae_host::copies::CRASH;
-use bae_platform::crash;
+use bae_platform::crash::{self, EmergencyOutcome};
 use bae_prefs::Preferences;
 
 use crate::autosave::CopyName;
 use crate::document::{CopyJob, CrashSnapshot, Document};
+use crate::i18n::tr;
 
 /// How long the panic hook waits for the recovery copy.
 const WAIT: Duration = Duration::from_secs(10);
@@ -35,12 +37,31 @@ const WAIT: Duration = Duration::from_secs(10);
 const WAIT_LOCAL: Duration = Duration::from_secs(5);
 
 /// The last session crashed: the next launch shows AE's Crash Repair Options,
-/// offering the recovery copy the crash wrote when it is still on disk. An App
-/// resource from startup to the shell.
+/// offering the recovery copy the crash wrote when it is still on disk.
 pub struct PreviousCrash {
     pub copy: Option<PathBuf>,
     /// BAE ended by itself, for want of a graphics card.
     pub card: bool,
+    /// It was no crash, something else ended BAE ([`closed`]).
+    pub closed: bool,
+    /// Why no copy could be made.
+    pub not_kept: Option<String>,
+}
+
+impl PreviousCrash {
+    pub fn read(report: &Path) -> Self {
+        let text = std::fs::read_to_string(report).unwrap_or_default();
+        let outcomes = crash::report_outcomes(&text);
+        PreviousCrash {
+            copy: recovery_copy(report),
+            card: card_was_gone(report),
+            closed: text.contains(&format!("\nmessage:\n{CLOSED}")),
+            not_kept: match outcomes.iter().find(|outcome| outcome.name == SAVE_NAME) {
+                Some(outcome) => outcome.result.clone().err(),
+                None => Some(tr(NOT_FINISHED).to_owned()),
+            },
+        }
+    }
 }
 
 /// How the message of a report begins that is no crash: BAE had no graphics card any more.
@@ -51,15 +72,23 @@ pub const CARD: &str = "graphics card";
 pub const CARD_STOPPED: &str = "stopped";
 
 /// Whether that is what a report is of, or a crash after the card was lost.
-pub fn card_was_gone(report: &Path) -> bool {
+fn card_was_gone(report: &Path) -> bool {
     std::fs::read_to_string(report).is_ok_and(|text| {
         text.contains(&format!("\nmessage:\n{CARD_GONE}"))
             || text.contains(&format!("\n{CARD}: {CARD_STOPPED}\n"))
     })
 }
 
+/// How the message of a report begins when something else ended BAE, with changes that were not
+/// saved ([`closed`]).
+const CLOSED: &str = "BAE was closed from outside";
+
+/// Said at the next start if there is no copy.
+pub const NOT_KEPT: &str = "BAE was closed by the system before your changes were saved, and no copy of them could be made: {error}";
+pub const NOT_FINISHED: &str = "BAE was ended before the copy was finished.";
+
 /// The recovery copy a crash report names, when it still exists.
-pub fn recovery_copy(report: &Path) -> Option<PathBuf> {
+fn recovery_copy(report: &Path) -> Option<PathBuf> {
     let text = std::fs::read_to_string(report).ok()?;
     crash::report_outcomes(&text)
         .into_iter()
@@ -76,9 +105,53 @@ const SAVE_NAME: &str = "project";
 const NOTHING_OPEN: &str = "no project snapshot";
 
 /// The outcome of the open project's emergency save; `None`: none is open.
-pub fn of_the_project(outcomes: &[crash::EmergencyOutcome]) -> Option<&Result<String, String>> {
+pub fn of_the_project(outcomes: &[EmergencyOutcome]) -> Option<&Result<String, String>> {
     let project = outcomes.iter().find(|outcome| outcome.name == SAVE_NAME)?;
     (project.result != Err(NOTHING_OPEN.to_owned())).then_some(&project.result)
+}
+
+/// Whether the open project has something that is saved nowhere, and that its user did not give up:
+/// for the threads that may have to end BAE. The window's says so in every turn of its loop.
+static UNSAVED: AtomicBool = AtomicBool::new(false);
+
+pub fn set_unsaved(unsaved: bool) {
+    UNSAVED.store(unsaved, Ordering::Release);
+}
+
+pub fn is_unsaved() -> bool {
+    UNSAVED.load(Ordering::Acquire)
+}
+
+static IS_CLOSED: AtomicBool = AtomicBool::new(false);
+
+/// Whether BAE is being ended from outside ([`closed`]): whatever goes wrong now is no crash to
+/// tell of.
+pub fn is_closed() -> bool {
+    IS_CLOSED.load(Ordering::Acquire)
+}
+
+/// BAE is being ended from outside, for the reason `why`: what is not saved goes into a copy, and
+/// the next start offers that and speaks of no crash. Once: whoever comes meanwhile, from whatever
+/// thread, waits until it is done. The caller ends the process.
+pub fn closed(why: &str) {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+    // (Others may crash of the same reason, and have to wait before this counts.)
+    crash::hold_other_crashes();
+    if IS_CLOSED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    if !is_unsaved() {
+        tracing::info!("{CLOSED}, and everything was saved: {why}");
+        return crate::session::end();
+    }
+    let outcomes = crash::report_closed(&format!("{CLOSED}: {why}"));
+    match outcomes.iter().find(|outcome| outcome.name == SAVE_NAME) {
+        Some(EmergencyOutcome { result: Ok(_), .. }) => crate::session::end(),
+        // (The session stays one that did not end well: the next start looks for the last
+        // automatic copy instead.)
+        none => tracing::error!("no copy of what was not saved: {none:?}"),
+    }
 }
 
 /// `BAE_DEBUG_PANIC=ui|thread`: panic on the UI thread, or on another
@@ -115,7 +188,7 @@ impl Emergency {
         let guard = crash::register_emergency_save(SAVE_NAME, move || {
             // (Held while it is written: whoever comes meanwhile waits for that copy.)
             let mut last = last.lock().unwrap_or_else(|p| p.into_inner());
-            let pending = hook.try_lock().ok().and_then(|mut slot| slot.take());
+            let pending = lock_soon(&hook).and_then(|mut slot| slot.take());
             let Some(pending) = pending else {
                 // Another thread crashed a moment ago and saved it; nothing changed since.
                 let there = last.clone().filter(|copy| Path::new(copy).is_file());
@@ -154,6 +227,19 @@ impl Emergency {
             debug_panic();
         }
     }
+}
+
+/// The thread of the window has it for a moment after each change. (For good, if that is what
+/// crashed.)
+fn lock_soon<T>(slot: &Mutex<T>) -> Option<MutexGuard<'_, T>> {
+    for _ in 0..50 {
+        match slot.try_lock() {
+            Ok(slot) => return Some(slot),
+            Err(TryLockError::Poisoned(slot)) => return Some(slot.into_inner()),
+            Err(TryLockError::WouldBlock) => std::thread::sleep(Duration::from_millis(10)),
+        }
+    }
+    None
 }
 
 fn save_off_thread(pending: Pending) -> Result<String, String> {
@@ -299,6 +385,78 @@ mod tests {
         assert_eq!(recovery_copy(&report), Some(PathBuf::from(&path)));
         std::fs::remove_file(&path).unwrap();
         assert_eq!(recovery_copy(&report), None);
+    }
+
+    /// What becomes of a session that something else ends, and what the next start hears of it.
+    #[test]
+    fn an_end_from_outside_loses_nothing_and_is_no_crash() {
+        const ENDS: &str = "BAE_TEST_ENDS";
+        let test = "emergency::tests::an_end_from_outside_loses_nothing_and_is_no_crash";
+        let Ok(ends) = std::env::var(ENDS) else {
+            for ends in ["saved", "unsaved", "nowhere to write"] {
+                crate::acceptance::in_child(test, &[(ENDS, ends)]);
+            }
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = bae_platform::AppDirs::under_root(dir.path().join("home"));
+        dirs.create_all().unwrap();
+        crash::install(crash::CrashConfig::new(dirs.crash_reports.clone()));
+        assert!(crate::session::begin(&dirs).is_none());
+        let folder = dir.path().join("copies");
+        if ends == "nowhere to write" {
+            std::fs::write(&folder, b"a file").unwrap();
+        }
+        let mut doc = Document::new(None);
+        doc.run(&bae_ui::Invocation::with_params(
+            "prim.create",
+            serde_json::json!({"path": "/Kept", "prim_type": "Comp"}),
+        ));
+        let mut emergency = Emergency::install(folder.clone());
+        emergency.track(&doc, &Preferences::default());
+        set_unsaved(ends != "saved");
+        // Several hear of it at once. Whoever comes back finds everything done.
+        let copies = || std::fs::read_dir(&folder).map_or(0, |copies| copies.count());
+        let seen: Vec<usize> = std::thread::scope(|threads| {
+            let hears = || {
+                closed("a test");
+                copies()
+            };
+            let all = [(); 3].map(|()| threads.spawn(hears));
+            all.map(|one| one.join().unwrap()).into()
+        });
+        // (What fails now is no crash that waits for another one.)
+        let _ = std::panic::take_hook();
+        assert_eq!(seen, [usize::from(ends == "unsaved"); 3]);
+
+        let next = crate::session::begin(&dirs);
+        let ended_well = crate::session::ended_badly().is_none();
+        if ends == "saved" {
+            assert!(next.is_none() && ended_well);
+            return;
+        }
+        let next = next.unwrap();
+        assert!(next.closed && !next.card);
+        if ends == "unsaved" {
+            assert!(next.not_kept.is_none() && ended_well);
+            let copy = bae_model::Project::open(next.copy.unwrap()).unwrap();
+            let kept = bae_model::PrimPath::new("/Kept").unwrap();
+            assert!(copy.stage.has_prim(&kept));
+        } else {
+            assert!(next.copy.is_none() && next.not_kept.is_some() && !ended_well);
+        }
+    }
+
+    #[test]
+    fn a_copy_that_was_not_finished_is_said() {
+        let dir = tempfile::tempdir().unwrap();
+        let report = dir.path().join("report.txt");
+        let saves = "emergency saves: 1 did not finish (the process ended first)";
+        let text = format!("pid: 1\n\nmessage:\n{CLOSED}: SIGTERM\n\n{saves}\n\n");
+        std::fs::write(&report, text).unwrap();
+        let next = PreviousCrash::read(&report);
+        assert!(next.closed && next.copy.is_none());
+        assert_eq!(next.not_kept.as_deref(), Some(tr(NOT_FINISHED)));
     }
 
     /// The recovery copy is next to the project; while that folder cannot be

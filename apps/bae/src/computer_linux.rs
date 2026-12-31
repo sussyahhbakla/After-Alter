@@ -69,7 +69,8 @@ fn within(time: Duration, gpu: Option<Arc<GpuContext>>, cache: PathBuf) -> Vec<F
             ("Extension panels: ", &web_view),
             ("Disk of the cache: ", &|| disk(&cache)),
             ("Program: ", &|| {
-                std::env::current_exe().map_or_else(|e| e.to_string(), |p| p.display().to_string())
+                (bae_platform::own_program::own_program())
+                    .map_or_else(|e| e.to_string(), |p| p.display().to_string())
             }),
             ("Set by hand: ", &variables),
         ];

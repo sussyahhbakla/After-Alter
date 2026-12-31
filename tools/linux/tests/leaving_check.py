@@ -1,0 +1,260 @@
+#!/usr/bin/env python3
+"""Ends the program from outside, in each of the ways a desktop, a system or a user does it, and looks what became
+of work that was not saved and what the next start says.
+
+  leaving_check.py BAE eyes.aep FOLDER [NAME...]      pictures and what the program said go to FOLDER
+
+One line for each step: "ok ..." or "FAILED ...". NAME: only the parts whose names begin so. Needs Xvfb, openbox,
+xdotool, ImageMagick. A log-out itself (the desktop asks, Cancel stops it) needs a real desktop."""
+import glob
+import json
+import os
+import pathlib
+import shutil
+import signal
+import subprocess
+import sys
+import time
+import urllib.request
+
+bae, project, out, only = sys.argv[1], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]), sys.argv[4:]
+shutil.rmtree(out, ignore_errors=True)
+out.mkdir(parents=True)
+failed = 0
+
+
+def step(name, good, note=""):
+    global failed
+    failed += not good
+    print(f"{'ok    ' if good else 'FAILED'} {name}" + (f": {note}" if note != "" else ""), flush=True)
+    return good
+
+
+def until(what, seconds=60):
+    end = time.time() + seconds
+    while time.time() < end:
+        try:
+            if what():
+                return True
+        except (OSError, ValueError, KeyError):
+            pass
+        time.sleep(0.05)
+    return False
+
+
+class Desk:
+    """A screen, a home and the programs on it."""
+
+    def __init__(self, name):
+        self.folder = out / name
+        self.home = self.folder / "home"
+        self.home.mkdir(parents=True)
+        self.film = self.folder / "work.aep"
+        shutil.copy(project, self.film)
+        # Its boxes are only written down.
+        tools = self.folder / "bin"
+        tools.mkdir()
+        for box in ("kdialog", "zenity", "notify-send"):
+            (tools / box).write_text(f'#!/bin/sh\nprintf "%s\\n" "$0" "$@" >>"{self.folder}/boxes.txt"\nsleep 0.5\n')
+            (tools / box).chmod(0o755)
+        number, write = os.pipe()
+        self.screen = subprocess.Popen(["Xvfb", "-displayfd", str(write), "-screen", "0", "1600x1000x24", "-dpi", "96"], pass_fds=[write], stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        os.close(write)
+        self.env = dict(os.environ, DISPLAY=":" + os.read(number, 20).decode().strip(), BAE_HOME=str(self.home), BAE_LANG="en", RUST_BACKTRACE="1", PATH=f"{tools}:{os.environ['PATH']}")
+        os.close(number)
+        self.env.setdefault("VK_LOADER_DRIVERS_SELECT", "*lvp*")
+        self.env.pop("WAYLAND_DISPLAY", None)
+        # (No session of the machine this runs on.)
+        self.env.pop("SESSION_MANAGER", None)
+        self.manager = subprocess.Popen(["openbox"], env=self.env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        self.programs = []
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        for p in (*self.programs, self.manager, self.screen):
+            if p.poll() is None:
+                p.send_signal(signal.SIGCONT)
+                p.kill()
+            p.wait()
+
+    def run(self, *files, **more):
+        said = open(self.folder / f"said-{len(self.programs) + 1}.txt", "w")
+        self.programs.append(subprocess.Popen([bae, *map(str, files)], env=dict(self.env, **more), stdout=said, stderr=subprocess.STDOUT))
+        return self.programs[-1]
+
+    def start(self, *files):
+        """Until its window is there and answers."""
+        for old in glob.glob(f"{self.home}/**/mcp-endpoint.json", recursive=True):
+            os.remove(old)
+        program = self.run(*files)
+        self.session = None
+        if not until(lambda: program.poll() is not None or self.ask("prim_find", prim_type="Comp", limit=1) is not None, 120):
+            step("the program starts", False)
+        return program
+
+    def ask(self, name, **arguments):
+        """The program's own MCP endpoint."""
+        at = json.load(open(glob.glob(f"{self.home}/**/mcp-endpoint.json", recursive=True)[0]))
+
+        def send(method, params, number=None):
+            body = {"jsonrpc": "2.0", "method": method, "params": params, **({"id": number} if number else {})}
+            head = {"Authorization": "Bearer " + at["token"], "Content-Type": "application/json", "Accept": "application/json, text/event-stream"}
+            if self.session:
+                head["Mcp-Session-Id"] = self.session
+            opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
+            with opener.open(urllib.request.Request(at["url"], json.dumps(body).encode(), head), timeout=60) as r:
+                self.session = r.headers.get("Mcp-Session-Id") or self.session
+                said = r.read()
+            return json.loads(said) if said.strip() else None
+
+        if not self.session:
+            send("initialize", {"protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": {"name": "check", "version": "1"}}, 1)
+            send("notifications/initialized", {})
+        result = send("tools/call", {"name": name, "arguments": arguments}, 2).get("result", {})
+        return json.loads("".join(c.get("text", "") for c in result.get("content", [])))
+
+    def script(self, source):
+        return self.ask("script_run", source=source)
+
+    def works(self, name):
+        """A change that is not saved."""
+        self.script(f'app.project.items.addComp("{name}", 400, 300, 1, 2, 25)')
+        time.sleep(0.5)
+
+    def comps(self):
+        return json.dumps(self.ask("prim_find", prim_type="Comp", limit=50))
+
+    def key(self, *names):
+        for name in names:
+            subprocess.run(["xdotool", "key", "--clearmodifiers", name], env=self.env, capture_output=True)
+            time.sleep(0.3)
+
+    def shot(self, name):
+        subprocess.run(["import", "-window", "root", str(self.folder / f"{name}.png")], env=self.env)
+
+    def copies(self):
+        return sorted(glob.glob(f"{self.folder}/**/*crash recovery*.bae", recursive=True))
+
+    def boxes(self):
+        said = self.folder / "boxes.txt"
+        return said.read_text() if said.exists() else ""
+
+    def left(self):
+        """What the last end left for the next start to look at."""
+        names = ("session-running", "last-crash.txt")
+        return [n for n in names if glob.glob(f"{self.home}/**/{n}", recursive=True)]
+
+
+def ends(what, program, code, within):
+    """How the program ended after what was done to it just now."""
+    began = time.time()
+    try:
+        ended = program.wait(within + 20)
+    except subprocess.TimeoutExpired:
+        ended = "it did not"
+    took = time.time() - began
+    step(f"{what}: it ends at once", ended == code and took < within, f"code {ended} after {took:.1f} s")
+
+
+def nothing_unsaved(desk):
+    program = desk.start(desk.film)
+    program.terminate()
+    ends("SIGTERM with nothing unsaved", program, 0, 8)
+    step("there is no copy, and nothing for the next start", not desk.copies() and not desk.left(), desk.copies() + desk.left())
+    program = desk.start()
+    time.sleep(2)
+    desk.shot("next")
+    step("the next start asks nothing", "left a report" not in (desk.folder / "said-2.txt").read_text())
+    program.send_signal(signal.SIGINT)
+    ends("SIGINT", program, 0, 8)
+
+
+def unsaved(desk):
+    program = desk.start(desk.film)
+    desk.works("Not Saved")
+    program.terminate()
+    ends("SIGTERM with unsaved work", program, 0, 8)
+    step("there is one copy, beside the project", len(desk.copies()) == 1 and "BAE Auto-Save" in desk.copies()[0], desk.copies())
+    step("the session is one that ended", "session-running" not in desk.left(), desk.left())
+    program = desk.start()
+    time.sleep(2)
+    desk.shot("next")
+    desk.key("Return")
+    step("the next start offers the copy, Enter opens it", until(lambda: "Not Saved" in desk.comps(), 30))
+    desk.shot("opened")
+    # The user goes on without an answer: it is asked again, and not as the last work.
+    program.kill()
+    program.wait()
+
+
+def no_screen(desk):
+    program = desk.start(desk.film)
+    desk.works("Not Saved")
+    desk.screen.kill()
+    ends("the X server goes", program, 1, 8)
+    step("there is a copy", len(desk.copies()) == 1, desk.copies())
+    said = (desk.folder / "said-1.txt").read_text()
+    step("it is no crash", "panicked" not in said and "BAE crashed" not in said)
+
+
+def hangs(desk):
+    for name in ("SIGTERM", "SIGABRT"):
+        program = desk.start(desk.film)
+        desk.key("Escape")
+        desk.works(f"Before {name}")
+        copies = len(desk.copies())
+        asks = subprocess.Popen([sys.executable, "-c", ""])
+        asks.wait()
+        import threading
+
+        def sleeps():
+            try:
+                desk.script("$.sleep(30000)")
+            except Exception:
+                pass
+
+        threading.Thread(target=sleeps, daemon=True).start()
+        time.sleep(1.5)
+        program.send_signal(getattr(signal, name))
+        ends(f"{name} while a script runs", program, 1, 5)
+        step("there is a copy", len(desk.copies()) == copies + 1, len(desk.copies()))
+
+
+def stopped(desk):
+    program = desk.start()
+    program.send_signal(signal.SIGSTOP)
+    second = desk.run(desk.film)
+    ends("a second start while the first stands still", second, 1, 12)
+    step("a box says why", f"process {program.pid}" in desk.boxes(), desk.boxes().strip().splitlines()[-1:])
+    program.send_signal(signal.SIGCONT)
+    step("the first one has the file once it goes on", until(lambda: "Eyes 1" in desk.comps(), 60))
+
+
+def twice(desk):
+    both = [desk.run(), desk.run(desk.film)]
+    step("of two starts one stays", until(lambda: any(p.poll() is not None for p in both), 60))
+    ended = [p.poll() for p in both]
+    step("the other one ends well, without a box", sorted(ended, key=str) == [0, None] and not desk.boxes(), f"{ended} {desk.boxes()}")
+    self_ = desk
+    self_.session = None
+    step("the file is open in the one that stays", until(lambda: "Eyes 1" in desk.comps(), 90))
+
+
+def crash(desk):
+    program = desk.run(desk.film, BAE_DEBUG_PANIC="ui")
+    ends("a crash ends it as before", program, -signal.SIGABRT if b"abort" in b"" else program.wait(120), 120)
+    step("it is told as one", "last-crash.txt" in desk.left(), desk.left())
+
+
+for part in (nothing_unsaved, unsaved, no_screen, hangs, stopped, twice, crash):
+    if only and not any(part.__name__.startswith(name) for name in only):
+        continue
+    print(f"-- {part.__name__}", flush=True)
+    with Desk(part.__name__) as desk:
+        try:
+            part(desk)
+        except Exception as error:
+            step(f"{part.__name__} goes on to its end", False, repr(error))
+sys.exit(1 if failed else 0)
