@@ -14,7 +14,7 @@ This page lists the useful ones by what you want to do. The menus show the short
 - While you type in a text field, letters are just letters. Click an empty place in a panel, then the shortcuts work again.
 - Does your keyboard have no `[`, `]` or `;`? Press the key that is in its place on an American keyboard: `[` and `]` are the two keys to the right of `P`, and `;` is the key to the right of `L`.
 
-The desktop keeps a few shortcuts for itself, so they never reach BetterEffects. On Linux: see [BetterEffects on Linux](linux.md).
+The desktop keeps a few shortcuts for itself, so they never reach BetterEffects. On Linux: see [BetterEffects on Linux](linux.md#shortcuts-that-kde-uses).
 
 ## Learn these first
 
@@ -171,7 +171,7 @@ Press a letter twice, quickly, to see something else:
 | Keyframe Velocity | `Ctrl+Shift+K` |
 | Move the selected keyframes one frame earlier, later | `Alt+←`, `Alt+→` |
 | Move them ten frames | `Alt+Shift+←`, `Alt+Shift+→` |
-| Add an [expression](expression-reference.md) to the selected property | `Alt+Shift+=` |
+| Add an [expression](expression-reference.md#write-an-expression) to the selected property | `Alt+Shift+=` |
 
 `Edit > Paste Reversed Keyframes` has no shortcut. You can [give it one](#change-a-shortcut).
 

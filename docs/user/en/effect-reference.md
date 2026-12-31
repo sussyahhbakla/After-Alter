@@ -85,7 +85,7 @@ Scripts call an effect by its match name. Right-click the name of the effect in 
 The yellow triangle says one of these things:
 
 - **"This effect works in 8 bits per channel"**: your project is set to more bits than After Effects uses for this effect. You need not do anything.
-- **"This graphics driver cannot draw this effect: the layer is shown without it"**: the driver of your graphics card failed on this effect. A newer driver may help. On Linux: see [BetterEffects on Linux](linux.md).
+- **"This graphics driver cannot draw this effect: the layer is shown without it"**: the driver of your graphics card failed on this effect. A newer driver may help. On Linux: see [BetterEffects on Linux](linux.md#graphics-drivers).
 - **"More than the … it draws at once: the others are left out"**: the settings ask for too many particles or pieces. Lower the number.
 - **"GPU memory has no room for the pictures these settings ask for"**: the settings ask for too many frames at once, for example a long trail in Echo. Lower the number.
 
@@ -292,7 +292,7 @@ Three of the OCIO effects need a project whose colors OCIO manages. You switch t
 
 ### Expression Controls
 
-These change nothing in the picture. They are knobs for [expressions](expression-reference.md): the expression reads the value, and you change it in Effect Controls.
+These change nothing in the picture. They are knobs for [expressions](expression-reference.md#knobs-for-many-layers): the expression reads the value, and you change it in Effect Controls.
 
 | Effect | What it holds |
 | --- | --- |
