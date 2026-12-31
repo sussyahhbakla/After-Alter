@@ -11,10 +11,24 @@ struct Stamp {
     frames: AtomicU64,
 }
 
-#[derive(Default)]
+/// As many buffers as can be on their way to the ear: one is 20 ms or less, and a loudspeaker
+/// in the network is heard two seconds later.
+const STAMPS: usize = 1024;
+
 pub(super) struct Clock {
-    stamps: [Stamp; 32],
+    stamps: Box<[Stamp]>,
     written: AtomicU64,
+}
+
+impl Default for Clock {
+    fn default() -> Self {
+        Self {
+            stamps: std::iter::repeat_with(Stamp::default)
+                .take(STAMPS)
+                .collect(),
+            written: AtomicU64::new(0),
+        }
+    }
 }
 
 impl Clock {
@@ -51,5 +65,24 @@ impl Clock {
             }
         }
         0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A device that asks for little at a time, and is heard two seconds later.
+    #[test]
+    fn a_sound_on_its_way_to_the_ear_is_not_forgotten() {
+        let clock = Clock::default();
+        let (rate, frames) = (1000, 5);
+        let nanos = |frame: u64| frame * 1_000_000;
+        for n in 0..1000 {
+            let first = n * frames;
+            clock.publish(1, nanos(2000 + first), first, frames);
+            let now = nanos(first);
+            assert_eq!(clock.heard(1, now, rate), first.saturating_sub(2000));
+        }
     }
 }

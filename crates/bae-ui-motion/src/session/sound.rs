@@ -2,6 +2,10 @@
 //! while it plays. Until it does (its files are opened and read, on a network
 //! drive for seconds) and when it stalls, the clock runs on without it, and
 //! the sound comes in at the place the clock has reached by then.
+//!
+//! What is played now is heard later: through a wireless headset by a fraction of a second,
+//! through a loudspeaker in the network by two. A preview begins when its sound is heard, and
+//! sound that comes in later is played so much earlier.
 
 use std::time::{Duration, Instant};
 
@@ -13,11 +17,15 @@ const JOIN: Duration = Duration::from_millis(80);
 const JOIN_MAX: Duration = Duration::from_secs(3);
 /// Nothing new heard for this long: the decoder does not keep up.
 const STALLED: Duration = Duration::from_millis(300);
+/// The longest way to the ear that the clock allows for.
+const LATER_MAX: Duration = Duration::from_secs(3);
 
 /// What the device reports.
 #[derive(Clone, Copy, Debug)]
 pub(super) struct Device {
     pub ready: bool,
+    /// What it plays now is heard so much later.
+    pub later: Duration,
     /// Heard of the sound cued last.
     pub heard: Duration,
 }
@@ -45,6 +53,8 @@ pub(super) struct Sound {
     heard: Option<Duration>,
     /// How far ahead of the clock to cue it.
     join: Duration,
+    /// [`Device::later`], as it was the last time.
+    later: Duration,
 }
 
 impl Sound {
@@ -54,6 +64,7 @@ impl Sound {
             since: now,
             heard: None,
             join: JOIN,
+            later: Duration::ZERO,
         }
     }
 
@@ -64,20 +75,24 @@ impl Sound {
 
     /// Cued again for `clock`, as far ahead as it needs.
     pub fn next_due(&self, clock: Duration) -> Duration {
-        clock + self.join
+        clock + self.later + self.join
     }
 
     /// The clock is at `clock`.
     pub fn step(&mut self, clock: Duration, now: Instant, device: Device) -> Step {
+        self.later = device.later.min(LATER_MAX);
+        // At the beginning the clock waits for it, and later it does not.
+        let begins = self.due.is_zero();
+        let then = if begins { clock } else { clock + self.later };
         match self.heard {
             None if !device.ready => Step::Run,
-            None if clock > self.due + LATE => {
+            None if then > self.due + LATE => {
                 let took = now.saturating_duration_since(self.since);
                 self.join = (took * 3 / 2).clamp(JOIN, JOIN_MAX);
                 self.again(clock, now)
             }
             // Cued ahead of time.
-            None if clock + LATE < self.due => Step::Run,
+            None if then + LATE < self.due => Step::Run,
             None => {
                 self.heard = Some(Duration::ZERO);
                 self.since = now;
@@ -88,9 +103,10 @@ impl Sound {
                 self.since = now;
                 Step::Clock(self.due + device.heard)
             }
-            Some(_) if now.saturating_duration_since(self.since) > STALLED => {
+            Some(_) if now.saturating_duration_since(self.since) > STALLED + self.later => {
                 self.again(clock, now)
             }
+            Some(Duration::ZERO) if begins => Step::Clock(self.due),
             Some(_) => Step::Run,
         }
     }
@@ -109,19 +125,25 @@ mod tests {
 
     const MS: Duration = Duration::from_millis(1);
 
-    /// A device whose files take `open` to get ready after each cue.
+    /// A device whose files take `open` to get ready after each cue, and that is heard `later`.
     struct Fake {
         open: Duration,
+        later: Duration,
         cued: Duration,
         playing: Option<Duration>,
     }
 
     /// Plays for `length` with a tick every 10 ms: when the sound was first
-    /// heard, and the largest step the clock took.
-    fn play(open: Duration, length: Duration) -> (Option<Duration>, Duration, u32) {
+    /// heard, the largest step the clock took, and how often it was cued again.
+    fn play(
+        open: Duration,
+        later: Duration,
+        length: Duration,
+    ) -> (Option<Duration>, Duration, u32) {
         let start = Instant::now();
         let mut fake = Fake {
             open,
+            later,
             cued: Duration::ZERO,
             playing: None,
         };
@@ -134,16 +156,18 @@ mod tests {
             let clock = wall.saturating_sub(started);
             let device = Device {
                 ready: wall >= fake.cued + fake.open,
-                // The device takes 20 ms to be heard.
+                later: fake.later,
                 heard: fake
                     .playing
-                    .map_or(Duration::ZERO, |at| wall.saturating_sub(at + 20 * MS)),
+                    .map_or(Duration::ZERO, |at| wall.saturating_sub(at + fake.later)),
             };
             match sound.step(clock, start + wall, device) {
                 Step::Run => {}
                 Step::Play => fake.playing = Some(wall),
                 Step::Clock(at) => {
-                    heard_at.get_or_insert(wall);
+                    if !at.is_zero() {
+                        heard_at.get_or_insert(wall);
+                    }
                     jump = jump.max(at.abs_diff(clock));
                     started = wall.saturating_sub(at);
                 }
@@ -159,12 +183,17 @@ mod tests {
         (heard_at, jump, cues)
     }
 
+    /// Also through a wireless headset, and through a loudspeaker in the network: the picture
+    /// waits for it.
     #[test]
     fn a_ready_sound_starts_with_the_picture() {
-        let (heard, jump, cues) = play(5 * MS, 1000 * MS);
-        assert!(heard.unwrap() <= 60 * MS, "{heard:?}");
-        assert!(jump <= 40 * MS, "{jump:?}");
-        assert_eq!(cues, 0);
+        for later in [20 * MS, 120 * MS, 400 * MS, 2000 * MS] {
+            let (heard, jump, cues) = play(5 * MS, later, 10_000 * MS);
+            let soon = later + 40 * MS;
+            assert!(heard.unwrap() <= soon, "{later:?}: {heard:?}");
+            assert!(jump <= 20 * MS, "{later:?}: the clock jumped {jump:?}");
+            assert_eq!(cues, 0, "{later:?}");
+        }
     }
 
     /// Seconds to open the files: the clock does not wait, and the sound
@@ -172,10 +201,14 @@ mod tests {
     #[test]
     fn a_slow_sound_comes_in_later_at_the_right_place() {
         for open in [200 * MS, 1500 * MS] {
-            let (heard, jump, cues) = play(open, 10_000 * MS);
-            assert!(heard.is_some_and(|at| at < open * 4), "{open:?}: {heard:?}");
-            assert!(jump <= 60 * MS, "{open:?}: the clock jumped {jump:?}");
-            assert!((1..=2).contains(&cues), "{open:?}: {cues}");
+            for later in [20 * MS, 400 * MS, 2000 * MS] {
+                let what = format!("{open:?}, {later:?} later");
+                let (heard, jump, cues) = play(open, later, 20_000 * MS);
+                let soon = open * 4 + later;
+                assert!(heard.is_some_and(|at| at < soon), "{what}: {heard:?}");
+                assert!(jump <= 60 * MS, "{what}: the clock jumped {jump:?}");
+                assert!((1..=2).contains(&cues), "{what}: {cues}");
+            }
         }
     }
 
@@ -183,7 +216,7 @@ mod tests {
     fn a_stalled_sound_lets_the_clock_go_on() {
         let now = Instant::now();
         let mut sound = Sound::cued(Duration::ZERO, now);
-        let device = |heard| Device { ready: true, heard };
+        let device = device();
         assert_eq!(
             sound.step(Duration::ZERO, now, device(Duration::ZERO)),
             Step::Play
@@ -196,8 +229,18 @@ mod tests {
         let (clock, t) = at(500);
         assert_eq!(
             sound.step(clock, t, device(90 * MS)),
-            Step::Cue(clock + JOIN)
+            Step::Cue(clock + LATER + JOIN)
         );
+    }
+
+    const LATER: Duration = Duration::from_millis(20);
+
+    fn device() -> impl Fn(Duration) -> Device {
+        |heard| Device {
+            ready: true,
+            later: LATER,
+            heard,
+        }
     }
 
     /// Held while a picture was late: nothing new was heard, but the sound is
@@ -206,7 +249,7 @@ mod tests {
     fn a_held_sound_has_not_stalled() {
         let now = Instant::now();
         let mut sound = Sound::cued(Duration::ZERO, now);
-        let device = |heard| Device { ready: true, heard };
+        let device = device();
         let first = sound.step(Duration::ZERO, now, device(Duration::ZERO));
         assert_eq!(first, Step::Play);
         let heard = sound.step(100 * MS, now + 100 * MS, device(90 * MS));

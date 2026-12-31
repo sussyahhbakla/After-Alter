@@ -145,6 +145,71 @@ fn intra_codecs_trim_exactly_without_reencoding() {
     check_offset(&output, 5, 4);
 }
 
+/// H.264 does not go into every file, and not every movie can be H.264: the clip gets a file and
+/// a codec that keep all of its pictures.
+#[cfg(target_os = "linux")]
+#[test]
+fn clips_of_all_kinds_of_movies_have_every_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let kinds: [(&str, &[&str], &str); 8] = [
+        ("old.avi", &["-c:v", "mpeg4", "-bf", "2"], "mp4 h264"),
+        ("old.wmv", &["-c:v", "wmv2"], "mp4 h264"),
+        ("old.mpg", &["-c:v", "mpeg2video", "-bf", "2"], "mp4 h264"),
+        ("old.ts", &["-c:v", "mpeg2video", "-bf", "2"], "mp4 h264"),
+        ("web.webm", &["-c:v", "libvpx", "-b:v", "1M"], "mp4 h264"),
+        // More than 8 bits, whole colour, an alpha channel.
+        (
+            "deep.mkv",
+            &["-c:v", "ffv1", "-pix_fmt", "yuv422p10le"],
+            "mov prores422hq",
+        ),
+        (
+            "screen.avi",
+            &["-c:v", "ffv1", "-pix_fmt", "bgr0"],
+            "mov prores4444",
+        ),
+        (
+            "alpha.mkv",
+            &["-c:v", "ffv1", "-pix_fmt", "bgra"],
+            "mov prores4444",
+        ),
+    ];
+    for (name, options, wanted) in kinds {
+        let mut told = vec!["-g", "12", "-q:v", "2"];
+        told.extend(options);
+        if !options.contains(&"-pix_fmt") {
+            told.extend(["-pix_fmt", "yuv420p"]);
+        }
+        let source = dir.path().join(name);
+        let codec = Codec::Told(told.leak());
+        write_movie(&source, codec, 64, 16, RATE, 60);
+        // (Four of the clips are called old.mp4: each has a folder, as in a package.)
+        let folder = dir.path().join(format!("clip of {name}"));
+        std::fs::create_dir(&folder).unwrap();
+        let output = folder.join(name);
+        let mode = TrimMode::PreferPassthrough;
+        let result = trim(&request(&source, &output, 13..37, mode)).unwrap();
+        let clip = &result.files[0];
+        let made = open(clip).info().video.clone().unwrap();
+        let kind = clip.extension().unwrap().to_str().unwrap();
+        assert_eq!(format!("{kind} {}", made.codec), wanted, "{name}");
+        assert_eq!((result.first_frame, result.frame_count), (13, 24), "{name}");
+        assert_eq!(made.frame_count, Some(24), "{name}");
+        let shown = |path: &std::path::Path, frame: i64| {
+            let frame = open(path).decode_cpu(&FrameRequest::new(frame)).unwrap();
+            i64::from(frame_of(64, |x| frame.pixel_f32(x, 8)))
+        };
+        // (An AVI that has pictures between others is late by one: it does not say when they are.)
+        let late = i64::from(name == "old.avi");
+        for i in [0, 1, 12, 22, 23] {
+            assert_eq!(shown(&source, 13 + i), 13 + i - late, "{name}, frame {i}");
+            assert_eq!(shown(clip, i), 13 + i - late, "clip of {name}, frame {i}");
+        }
+        let has_alpha = made.alpha.has_alpha();
+        assert_eq!(has_alpha, name == "alpha.mkv", "{name}");
+    }
+}
+
 /// A ProRes 4444 movie as Apple's encoder leaves it, opaque at first and then
 /// not: two descriptions of its pictures. The part has one.
 #[cfg(target_vendor = "apple")]
