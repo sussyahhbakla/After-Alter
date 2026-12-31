@@ -84,13 +84,7 @@ impl FileDialog {
     }
 
     pub fn set_parent(mut self, parent: &Window) -> Self {
-        let handle = parent.window_handle().ok().map(|handle| handle.as_raw());
-        let window = match handle {
-            Some(RawWindowHandle::Xlib(handle)) => handle.window.try_into().ok(),
-            Some(RawWindowHandle::Xcb(handle)) => Some(handle.window.get()),
-            _ => None,
-        };
-        self.owner = window.map(|window| Owner {
+        self.owner = of_x11(parent).map(|window| Owner {
             window,
             screens: parent
                 .available_monitors()
@@ -148,11 +142,12 @@ impl FileDialog {
     fn shown(self, wanted: Wanted) -> Vec<PathBuf> {
         let open = Open::over(self.owner.as_ref());
         let dialog = self.with_a_title(wanted);
-        let session = std::env::var_os("WAYLAND_DISPLAY").unwrap_or_default();
-        let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+        let said = |name| std::env::var(name).unwrap_or_default();
+        let [display, session, desktop] =
+            ["WAYLAND_DISPLAY", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP"].map(said);
         let kdialogs = || dialog.by_kdialog(wanted, &open);
         let portals = || dialog.by_the_portal(wanted);
-        match portal_falls_behind(dialog.owner.is_some(), &session, &desktop) {
+        match portal_falls_behind(dialog.owner.is_some(), &display, &session, &desktop) {
             true => first_to_come([&kdialogs, &portals]),
             false => first_to_come([&portals, &kdialogs]),
         }
@@ -332,6 +327,15 @@ impl FileDialog {
     }
 }
 
+/// The number of a window of X11's.
+pub(super) fn of_x11(window: &Window) -> Option<u32> {
+    match window.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Xlib(handle) => handle.window.try_into().ok(),
+        RawWindowHandle::Xcb(handle) => Some(handle.window.get()),
+        _ => None,
+    }
+}
+
 /// What was chosen in the first of these dialogs that comes. (`None` of one: it did not.)
 fn first_to_come(dialogs: [&dyn Fn() -> Option<Vec<PathBuf>>; 2]) -> Vec<PathBuf> {
     let chosen = dialogs.into_iter().find_map(|dialog| dialog());
@@ -395,11 +399,12 @@ fn is_installed(program: &str) -> bool {
 }
 
 /// Whether the portal's dialog would be a window of Wayland's in front of one `of_x11`, on a
-/// desktop that has a better one.
-fn portal_falls_behind(of_x11: bool, wayland: &OsStr, desktop: &str) -> bool {
+/// desktop that has a better one. (Without a `display` of Wayland's for BAE the session is still
+/// the one it is.)
+fn portal_falls_behind(of_x11: bool, display: &str, session: &str, desktop: &str) -> bool {
     let mut names = desktop.split(':');
     let is_kde = names.any(|name| name.eq_ignore_ascii_case("KDE"));
-    of_x11 && !wayland.is_empty() && is_kde
+    of_x11 && is_kde && (!display.is_empty() || session == "wayland")
 }
 
 /// The kinds of files as KDE reads them, "Movies (.mov) (*.mov *.mp4)|All Files (*)": what is
@@ -1032,15 +1037,18 @@ mod tests {
 
     #[test]
     fn kdialog_is_for_a_window_of_x11s_on_kdes_wayland() {
-        let wayland = OsStr::new("wayland-0");
-        assert!(portal_falls_behind(true, wayland, "KDE"));
-        assert!(portal_falls_behind(true, wayland, "cachyos:KDE"));
+        let display = "wayland-0";
+        assert!(portal_falls_behind(true, display, "wayland", "KDE"));
+        assert!(portal_falls_behind(true, display, "", "cachyos:KDE"));
+        // (Started with `WAYLAND_DISPLAY=`, to be sure that it is one of X11's.)
+        assert!(portal_falls_behind(true, "", "wayland", "KDE"));
         // A window of Wayland's, an X11 session, another desktop: the portal's dialog stays in
         // front, or nothing is known that does.
-        assert!(!portal_falls_behind(false, wayland, "KDE"));
-        assert!(!portal_falls_behind(true, OsStr::new(""), "KDE"));
-        assert!(!portal_falls_behind(true, wayland, "GNOME"));
-        assert!(!portal_falls_behind(true, wayland, ""));
+        assert!(!portal_falls_behind(false, display, "wayland", "KDE"));
+        assert!(!portal_falls_behind(true, "", "x11", "KDE"));
+        assert!(!portal_falls_behind(true, "", "", "KDE"));
+        assert!(!portal_falls_behind(true, display, "wayland", "GNOME"));
+        assert!(!portal_falls_behind(true, display, "wayland", ""));
     }
 
     #[test]

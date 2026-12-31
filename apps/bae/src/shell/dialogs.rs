@@ -84,6 +84,10 @@ impl Native {
 pub(super) fn files(parent: Option<&Arc<Window>>) -> FileDialog {
     #[cfg(target_os = "linux")]
     let floating = FLOATING.lock().ok().and_then(|window| window.upgrade());
+    // (Among Wayland's windows the keyboard is not handed on to the dialog: there it is to stay
+    // in front of the large one.)
+    #[cfg(target_os = "linux")]
+    let floating = floating.filter(|window| super::file_dialog::of_x11(window).is_some());
     #[cfg(target_os = "linux")]
     let parent = floating.as_ref().or(parent);
     let dialog = FileDialog::new();
