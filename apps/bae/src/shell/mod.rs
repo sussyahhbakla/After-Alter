@@ -5799,7 +5799,7 @@ fn screenshot(
 }
 
 /// The system's double-click interval, seconds (Windows: Mouse settings,
-/// 500 ms by default; macOS: Double-click speed). 0.5 s elsewhere.
+/// 500 ms by default; macOS: Double-click speed; KDE's). 0.5 s elsewhere.
 fn double_click_time() -> f64 {
     #[cfg(windows)]
     {
@@ -5818,6 +5818,10 @@ fn double_click_time() -> f64 {
         if s > 0.0 {
             return s;
         }
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(s) = bae_ui::clicks::kde_interval() {
+        return s;
     }
     0.5
 }
