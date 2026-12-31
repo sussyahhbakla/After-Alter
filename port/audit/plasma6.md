@@ -1,7 +1,7 @@
 # BAE on a real KDE Plasma 6
 
 Area: how BAE behaves on the desktop the owner has. Test bed: `/home/user/tools/plasma` (Arch Linux of 21 December 2026, Plasma and KWin 6.8.4, Frameworks 6.33.0, Qt 6.12.1,
-XWayland 26.1.0, xdg-desktop-portal-kde 6.8.4, Dolphin, Kate and Konsole 26.12.0; screen in memory, drawn by the processor). Tried on 31 December 2026, 12:00 to 13:38 UTC.
+XWayland 26.1.0, xdg-desktop-portal-kde 6.8.4, Dolphin, Kate and Konsole 26.12.0; screen in memory, drawn by the processor). Tried on 31 December 2026, 12:00 to 13:46 UTC.
 
 Program: `/home/user/tmp/bae-release`, release build of 53dfb61, **before all packages of the port**. Nothing of the branches `work/*` was run here; where a branch says it
 repaired something, this file says "repaired on `work/…`, read". Line numbers are of 2fa9ebf (`apps/bae/src/shell`, `emergency.rs`, `session.rs` and `crates/bae-platform` are
@@ -20,9 +20,9 @@ Where this file and another note differ, this one was seen on Plasma 6. Section 
 ## 0. In short
 
 - XWayland as the default is right: drops from Dolphin, docking a tab inside the window and coming to the front work there and not natively.
-- The known faults of undocked panels, file dialogs, Save As and the clipboard are all there on Plasma 6 as described (section 1).
-- Through XWayland a log-out or shutdown ends BAE after one second without a question. Unsaved work was gone in 2 of 3 runs, and after a log-out with **nothing** unsaved (1 run) the
-  next start said "We detected a crash in your last session" (plasma-3). Signals, the first step planned for this, come 10 seconds too late.
+- The known faults of undocked panels, file dialogs, Save As and the clipboard show on Plasma 6 as well (section 1; what is different there: section 5).
+- Through XWayland a log-out or shutdown ends BAE after one second without a question. Unsaved work was gone in 3 of 4 runs, and after a log-out with
+  **nothing** unsaved (1 run) the next start said "We detected a crash in your last session" (plasma-3). Signals, the first step planned for this, come 10 seconds too late.
 - KDE's session protocol works on Plasma 6, for programs from the start menu too: with it BAE can be asked, and its "Cancel" stops the log-out.
 - While a file dialog is open, one click on BAE's close button makes Plasma offer to end BAE (plasma-2). Both ways.
 - Arch has FFmpeg 9.1 already. bae-release opens no movie with it, and its advice (`pacman -S ffmpeg`) cannot help (media-1; repaired on `work/media`, read).
@@ -71,25 +71,25 @@ Where this file and another note differ, this one was seen on Plasma 6. Section 
 | Stays in front after a click beside it | shell-2 | yes, belongs to BAE | no: one click and it is behind BAE, which reacts to nothing. The way back is its own button in the task bar | BAE, picture 02 |
 | BAE's close button while it is open | plasma-2 | "not responding" within 8 s | within 9 s | BAE, picture 01 |
 | Folder it begins in | | Documents | Import: the last import's; Save As: the project's | BAE |
-| Types in Save As | | not tried | BAE Project, BAE Package, After Effects Project (.aep), After Effects XML Project (.aepx); the present one first | BAE |
-| Save As, KDE's box "Automatically select filename extension" off | shell-7 | not tried | another project `wichtig.bae` was replaced without a question. New: type `.aep` was chosen and BAE wrote `.bae`, the choice is lost | BAE |
-| Save As over an existing `.aep`, box on (KDE's default) | shell-7, ui-23 | not tried | asked twice, by KDE and by BAE. An existing `.baez`: once | BAE, picture 11 |
-| Import of `shot_0002.png` | shell-8 | not tried | becomes the sequence `shot_[0001-0003].png`, nothing asked | BAE |
+| Types in Save As | | begins with the present type; list not opened | BAE Project, BAE Package, After Effects Project (.aep), After Effects XML Project (.aepx); the present one first | BAE |
+| Save As, KDE's box "Automatically select filename extension" off | shell-7 | the same (1 run); no backup of the replaced project | another project `wichtig.bae` was replaced without a question. New: type `.aep` was chosen and BAE wrote `.bae`, the choice is lost | BAE |
+| Save As over another existing `.aep`, box on (KDE's default) | shell-7, ui-23 | asked twice as well. Over the open project itself: once, by KDE | asked twice, by KDE and by BAE. An existing `.baez`: once | BAE, picture 11 |
+| Import of `shot_0002.png` | shell-8 | the same | becomes the sequence `shot_[0001-0003].png`, nothing asked | BAE |
 | **Drops from Dolphin** | | | | |
 | Onto Project, Timeline | ui-2, windowing-5 | refused, without a word (2 of 2) | land where they are let go: 9 of 9 (5 at 100 %, 4 at 150 %); onto the Timeline as a layer, too | BAE |
-| Onto the viewer | windowing-5 | not tried | imported and a layer, always in the middle of the composition, wherever it was let go (2 of 2) | BAE |
-| The place lights up during the drag | windowing-5 | no | the wrong one: the panel where the pointer was before the drag | BAE, picture 08 |
+| Onto the viewer | windowing-5 | refused, without a word | imported and a layer, always in the middle of the composition, wherever it was let go (2 of 2) | BAE |
+| The place lights up during the drag | windowing-5 | no | none, or the wrong one: the panel where the pointer was before the drag | BAE, picture 08 |
 | Folder, two files at once, blanks, umlauts, `#`, `%` | windowing-5 | | right | BAE |
 | Movie | media-1 | | "This computer has no decoder for these files"; Retry: "That did not work" | BAE, picture 10 |
 | **Clipboard** | | | | |
 | Ctrl+C, Ctrl+V of a layer while the clipboard is empty or holds a picture | shell-6, ui-3 | nothing happens | nothing happens. With any text there it pastes | BAE |
-| Text with umlauts to and from Kate, Klipper | | not tried | right both ways, Klipper keeps it | BAE |
-| Ctrl+V of files copied in Dolphin | | not tried | "What was copied cannot be pasted here." | BAE |
+| Text with umlauts to and from Kate, Klipper | | right both ways, tried with `wl-copy` and `wl-paste` instead of Kate | right both ways, Klipper keeps it | BAE |
+| Ctrl+V of files copied in Dolphin | | nothing happens, no message (2 of 2). With Dolphin closed since, when Klipper offers them as text: "There is nothing on the clipboard that can be pasted here." | "What was copied cannot be pasted here." | BAE |
 | **Log-out** (details in plasma-3, plasma-4) | | | | |
-| With unsaved work | shell-3 | BAE asks. "Cancel" there does not stop the log-out: after 2 minutes, or "Log Out Anyway", BAE is ended without a copy (2 of 2) | nobody asks, BAE is gone after a second; copy kept in 1 of 3 | BAE, picture 03 |
+| With unsaved work | shell-3 | BAE asks. "Cancel" there does not stop the log-out: after 2 minutes, or "Log Out Anyway", BAE is ended without a copy (2 of 2) | nobody asks, BAE is gone after a second; copy kept in 1 of 4 | BAE, picture 03 |
 | With nothing unsaved | plasma-3, -4 | ends properly in 0.7 s, but undocked panels are gone | the next start speaks of a crash (1 run), arrangement of the panels not kept | BAE, picture 04 |
-| Next log-in | | Plasma starts BAE by itself, with the start page | the same | BAE (7) |
-| `kill` (SIGTERM) with unsaved work | shell-3 | not tried | gone in 1.5 s, no copy, nothing said at the next start | BAE |
+| Next log-in | | Plasma starts BAE by itself, with the start page | the same | BAE (8) |
+| `kill` (SIGTERM) with unsaved work | shell-3 | the same, gone in 0.4 s | gone in 1.5 s, no copy, nothing said at the next start | BAE |
 | **Desktop** | | | | |
 | Show in Folder | shell-20, ui-24 | (same command) | Dolphin opens the folder and marks nothing | BAE, picture 12 |
 | Help menu's link | | not tried | `xdg-open` hands the right address to KDE (the image has no working browser) | BAE |
@@ -113,7 +113,7 @@ Where this file and another note differ, this one was seen on Plasma 6. Section 
 | `_NET_ACTIVE_WINDOW` | shell-12 | Source 1 (winit): forward if a Wayland window is in front, also from minimised; only "demands attention" if an X11 one is. Source 2: always | stand-in |
 | The portal's dialog for `x11:<number>` | shell-2 | marked modal, but one click into the owner puts it behind; button of its own in the task bar | stand-in, BAE |
 | "Terminate" in "Not Responding" | plasma-2, shell-3 | SIGABRT at once, SIGKILL 5 s later. No SIGTERM | stand-in |
-| Order at a log-out, for an X11 program without session protocol | shell-3 | not asked; X server gone 0.6 to 1.2 s after the order; SIGTERM 10 s after that; still alive 18 s after SIGTERM | stand-in, BAE (4) |
+| Order at a log-out, for an X11 program without session protocol | shell-3 | not asked; X server gone 0.6 to 1.2 s after the order; SIGTERM 10 s after that; still alive 18 s after SIGTERM | stand-in, BAE (5) |
 | Session protocol (XSMP: `libSM`, `libICE`) | shell-3 | works on Wayland, also for a program from the start menu (`SESSION_MANAGER` is in its environment). Asked before all others; may ask the user, and KDE waits; "cancel" stops the whole log-out. After `Die` close the connection and end: a stand-in that stayed cost 10 s (ksmserver: "SmsDie timeout") | stand-in (3) |
 | `Xft.dpi` | windowing, shell-1 | set by Plasma, live: 96, 120, 144, 168, 192 for 100, 125, 150, 175, 200 %. No XSETTINGS here (kde-gtk-config is not in the image; the owner may have it) | measured |
 | What tells an X11 program of a new scale | plasma-1 | KWin resizes the windows by the factor, 0.1 s later the root window has the new `RESOURCE_MANAGER` (6 of 6). RandR's event, the only one winit asks for, came in 1 of 6 and 80 ms before the value | stand-in |
@@ -182,26 +182,29 @@ own thread and would still end the program. An idea, not tried.
 
 ### plasma-3 Log-out: work lost, or a "crash" although all was well (major, M; the new part of shell-3)
 
-**Seen** (BAE, four log-outs through XWayland, three natively; exit codes from `guard.sh` or the journal):
+**Seen** (BAE, five log-outs through XWayland, three natively; exit codes from `guard.sh` or the journal; logs and pictures of all runs: `/home/user/tmp/plasma/keep`):
 
 | | Unsaved work | BAE's end | Copy | Next start |
 | --- | --- | --- | --- | --- |
 | XWayland, 12:58 | yes | 1.5 s after the order, code 1, "X connection to :0 broken" | none | start page, not a word |
 | XWayland, 13:16 | yes | 0.9 s, crash (134) | kept | "Crash Repair Options … We detected a crash in your last session", offers the copy |
 | XWayland, 13:17 | yes | 1.0 s, code 1 | none | offers the copy of the log-out **before** as if it were the last work |
+| XWayland, 13:41 | yes | 0.7 s, code 1, the same line | none | start page, not a word |
 | XWayland, 13:28 | **no** | 0.8 s, crash | made anyway | "We detected a crash … We recommend starting a Safe Mode session" (picture 04) |
 | natively, 12:35 | yes | asks; "Cancel"; after 2 minutes ended, code 1 | none | start page, not a word |
 | natively, 13:18 | yes | asks; "Log Out Anyway" (picture 03): 1.1 s, code 1 | none | (not looked) |
 | natively, 13:27 | no | closed properly in 0.7 s, code 0 | | start page |
 
-Through XWayland what was changed in the arrangement of the panels since the last normal end is lost as well, because nobody tells BAE to end. Whoever switches the computer off
-with BAE open meets this every day.
+Through XWayland what was changed in the arrangement of the panels since the last normal end is lost as well, because nobody tells BAE to end. It can happen every time
+somebody switches the computer off with BAE open.
 
 **Why.** Through XWayland the X server goes first. Who notices it first is chance:
 - Xlib's own handler for a lost connection prints that line and calls `exit(1)`. Neither BAE nor winit sets another (searched). No panic, no copy.
 - or an `unwrap` in winit, `WINIT/x11/window.rs:1200` (`inner_position_physical`): a panic, so BAE's hook writes copy and crash report.
+
 Natively winit leaves its loop with an error. `exiting()` (`apps/bae/src/shell/mod.rs:6542-6565`) takes that for a normal end, saves the layout and removes the mark of the
 running session (`crate::session::end()`), hence the silence at the next start; `mod.rs:950-952` only logs "event loop error: Exit Failure: 1".
+
 SIGTERM comes 10 s after the X server has gone. BAE never lives to see it: **step 1 of shell-3 (signals) helps against `kill` and `systemctl`, not at a log-out.**
 
 **Do**, in this order:
@@ -262,9 +265,10 @@ too. Read, not run.
 
 ## 4. Known faults with a new side
 
-- **shell-7**: with KDE's box off the type chosen in the dialog is lost, not only the question: `.aep` chosen, `.bae` written. Cause: `with_project_extension` in
+- **shell-7**: with KDE's box off the type chosen in the dialog is lost, not only the question: `.aep` chosen, `.bae` written, both ways. Cause: `with_project_extension` in
   `apps/bae/src/files.rs:1027` adds `.bae` to any name without an extension; which type was chosen BAE never hears, because rfd's `save_file()` gives back only the path. KDE
-  remembers that the box is off. (`work/session` repairs the missing question, read; look whether the type is asked for as well.)
+  remembers that the box is off. The project that was replaced is gone for good (looked for after the native run): "BAE Backups" keeps only an `.aep` that is saved over.
+  (`work/session` repairs the missing question, read; look whether it does so for the type as well.)
 - **media-1**: no longer in the future. On today's Arch the notice's advice "install FFmpeg 8 with your package manager (… sudo pacman -S ffmpeg), then click Retry" leads to
   "That did not work" for ever. Look at the text again when `work/media` is merged.
 - **shell-2**: the dialog's button in the task bar has KDE's icon, not BAE's; somebody who does not know that finds no way back.
@@ -274,7 +278,7 @@ too. Read, not run.
 | Note | It says | On Plasma 6.8.4 |
 | --- | --- | --- |
 | shell-3 | natively "the user can cancel" | Not in BAE: its "Cancel" does not stop the log-out. Only "Cancel Logout" in Plasma's notice does; else BAE is ended after 2 minutes |
-| shell-3 | "the loss of the X server (copy kept)" | 2 of 4: half of the time Xlib ends BAE first, without a copy |
+| shell-3 | "the loss of the X server (copy kept)" | only in 2 of 5 runs. In the other 3 Xlib ended BAE first, without a copy |
 | shell-3, PLAN 4.2 | signals first, being asked "later" or "only if it works" | It works. Signals come 10 s after the X server is gone: at a log-out only being asked helps, and the handler for the lost connection |
 | shell.md 7 | open: does "Not responding" appear while a dialog is open | yes, both ways (plasma-2) |
 | shell-25 | natively the window stays for about 2.25 s when quitting | 0.8 s with the release program |
@@ -291,13 +295,14 @@ The commands are in `/home/user/tools/plasma/README.md`. Here is what saves time
     export STATE=/home/user/tmp/<yours>/plasma BAE=<your program> TREE=<your checkout>
     . /home/user/tmp/plasma/files/do.sh          # $P = plasma.sh, and the short words below
     $P start --fresh; $P put /home/user/tmp/plasma/files/* bed; $P put /home/user/tmp/plasma/files/eyes.aep "/home/user/tmp/plasma/files/Bilder und Filme" Documents
-    $P no-hdr                                    # only for a native BAE, whose window is black here otherwise
+    $P no-hdr                                           # only for a native BAE, whose window is black here otherwise
     $P run bae "$D/eyes.aep"; sleep 7; w; s first       # w: list of windows, s NAME: picture in $STATE/shots
     $P stop
 
 With 1920x1080 at 100 % and a fresh `window.json` BAE's window is at 240,53. Then: title bar y 67 with minimise 1618, maximise 1642, close 1664; menus y 93 (File 257 … Window
 636, Help 688); tab "Effect Controls" 395,160; Project 400,600; free part of the Timeline 700,880; viewer 960,450; question on closing: Save 898,580, Don't Save 978,580, Cancel
-1070,580. After `--fresh` BAE first asks for a performance level ("Start Using BAE" 1124,642); then "Resolve Fonts" of `eyes.aep` swallows every click (OK 1132,568).
+1070,580. "Resolve Fonts" of `eyes.aep` swallows every click: OK 1132,568. After `--fresh` the choice of a performance level lies under it: "Start Using BAE" 1124,642. The BAE
+that Plasma starts at the log-in stands at 240,76: everything 23 lower.
 
 | To check | Do | Right is |
 | --- | --- | --- |
@@ -307,7 +312,7 @@ With 1920x1080 at 100 % and a fresh `window.json` BAE's window is at 240,53. The
 | Dialogs (`session`) | `$P key ctrl+i`, click into BAE, click 1664,67, 12 s, picture | dialog in front, no "Not Responding" |
 | Save As (`session`) | name without extension, the box off (it is remembered), an existing file of that name | asked once |
 | Drops (`drops`) | `dolph "$D/Bilder und Filme"`; `read x y <<<"$(at 'Bilder und Filme' 524 121)"`; `slow $x $y 700 880 10; s during; $P release; items` | the panel under the file lights up; item and layer |
-| Log-out (`leaving`) | `$P run bash $B/guard.sh one bae "$D/eyes.aep"`; `js 'app.project.items.addComp("x",400,300,1,2,25).name'`; `leave`; 15 s; `cat $STATE/home/guard-one.log`; `ls "$STATE/home/Documents/BAE Auto-Save"`; `$P login` | asked; code 0 |
+| Log-out (`leaving`) | `$P run bash $B/guard.sh one bae "$D/eyes.aep"`; `js 'app.project.items.addComp("x",400,300,1,2,25).name'`; `leave`; 15 s; `cat $STATE/home/guard-one.log`; `ls "$STATE/home/Documents/BAE Auto-Save"`; `$P login` | asked; code 0. No folder "BAE Auto-Save" means: no copy at all |
 | Keys (`input`) | `$P run --x11 python3 $B/xkeys.py`, then `$P key …`: log `$STATE/home/xkeys.log` | |
 
 Small programs in `/home/user/tmp/plasma/files`, each with its use in the first lines: `ask.py` (asks the running BAE by script: `js CODE`), `guard.sh` (exit code and times),
@@ -316,7 +321,9 @@ Small programs in `/home/user/tmp/plasma/files`, each with its use in the first 
 `heard.py` (breaks in a tone).
 
 Traps that cost time here:
-- Drop only where the target is not covered: a new Dolphin window lies over the viewer. Take it by its title bar first (`slow 960 242 1540 242 8; $P release`).
+- The program from before `work/window` runs natively by itself: `$P run --x11 …` for XWayland.
+- Drop only where the target is not covered: a new Dolphin window lies over the viewer, and after a click into BAE the file lies under BAE. Take Dolphin by its title bar first
+  (`slow 960 242 1540 242 8; $P release`).
 - Escape in the type list of KDE's file dialog closes the whole dialog. Letters typed too early go to BAE as keys.
 - BAE keeps the panels' arrangement only at a normal end. After a `kill` the one before comes back; that is no fault of the thing you test.
 - bae-release takes 3.2 GB after some work, and the kernel ends the largest program when the machine is full: exit code 137, `dmesg | tail`. Repeat, it is not BAE.
@@ -328,8 +335,7 @@ Traps that cost time here:
 
 - A real graphics card, HDR, speed, video by hardware; more than one screen, screens of different scale; pen, touchpad, input methods: the bed has none.
 - CachyOS' own theme, keys and settings; Spectacle, Gwenview, kdialog, Discover with a package; GNOME and other desktops. An X11 session: Plasma 6.8 has none.
-- Natively: Save As, Import, text with Kate, files on the clipboard, links, drops onto the viewer, `kill`. A native start at 150 % was seen by the
-  colleague who built the bed (its README), not here.
+- Natively: Kate itself, links. A native start at 150 % was seen by the colleague who built the bed (its README), not here.
 - The download of the decoder (no network). Copy of a kept frame (shell-16, ui-9). Screen lock and suspend.
 - The branches `work/*`: none was run here.
 - One machine that was full of other work: times are upper bounds.
