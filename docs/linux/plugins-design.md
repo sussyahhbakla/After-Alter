@@ -17,7 +17,7 @@ wineserver -p60                               one per Wine folder, ends a minute
 
 1. `bae_aex::load_installed` looks for plug-in files on a thread. Without any, nothing of Wine is touched.
 2. The first runner needs a Wine (`bae_wine::Wine::find`) and a folder for it, a *prefix* (`bae_wine::Prefix`). BAE's own
-   is made then, in the background, in about ten seconds.
+   is made then, in the background, in ten to twenty seconds.
 3. `bae_aex_host::wine::command` puts the command together: the program, the environment, the folder. `wine` replaces
    itself with the program, so the child process BAE has *is* the runner: `kill`, `/proc/<pid>` (memory, processor time)
    work as for any other.
@@ -98,6 +98,13 @@ the runner is older than its sources. Code that only the runner has is tested in
 `CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine cargo test --target x86_64-pc-windows-gnu -p bae-ipc`. The same with
 `-p bae-aex-runner --lib` passes but for three tests of what is not there: Direct3D 12, the code page 54936 (Wine has none),
 OpenGL without a display.
+
+## What it costs
+
+Measured on four cores without a graphics card, with 152 free plug-ins and Wine 11.23. A runner starts in 0.1 to 0.2 s
+while Wine's server is there, and takes 8 MB. Reading all files the first time takes 10 s; later `aex-plugins.json` in BAE's
+cache has what they said. A frame of 480x270 is 3 ms in the plug-in (median, 90 % below 13 ms) with the release runner, twice
+that with the debug one. The pictures are the same with Wine 9.
 
 ## What Wine does otherwise than one thinks
 
