@@ -694,8 +694,9 @@ fn window_commands(
     let (commands, _recreate) = previous.patch(requested);
     // The dock saves the observed client size and outer position in this
     // pass. The next builder echoes both, even during a native frame drag.
+    // (A menu goes on asking for what it asked for.)
     #[cfg(any(windows, target_os = "linux"))]
-    {
+    if previous.override_redirect != Some(true) {
         if let Some(inner) = _info.inner_rect {
             previous.inner_size = Some(inner.size());
         }
@@ -739,10 +740,17 @@ fn make_window(
         }
     };
     #[cfg(target_os = "linux")]
+    let is_menu = builder.override_redirect == Some(true);
+    #[cfg(target_os = "linux")]
     let attributes = {
         use winit::platform::x11::{WindowAttributesExtX11 as _, WindowType};
-        let attributes =
-            super::window_system::named(attributes).with_x11_window_type(vec![WindowType::Utility]);
+        let type_ = match is_menu {
+            true => WindowType::PopupMenu,
+            false => WindowType::Utility,
+        };
+        let attributes = super::window_system::named(attributes)
+            .with_x11_window_type(vec![type_])
+            .with_override_redirect(is_menu);
         // A place that is not asked for from the start is not heeded.
         match corner {
             Some(at) => attributes.with_position(winit::dpi::PhysicalPosition::new(at.x, at.y)),
@@ -757,7 +765,9 @@ fn make_window(
             .context("cannot create the window")?,
     );
     #[cfg(target_os = "linux")]
-    {
+    if is_menu {
+        super::x11::fill(&window, ctx.global_style().visuals.window_fill());
+    } else {
         super::x11::set_icon(&window);
         super::x11::belong(&window, new.owner);
     }
