@@ -1,0 +1,701 @@
+//! The disks and shares of a Linux computer, and where a file that another computer wrote down
+//! may be here.
+//!
+//! A project of a Windows or a Mac names its footage by that computer's drives (`D:\Footage`),
+//! shares (`\\nas\film`, `/Volumes/film`) and home folders (`C:\Users\Joe\Videos`). The same
+//! disk is mounted under its label here, a share wherever the user wanted it.
+//! [`seen_from_here`] says where that is; whoever asks looks whether the file is there.
+
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex, MutexGuard};
+use std::time::{Duration, Instant};
+
+/// How long the list of what is mounted is believed.
+const LIST_FOR: Duration = Duration::from_secs(2);
+/// How long a share has to answer before it counts as away, and how long that is believed.
+const ANSWER_IN: Duration = Duration::from_millis(1500);
+const AWAY_FOR: Duration = Duration::from_secs(30);
+/// More disks than this are not looked at.
+const MOST: usize = 32;
+
+/// A disk or a share of the user's: not what the system itself is on.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Mount {
+    /// The folder it is mounted on.
+    pub path: PathBuf,
+    /// Of a share: the server and the way to the folder that is mounted, `film/2024`.
+    share: Option<(String, String)>,
+    /// It is on another computer, which may be away.
+    remote: bool,
+}
+
+impl Mount {
+    /// What it is called: a disk by its label, where the desktop mounted it.
+    pub fn name(&self) -> String {
+        let name = self.path.file_name().unwrap_or(self.path.as_os_str());
+        name.to_string_lossy().into_owned()
+    }
+}
+
+/// What is mounted now, in the order of their names. May wait a moment for the desktop's shares:
+/// not on the UI thread.
+pub fn mounted() -> Arc<[Mount]> {
+    static LIST: Mutex<Option<(Instant, Arc<[Mount]>)>> = Mutex::new(None);
+    let known = lock(&LIST).clone();
+    if let Some((at, list)) = known
+        && at.elapsed() < LIST_FOR
+    {
+        return list;
+    }
+    let table = std::fs::read("/proc/self/mountinfo").unwrap_or_default();
+    let home = crate::dirs::home_dir().unwrap_or_default();
+    let mut all = parse(&String::from_utf8_lossy(&table), &home);
+    all.extend(desktops_shares());
+    all.truncate(MOST);
+    let now: Arc<[Mount]> = all.into();
+    *lock(&LIST) = Some((Instant::now(), now.clone()));
+    now
+}
+
+fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
+    what.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// The user's disks and shares in a `/proc/self/mountinfo` (`man 5 proc_pid_mountinfo`).
+fn parse(table: &str, home: &Path) -> Vec<Mount> {
+    struct Line {
+        at: String,
+        kind: String,
+        source: String,
+    }
+    let lines: Vec<Line> = (table.lines())
+        .filter_map(|line| {
+            // (Any number of fields stand before the dash.)
+            let (first, last) = line.split_once(" - ")?;
+            let mut last = last.split(' ');
+            Some(Line {
+                at: unescaped(first.split(' ').nth(4)?),
+                kind: last.next()?.to_owned(),
+                source: unescaped(last.next()?),
+            })
+        })
+        .collect();
+    // What the system is on: with Btrfs it is mounted in several places, a part in each.
+    let of_system = |source: &str| {
+        let system = |line: &Line| matches!(&*line.at, "/" | "/home" | "/boot" | "/efi");
+        lines.iter().any(|l| system(l) && l.source == source)
+    };
+    let mut found: Vec<Mount> = Vec::new();
+    for line in &lines {
+        let at = Path::new(&line.at);
+        let remote = matches!(
+            &*line.kind,
+            "cifs" | "smb3" | "nfs" | "nfs4" | "fuse.sshfs" | "fuse.rclone" | "autofs" | "ceph"
+        );
+        let disk = line.source.starts_with("/dev/") && !line.source.starts_with("/dev/loop")
+            || matches!(&*line.kind, "zfs" | "9p" | "virtiofs" | "vboxsf")
+            || line.kind.starts_with("fuse.");
+        let users = match for_the_user(at) {
+            Some(true) => true,
+            Some(false) => false,
+            None => (disk || remote) && !home.starts_with(at) && !of_system(&line.source),
+        };
+        if users && !line.at.contains("/.") {
+            // (Mounted over another: the last one is seen.)
+            found.retain(|m| m.path != at);
+            found.push(Mount {
+                path: at.to_owned(),
+                share: remote.then(|| server_and_way(&line.source)).flatten(),
+                remote,
+            });
+        }
+    }
+    found.sort_by_cached_key(|m| (m.name().to_lowercase(), m.path.clone()));
+    found
+}
+
+/// Whether what is mounted at `at` is the user's, as far as the place says.
+fn for_the_user(at: &Path) -> Option<bool> {
+    let mut parts = at.iter().skip(1).filter_map(|p| p.to_str());
+    match (parts.next()?, parts.next()) {
+        // Where desktops mount disks, and where people do by hand.
+        ("run", Some("media")) => Some(parts.next().is_some()),
+        ("media" | "mnt", _) => Some(true),
+        // (Btrfs has parts of the system's disk there, and programs mount themselves.)
+        (
+            "proc" | "sys" | "dev" | "run" | "boot" | "efi" | "usr" | "var" | "opt" | "etc"
+            | "root" | "tmp" | "snap" | "nix" | "srv",
+            _,
+        ) => Some(false),
+        _ => None,
+    }
+}
+
+/// `\040` and the like in the table are characters.
+fn unescaped(text: &str) -> String {
+    let mut out = Vec::new();
+    let mut rest = text.as_bytes();
+    while let Some((&first, after)) = rest.split_first() {
+        let code = after.get(..3).filter(|_| first == b'\\');
+        let code = code.and_then(|c| u8::from_str_radix(std::str::from_utf8(c).ok()?, 8).ok());
+        out.push(code.unwrap_or(first));
+        rest = if code.is_some() { &after[3..] } else { after };
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// `//nas/film/2024`, `nas:/volume1/film` or `me@nas:/film`: the server and the rest.
+fn server_and_way(source: &str) -> Option<(String, String)> {
+    let source = source.replace('\\', "/");
+    let (server, way) = match source.strip_prefix("//") {
+        Some(share) => share.split_once('/')?,
+        None => source.split_once(':')?,
+    };
+    let server = server.rsplit('@').next().unwrap_or(server);
+    let way = way.trim_matches('/');
+    (!way.is_empty()).then(|| (server.to_owned(), way.to_owned()))
+}
+
+/// The shares that file managers have open without mounting them for everybody: GNOME's under
+/// `gvfs`, KDE's under `kio-fuse`.
+fn desktops_shares() -> Vec<Mount> {
+    /// What they were when they last said so, and whether they are being asked.
+    static SEEN: Mutex<(Vec<Mount>, bool)> = Mutex::new((Vec::new(), false));
+    let Some(run) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) else {
+        return Vec::new();
+    };
+    // (They are programs of the desktop, which can hang: no second thread waits for them.)
+    if !std::mem::replace(&mut lock(&SEEN).1, true) {
+        let (tell, told) = channel::<()>();
+        let spawned = std::thread::Builder::new()
+            .name("bae-shares".into())
+            .spawn(move || {
+                let found = shares_under(Path::new(&run));
+                *lock(&SEEN) = (found, false);
+                drop(tell);
+            });
+        match spawned {
+            Ok(_) => _ = told.recv_timeout(ANSWER_IN),
+            Err(_) => lock(&SEEN).1 = false,
+        }
+    }
+    lock(&SEEN).0.clone()
+}
+
+fn shares_under(run: &Path) -> Vec<Mount> {
+    let names = |folder: &Path| -> Vec<(PathBuf, String)> {
+        let entries = std::fs::read_dir(folder).into_iter().flatten().flatten();
+        let named = entries.filter_map(|e| Some((e.path(), e.file_name().into_string().ok()?)));
+        named.take(MOST).collect()
+    };
+    let share = |path: PathBuf, server: &str, way: &str| {
+        let server = server.rsplit('@').next().unwrap_or(server);
+        Mount {
+            path,
+            share: Some((server.to_owned(), way.to_owned())),
+            remote: true,
+        }
+    };
+    let mut found = Vec::new();
+    for (path, name) in names(&run.join("gvfs")) {
+        let Some(facts) = name.strip_prefix("smb-share:") else {
+            continue;
+        };
+        let fact = |key: &str| {
+            let mut facts = facts.split(',').filter_map(|f| f.split_once('='));
+            facts.find(|(k, _)| *k == key).map(|(_, v)| percent(v))
+        };
+        if let (Some(server), Some(way)) = (fact("server"), fact("share")) {
+            found.push(share(path, &server, &way));
+        }
+    }
+    let kio = names(run).into_iter();
+    for (path, _) in kio.filter(|(_, name)| name.starts_with("kio-fuse-")) {
+        for (path, server) in names(&path.join("smb")) {
+            for (path, way) in names(&path) {
+                found.push(share(path, &server, &way));
+            }
+        }
+    }
+    found
+}
+
+/// `%20` and the like are characters.
+fn percent(text: &str) -> String {
+    let mut out = Vec::new();
+    let mut rest = text.as_bytes();
+    while let Some((&first, after)) = rest.split_first() {
+        let code = after.get(..2).filter(|_| first == b'%');
+        let code = code.and_then(|c| u8::from_str_radix(std::str::from_utf8(c).ok()?, 16).ok());
+        out.push(code.unwrap_or(first));
+        rest = if code.is_some() { &after[2..] } else { after };
+    }
+    String::from_utf8_lossy(&out).into_owned()
+}
+
+/// Those of `shares` that do not answer. Each is asked on a thread of its own, all at once: one
+/// whose server is gone lets everybody wait who asks, some for good.
+fn away<'a>(shares: impl Iterator<Item = &'a Path>) -> Vec<&'a Path> {
+    /// When it was asked, and what it said (`None`: nothing yet).
+    type Asked = HashMap<PathBuf, (Instant, Option<bool>)>;
+    static ASKED: Mutex<Option<Asked>> = Mutex::new(None);
+    let (tell, told) = channel();
+    let (mut away, mut asked) = (Vec::new(), Vec::new());
+    for share in shares {
+        let known = lock(&ASKED).get_or_insert_default().get(share).copied();
+        match known {
+            Some((at, Some(there))) if at.elapsed() < AWAY_FOR => {
+                away.extend((!there).then_some(share));
+                continue;
+            }
+            // (Still being asked: no second one.)
+            Some((_, None)) => {
+                away.push(share);
+                continue;
+            }
+            _ => {}
+        }
+        let note = |path: &Path, said| {
+            let mut asked = lock(&ASKED);
+            asked
+                .get_or_insert_default()
+                .insert(path.to_owned(), (Instant::now(), said));
+        };
+        note(share, None);
+        let (tell, path) = (tell.clone(), share.to_owned());
+        let spawned = std::thread::Builder::new()
+            .name("bae-share".into())
+            .spawn(move || {
+                let first = std::fs::read_dir(&path).map(|mut all| all.next().transpose());
+                let there = matches!(first, Ok(Ok(_)));
+                note(&path, Some(there));
+                _ = tell.send((path, there));
+            });
+        match spawned {
+            Ok(_) => asked.push(share),
+            Err(_) => {
+                note(share, Some(false));
+                away.push(share);
+            }
+        }
+    }
+    let until = Instant::now() + ANSWER_IN;
+    while !asked.is_empty() {
+        let left = until.saturating_duration_since(Instant::now());
+        let Ok((path, there)) = told.recv_timeout(left) else {
+            break;
+        };
+        if let Some(at) = asked.iter().position(|p| *p == path) {
+            let share = asked.swap_remove(at);
+            away.extend((!there).then_some(share));
+        }
+    }
+    for share in &asked {
+        tracing::warn!("{} does not answer: not looked at", share.display());
+    }
+    away.extend(asked);
+    away
+}
+
+/// What a path of another computer is compared with.
+struct Here<'a> {
+    home: PathBuf,
+    /// `Videos` and the others by the names Windows and macOS have for them, and where they are.
+    folders: &'a dyn Fn(&str) -> Option<PathBuf>,
+    mounts: &'a [Mount],
+    /// The folder that stands for a drive in the user's Wine.
+    drive: &'a dyn Fn(char) -> Option<PathBuf>,
+}
+
+/// Where the file at `recorded`, a path of another computer, may be on this one, the likeliest
+/// first. Nothing for a path that can be one of this computer only. Asks shares whether they are
+/// there: not on the UI thread.
+pub fn seen_from_here(recorded: &str) -> Vec<PathBuf> {
+    let Some(home) = crate::dirs::home_dir() else {
+        return Vec::new();
+    };
+    // (Most are paths of this computer.)
+    if Origin::of(recorded).is_none() {
+        return Vec::new();
+    }
+    let mounts = mounted();
+    let drive = |letter: char| {
+        let prefix = std::env::var_os("WINEPREFIX").filter(|v| !v.is_empty());
+        let prefix = prefix.map_or_else(|| home.join(".wine"), PathBuf::from);
+        std::fs::canonicalize(prefix.join(format!("dosdevices/{letter}:"))).ok()
+    };
+    let here = Here {
+        home: home.clone(),
+        folders: &crate::dirs::user_folder,
+        mounts: &mounts,
+        drive: &drive,
+    };
+    let places = here.places(recorded);
+    let shares = places.iter().filter_map(|(_, on)| *on);
+    let away = away(shares.filter(|m| m.remote).map(|m| &*m.path));
+    let there = places.into_iter();
+    let there = there.filter(|(_, on)| on.is_none_or(|m| !away.contains(&&*m.path)));
+    there.map(|(path, _)| path).collect()
+}
+
+/// What a path of another computer begins with.
+#[derive(Debug, PartialEq, Eq)]
+enum Origin<'a> {
+    /// `\\server\share`
+    Share(&'a str),
+    /// `D:`
+    Drive(char),
+    /// `/Volumes/Raid`, or where Linux mounts: the disk's or the share's name.
+    Disk(&'a str),
+    /// `/Users/joe`, `/home/joe`
+    Home,
+}
+
+impl<'a> Origin<'a> {
+    /// `None`: nothing that is elsewhere on another computer. The parts after it, too.
+    fn of(recorded: &'a str) -> Option<(Self, Vec<&'a str>)> {
+        let unc = [r"\\?\UNC\", "//?/UNC/", r"\\", "//"];
+        if let Some(share) = unc.iter().find_map(|p| recorded.strip_prefix(p)) {
+            let (server, rest) = share.split_once(['/', '\\'])?;
+            return Some((Origin::Share(server), parts(rest)));
+        }
+        let bytes = recorded.as_bytes();
+        if let [letter, b':', b'/' | b'\\', ..] = bytes
+            && letter.is_ascii_alphabetic()
+        {
+            let letter = char::from(letter.to_ascii_lowercase());
+            return Some((Origin::Drive(letter), parts(&recorded[3..])));
+        }
+        let all = parts(recorded.strip_prefix('/')?);
+        let (from, skip) = match all[..] {
+            ["Volumes" | "mnt", name, _, ..] => (Origin::Disk(name), 2),
+            ["media", _, name, _, ..] => (Origin::Disk(name), 3),
+            ["run", "media", _, name, _, ..] => (Origin::Disk(name), 4),
+            ["Users" | "home", _, _, ..] => (Origin::Home, 2),
+            _ => return None,
+        };
+        Some((from, all[skip..].to_vec()))
+    }
+}
+
+fn parts(path: &str) -> Vec<&str> {
+    let parts = path.split(['/', '\\']).filter(|p| !p.is_empty());
+    // (No way out of the folder.)
+    let parts: Vec<&str> = parts.collect();
+    match parts.iter().any(|p| matches!(*p, "." | "..")) {
+        true => Vec::new(),
+        false => parts,
+    }
+}
+
+impl Here<'_> {
+    /// [`seen_from_here`], and which disk or share each is on.
+    fn places(&self, recorded: &str) -> Vec<(PathBuf, Option<&Mount>)> {
+        let Some((from, rest)) = Origin::of(recorded).filter(|(_, rest)| !rest.is_empty()) else {
+            return Vec::new();
+        };
+        let mut found: Vec<(PathBuf, Option<&Mount>)> = Vec::new();
+        let mut add = |folder: &Path, rest: &[&str], on| {
+            let path = rest.iter().fold(folder.to_owned(), |p, part| p.join(part));
+            if path.as_os_str() != recorded && found.iter().all(|(p, _)| *p != path) {
+                found.push((path, on));
+            }
+        };
+        let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
+        // `users/joe`, on a drive and on a Mac's own disk.
+        let home = match rest[..] {
+            [users, _, _, ..] if same(users, "users") => Some(&rest[2..]),
+            _ => None,
+        };
+        match from {
+            Origin::Share(server) => {
+                let short = |server: &str| server.split('.').next().map(str::to_lowercase);
+                // The same share of the same server, then any with its name: servers have
+                // several names, and an address.
+                let mut fits: Vec<(bool, &Mount, usize)> = (self.mounts.iter())
+                    .filter_map(|m| {
+                        let (its, way) = m.share.as_ref()?;
+                        Some((short(its) != short(server), m, skipped(way, &rest)?))
+                    })
+                    .collect();
+                fits.sort_by_key(|(other, ..)| *other);
+                for (_, m, skip) in fits {
+                    add(&m.path, &rest[skip..], Some(m));
+                }
+                // One mounted by a name of its own.
+                for m in self.mounts.iter().filter(|m| same(&m.name(), rest[0])) {
+                    add(&m.path, &rest[1..], Some(m));
+                }
+            }
+            Origin::Drive(letter) => {
+                if let Some(folder) = (self.drive)(letter) {
+                    add(&folder, &rest, None);
+                }
+                // `/mnt/d` first, then every other: a letter says nothing about the disk.
+                let named = |m: &&Mount| {
+                    let name = m.name().to_lowercase();
+                    name.trim_end_matches(':') != letter.to_string()
+                };
+                let mut disks: Vec<&Mount> = self.mounts.iter().collect();
+                disks.sort_by_key(|m| (named(m), m.remote));
+                for m in disks {
+                    add(&m.path, &rest, Some(m));
+                }
+            }
+            Origin::Disk(name) => {
+                // (The second of a name is `film-1` on a Mac, `film1` on Linux.)
+                let first = name.trim_end_matches(|c: char| c.is_ascii_digit());
+                let first = first.trim_end_matches(['-', ' ']);
+                let called = |m: &Mount, name: &str| {
+                    let share = m.share.as_ref().and_then(|(_, way)| way.rsplit('/').next());
+                    same(&m.name(), name) || share.is_some_and(|share| same(share, name))
+                };
+                let order = |m: &Mount| match () {
+                    () if called(m, name) => 0,
+                    () if !first.is_empty() && called(m, first) => 1,
+                    // The footage copied to another disk.
+                    () if !m.remote => 2,
+                    () => 3,
+                };
+                let mut disks: Vec<&Mount> = self.mounts.iter().collect();
+                disks.sort_by_key(|m| order(m));
+                for m in disks.into_iter().filter(|m| order(m) < 3) {
+                    add(&m.path, &rest, Some(m));
+                }
+            }
+            Origin::Home => {}
+        }
+        // Somebody's home folder: the user's own.
+        if let Some(rest) = home.or((from == Origin::Home).then_some(&rest[..])) {
+            let cloud = rest[0].to_lowercase().starts_with("onedrive");
+            // (Windows moves Desktop and Documents into OneDrive.)
+            for rest in [rest, &rest[usize::from(cloud)..]] {
+                if let [folder, inside @ ..] = rest
+                    && !inside.is_empty()
+                    && let Some(folder) = (self.folders)(folder)
+                {
+                    add(&folder, inside, None);
+                }
+                if !rest.is_empty() {
+                    add(&self.home, rest, None);
+                }
+            }
+        }
+        found
+    }
+}
+
+/// How many parts of `rest`, a path on a server, lead to its folder `way`.
+fn skipped(way: &str, rest: &[&str]) -> Option<usize> {
+    let way: Vec<&str> = way.split('/').collect();
+    let same = |a: &[&str], b: &[&str]| {
+        a.len() == b.len()
+            && a.iter()
+                .zip(b)
+                .all(|(a, b)| a.to_lowercase() == b.to_lowercase())
+    };
+    // NFS says where the share's folder is on the server: `/volume1/film`.
+    let from = (0..way.len()).find(|&from| {
+        let way = &way[from..];
+        rest.len() > way.len() && same(way, &rest[..way.len()])
+    })?;
+    Some(way.len() - from)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A computer with Btrfs, a Windows disk, a USB disk with a space in its name, a share by
+    /// SMB and one by NFS; the rest is the system's.
+    const TABLE: &str = r"
+22 28 0:21 / /proc rw,relatime shared:5 - proc proc rw
+28 1 0:26 /@ / rw,noatime shared:1 - btrfs /dev/nvme0n1p2 rw,compress=zstd:1
+40 28 0:26 /@home /home rw,noatime shared:2 - btrfs /dev/nvme0n1p2 rw,compress=zstd:1
+41 28 0:26 /@srv /srv rw,noatime shared:3 - btrfs /dev/nvme0n1p2 rw
+42 28 0:26 /@log /var/log rw,noatime shared:4 - btrfs /dev/nvme0n1p2 rw
+43 28 0:26 /@games /games rw,noatime shared:4 - btrfs /dev/nvme0n1p2 rw
+44 28 259:1 / /boot rw,relatime shared:6 - vfat /dev/nvme0n1p1 rw
+45 28 7:1 / /snap/core/1 ro - squashfs /dev/loop1 ro
+46 28 0:50 / /run/user/1000/doc rw - fuse.portal portal rw,user_id=1000
+47 28 0:51 / /run/user/1000/gvfs rw - fuse.gvfsd-fuse gvfsd-fuse rw,user_id=1000
+50 28 259:5 / /data rw,relatime - ext4 /dev/nvme1n1p1 rw
+51 28 8:17 / /run/media/me/My\040Disk\0401 rw,nosuid shared:9 - exfat /dev/sdb1 rw
+52 28 8:33 / /run/media/me/DATA rw master:3 shared:10 - ntfs3 /dev/sdc1 rw
+53 28 0:60 / /mnt/nas rw,relatime - cifs //NAS.local/film rw,vers=3.1.1
+54 28 0:61 / /mnt/cuts rw,relatime - nfs4 192.168.1.5:/volume1/cuts/2024 rw
+55 28 0:62 / /tmp/.mount_App ro - fuse.App.AppImage App.AppImage ro
+56 28 0:26 /@snap /home/me/.snap rw - btrfs /dev/nvme2n1p2 rw
+57 28 0:63 / /home/me/remote rw - fuse.sshfs me@host:/films rw
+broken line
+";
+
+    fn mounts() -> Vec<Mount> {
+        parse(TABLE, Path::new("/home/me"))
+    }
+
+    #[test]
+    fn the_users_disks_are_told_from_the_systems() {
+        let mounts = mounts();
+        let paths: Vec<_> = mounts.iter().map(|m| m.path.to_str().unwrap()).collect();
+        assert_eq!(
+            paths,
+            [
+                "/mnt/cuts",
+                "/data",
+                "/run/media/me/DATA",
+                "/run/media/me/My Disk 1",
+                "/mnt/nas",
+                "/home/me/remote",
+            ]
+        );
+        assert_eq!(mounts[3].name(), "My Disk 1");
+        let remote: Vec<_> = mounts
+            .iter()
+            .filter(|m| m.remote)
+            .map(Mount::name)
+            .collect();
+        assert_eq!(remote, ["cuts", "nas", "remote"]);
+        assert_eq!(unescaped(r"a\040b\011c\134d\\e\9"), "a b\tc\\d\\\\e\\9");
+        assert!(parse("", Path::new("/")).is_empty());
+    }
+
+    #[test]
+    fn a_file_managers_shares_are_known() {
+        let run = tempfile::tempdir().unwrap();
+        let there = |path: &str| {
+            let path = run.path().join(path);
+            std::fs::create_dir_all(&path).unwrap();
+            path
+        };
+        let gnome = there("gvfs/smb-share:server=nas.local,share=our%20film,user=me");
+        there("gvfs/sftp:host=nas");
+        let kde = there("kio-fuse-abcdef/smb/me@nas/film");
+        there("systemd/units");
+        let shares = shares_under(run.path());
+        let of = |server: &str, way: &str| Some((server.to_owned(), way.to_owned()));
+        assert_eq!(shares.len(), 2);
+        assert_eq!(
+            (&shares[0].path, &shares[0].share),
+            (&gnome, &of("nas.local", "our film"))
+        );
+        assert_eq!(
+            (&shares[1].path, &shares[1].share),
+            (&kde, &of("nas", "film"))
+        );
+    }
+
+    /// Where paths of other computers are here, the likeliest first.
+    #[test]
+    fn paths_of_other_computers_have_places_here() {
+        let mounts = mounts();
+        let folders = |name: &str| match &*name.to_lowercase() {
+            "videos" | "movies" => Some(PathBuf::from("/home/me/Filme")),
+            "desktop" => Some(PathBuf::from("/home/me/Schreibtisch")),
+            _ => None,
+        };
+        let drive = |letter: char| (letter == 'e').then(|| PathBuf::from("/srv/e"));
+        let here = Here {
+            home: "/home/me".into(),
+            folders: &folders,
+            mounts: &mounts,
+            drive: &drive,
+        };
+        let places = |recorded: &str| -> Vec<String> {
+            let places = here.places(recorded).into_iter();
+            places
+                .map(|(p, _)| p.to_str().unwrap().to_owned())
+                .collect()
+        };
+        // Any disk may have been the drive; those that are at hand first.
+        let at = |rest: &str, first: &[&str]| -> Vec<String> {
+            let all = ["/data", "/run/media/me/DATA", "/run/media/me/My Disk 1"];
+            let away = ["/mnt/cuts", "/mnt/nas", "/home/me/remote"];
+            (first.iter().map(|p| (*p).to_owned()))
+                .chain(all.iter().chain(&away).map(|d| format!("{d}/{rest}")))
+                .collect()
+        };
+        assert_eq!(places(r"D:\Footage\a.mov"), at("Footage/a.mov", &[]));
+        assert_eq!(places("d:/Footage/a.mov"), at("Footage/a.mov", &[]));
+        assert_eq!(places(r"E:\a.mov"), at("a.mov", &["/srv/e/a.mov"]));
+        // Somebody's home folder, on the disk it was on and as the user's own.
+        let mut theirs = at("Users/Joe/Videos/x/a.mov", &[]);
+        theirs.extend(["/home/me/Filme/x/a.mov", "/home/me/Videos/x/a.mov"].map(str::to_owned));
+        assert_eq!(places(r"C:\Users\Joe\Videos\x\a.mov"), theirs);
+        let cloud = places(r"C:\Users\Joe\OneDrive\Desktop\a.mov");
+        assert_eq!(
+            cloud[6..],
+            [
+                "/home/me/OneDrive/Desktop/a.mov",
+                "/home/me/Schreibtisch/a.mov",
+                "/home/me/Desktop/a.mov"
+            ]
+        );
+        assert_eq!(
+            places("/Users/joe/Movies/a.mov"),
+            ["/home/me/Filme/a.mov", "/home/me/Movies/a.mov"]
+        );
+        assert_eq!(places("/home/joe/film/a.mov"), ["/home/me/film/a.mov"]);
+        assert!(places("/home/me/film/a.mov").is_empty());
+        // A share, however the server is called; also one of which only a folder is mounted.
+        for share in [
+            r"\\nas\film\x\a.mov",
+            "//NAS/Film/x/a.mov",
+            r"\\?\UNC\10.0.0.2\film\x\a.mov",
+        ] {
+            assert_eq!(places(share), ["/mnt/nas/x/a.mov"], "{share}");
+        }
+        assert_eq!(places(r"\\nas\cuts\2024\a.mov"), ["/mnt/cuts/a.mov"]);
+        assert!(places(r"\\nas\cuts\2023\a.mov").is_empty());
+        assert!(places(r"\\nas\other\a.mov").is_empty());
+        assert!(places(r"\\nas").is_empty());
+        // A disk by its name, also one a Mac or a Linux had twice; then the other disks.
+        let first = |recorded: &str| places(recorded).into_iter().next();
+        for (recorded, here) in [
+            (
+                "/Volumes/My Disk 1/x/a.mov",
+                "/run/media/me/My Disk 1/x/a.mov",
+            ),
+            ("/Volumes/film/a.mov", "/mnt/nas/a.mov"),
+            ("/Volumes/film-1/a.mov", "/mnt/nas/a.mov"),
+            ("/run/media/joe/DATA1/a.mov", "/run/media/me/DATA/a.mov"),
+            ("/media/joe/data/a.mov", "/run/media/me/DATA/a.mov"),
+        ] {
+            assert_eq!(first(recorded).as_deref(), Some(here), "{recorded}");
+        }
+        let raid = places("/Volumes/Raid/a.mov");
+        assert_eq!(raid[..], at("a.mov", &[])[..3]);
+        let mac = places("/Volumes/Macintosh HD/Users/joe/Movies/a.mov");
+        assert_eq!(mac[3..], ["/home/me/Filme/a.mov", "/home/me/Movies/a.mov"]);
+        // Paths of this computer, and none at all.
+        for own in [
+            "/data/a.mov",
+            "/a.mov",
+            "a.mov",
+            "",
+            "/",
+            "local:1/a.mov",
+            "/Users/joe",
+            r"C:\",
+        ] {
+            assert!(places(own).is_empty(), "{own}");
+        }
+        assert!(places(r"D:\x\..\..\etc\a.mov").is_empty());
+    }
+
+    /// Whoever asks does not wait for a share that is away.
+    #[test]
+    fn a_share_is_asked_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let (there, gone) = (dir.path().join("there"), dir.path().join("gone"));
+        std::fs::create_dir(&there).unwrap();
+        let ask = || away([&*there, &*gone].into_iter());
+        assert_eq!(ask(), [&*gone]);
+        // That is believed for a while.
+        std::fs::create_dir(&gone).unwrap();
+        std::fs::remove_dir(&there).unwrap();
+        assert_eq!(ask(), [&*gone]);
+    }
+}

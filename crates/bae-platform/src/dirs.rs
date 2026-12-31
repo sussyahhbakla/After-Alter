@@ -22,9 +22,33 @@ use std::path::{Path, PathBuf};
 /// (`FOLDERID_Videos`, wherever the user moved it), `~/Movies` on macOS,
 /// `$XDG_VIDEOS_DIR` on Linux. `None` when the system has none.
 pub fn videos_dir() -> Option<PathBuf> {
-    directories::UserDirs::new()?
-        .video_dir()
-        .map(Path::to_path_buf)
+    user_dir(|dirs| dirs.video_dir(), "Videos")
+}
+
+/// A folder of the user's. Desktops of Linux list them, under names in the user's language, in
+/// `user-dirs.dirs`; without that list the folder with the `usual` name, if there is one.
+fn user_dir(
+    listed: impl Fn(&directories::UserDirs) -> Option<&Path>,
+    usual: &str,
+) -> Option<PathBuf> {
+    let dirs = directories::UserDirs::new()?;
+    let listed = listed(&dirs).map(Path::to_path_buf);
+    let usual = || Some(dirs.home_dir().join(usual)).filter(|dir| dir.is_dir());
+    listed.or_else(|| cfg!(target_os = "linux").then(usual)?)
+}
+
+/// The user's folder that Windows or macOS calls `name` (`Videos`, `Movies`), whatever it is
+/// called here.
+pub fn user_folder(name: &str) -> Option<PathBuf> {
+    match &*name.to_lowercase() {
+        "desktop" => desktop_dir(),
+        "documents" => documents_dir(),
+        "downloads" => user_dir(|dirs| dirs.download_dir(), "Downloads"),
+        "music" => user_dir(|dirs| dirs.audio_dir(), "Music"),
+        "pictures" => user_dir(|dirs| dirs.picture_dir(), "Pictures"),
+        "videos" | "movies" => videos_dir(),
+        _ => None,
+    }
 }
 
 /// The user's home folder.
@@ -34,16 +58,12 @@ pub fn home_dir() -> Option<PathBuf> {
 
 /// The user's desktop folder (`~/Desktop`, the Desktop known folder on Windows).
 pub fn desktop_dir() -> Option<PathBuf> {
-    directories::UserDirs::new()?
-        .desktop_dir()
-        .map(Path::to_path_buf)
+    user_dir(|dirs| dirs.desktop_dir(), "Desktop")
 }
 
 /// The user's documents folder (`~/Documents`, the Documents known folder on Windows).
 pub fn documents_dir() -> Option<PathBuf> {
-    directories::UserDirs::new()?
-        .document_dir()
-        .map(Path::to_path_buf)
+    user_dir(|dirs| dirs.document_dir(), "Documents")
 }
 
 /// Where applications keep the user's settings: `~/Library/Application
