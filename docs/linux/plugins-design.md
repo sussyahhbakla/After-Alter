@@ -95,7 +95,9 @@ cargo test -p bae -p bae-aex --test wine                  # BAE with its own plu
 
 The tests in Wine say `skipped, nothing runs in Wine here: …` and do nothing where Wine or the runner is missing, or where
 the runner is older than its sources. Code that only the runner has is tested in Wine itself:
-`CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine cargo test --target x86_64-pc-windows-gnu -p bae-ipc`.
+`CARGO_TARGET_X86_64_PC_WINDOWS_GNU_RUNNER=wine cargo test --target x86_64-pc-windows-gnu -p bae-ipc`. The same with
+`-p bae-aex-runner --lib` passes but for three tests of what is not there: Direct3D 12, the code page 54936 (Wine has none),
+OpenGL without a display.
 
 ## What Wine does otherwise than one thinks
 
@@ -107,6 +109,8 @@ the runner is older than its sources. Code that only the runner has is tested in
 - Whether an input from Linux has ended is only told by reading it: `PeekNamedPipe` fails on it all the time.
 - It maps a part of a program only if that begins at a whole page of the file, and else reads it into every process anew.
   So the runner is linked with pages of 4096 bytes in its file: 8 MB for each more runner instead of 36.
+- Of a file whose folder is not there (a clip on a disk that is away) Wine 9 says the name for Windows, Wine 11 says none;
+  the other way round Wine 11 begins with two slashes. `bae-ipc/src/in_wine.rs` makes both alike. So try new code with both.
 - `ucrtbase.dll` is loaded before the runner begins and has the original stdout: see `gnu::redirect` in `bae-ipc`.
 - Without a display no window can be made and there is no OpenGL; and a prefix whose first program had none gives later
   ones none either, as long as its server runs.
