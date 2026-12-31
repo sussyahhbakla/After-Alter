@@ -185,7 +185,12 @@ impl Offset {
             let pen = Stroke::new(2.0 * d.abs())
                 .with_join(self.join)
                 .with_miter_limit(self.miter_limit)
-                .with_caps(Cap::Butt);
+                // The ends of open paths: Round Join rounds them too.
+                .with_caps(if self.join == Join::Round {
+                    Cap::Round
+                } else {
+                    Cap::Butt
+                });
             let mut closed = BezPath::new();
             let mut open = BezPath::new();
             for part in from_bez_path(path) {
@@ -213,9 +218,10 @@ impl Offset {
     }
 }
 
+/// Towards the middle of the path's bounds, or away from it, as in AE. (The mean of its vertices
+/// is another point in every path that is not symmetric: a pentagon comes out visibly wrong.)
 pub(crate) fn pucker(p: &mut BezierPath, amount: f64) {
-    let center =
-        p.vertices.iter().map(|&v| point(v).to_vec2()).sum::<Vec2>() / p.vertices.len() as f64;
+    let center = to_bez_path(p).bounding_box().center().to_vec2();
     let k = amount / 100.0;
     for ((v, tin), tout) in p
         .vertices
@@ -640,5 +646,43 @@ mod tests {
         let near = |a: [f64; 2], b: [f64; 2]| (a[0] - b[0]).hypot(a[1] - b[1]) < 0.2;
         assert!(near(got.out_tangents[0], [60.0, -90.0]), "{got:?}");
         assert!(near(got.in_tangents[1], [-104.7, -58.9]), "{got:?}");
+    }
+
+    /// Both as AE draws them: whole frames of these paths are in
+    /// `tests/projects/lottiefiles/shape-modifiers` (`tools/linux/projects_check.py`).
+    #[test]
+    fn pucker_goes_to_the_middle_of_the_bounds() {
+        // Its corners' mean is (20, 10), the middle of its bounds (30, 15).
+        let mut triangle = BezierPath {
+            vertices: vec![[0.0, 0.0], [60.0, 0.0], [0.0, 30.0]],
+            in_tangents: vec![[0.0; 2]; 3],
+            out_tangents: vec![[0.0; 2]; 3],
+            closed: true,
+            ..Default::default()
+        };
+        pucker(&mut triangle, 50.0);
+        assert_eq!(triangle.vertices, [[15.0, 7.5], [45.0, 7.5], [15.0, 22.5]]);
+        // The handles go as far the other way.
+        assert_eq!(triangle.out_tangents[0], [-30.0, -15.0]);
+    }
+
+    #[test]
+    fn a_round_offset_rounds_the_ends_of_an_open_path() {
+        let mut line = BezPath::new();
+        line.move_to((0.0, 0.0));
+        line.line_to((100.0, 0.0));
+        let width = |join| {
+            let offset = Offset {
+                amount: 10.0,
+                join,
+                miter_limit: 4.0,
+                copies: 1.0,
+                copy_offset: 1.0,
+            };
+            offset.apply(&line).bounding_box().width().round()
+        };
+        assert_eq!(width(Join::Round), 120.0);
+        assert_eq!(width(Join::Miter), 100.0);
+        assert_eq!(width(Join::Bevel), 100.0);
     }
 }

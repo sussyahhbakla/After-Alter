@@ -1,0 +1,58 @@
+# Guide for Claude
+
+This is the owner's private After Effects replacement for **CachyOS Linux**. It is a port of
+[BetterEffects](https://github.com/FELIXDAD/BetterEffects) ("BAE" in the code and in the window; Rust,
+Apache-2.0), which its authors publish for macOS and Windows only. A new session needs nothing but this
+file to change the program and hand over a new version.
+
+The owner wants to say what should be different and get it. So: do the work yourself, explain in plain
+words and with pictures of the program, push everything to this private repository, and never publish
+anything from it elsewhere.
+
+## Where what is
+
+| Branch | Holds |
+| --- | --- |
+| `main` | the program for CachyOS |
+| `upstream` | untouched BetterEffects releases, one commit each (without its `.github`, `AGENTS.md` and `CLAUDE.md`). Only for merging newer ones, see below |
+| `paused-first-version` | a C++ version begun before the port. Finished parts are in it, nobody uses it |
+
+| You want to change | Look in |
+| --- | --- |
+| Panels, timeline, viewer, tools, dialogs, context menus | `crates/bae-ui-motion/src` (large; one folder or file per panel) |
+| Look, widgets, docking, title bar, fonts of the interface | `crates/bae-ui/src` |
+| Windows, menu bar, file dialogs, start and end of the program | `apps/bae/src/shell` (compiled by `crates/bae-shell`; `apps/bae` is only its `main`) |
+| Which key does what, the menus' content | `crates/bae-catalog/src/{keys,menu}.rs` |
+| Preferences | `crates/bae-prefs/src` |
+| Effects | `crates/bae-effects/src/effects` with their WGSL shaders beside them or in `shaders/` |
+| Layers, blend modes, mattes, 3D, motion blur, export | `crates/bae-render/src` |
+| Keyframes, expressions | `crates/bae-anim/src` |
+| Text and shapes | `crates/bae-text`, `crates/bae-vector` |
+| Reading and writing `.aep`, `.ffx`, `.mogrt` | `crates/bae-interop-ae/src` |
+| Scripts (`.jsx`, `.jsxbin`, ScriptUI) | `crates/bae-extendscript` (language), `crates/bae-script` (After Effects' objects) |
+| Movies, pictures, sound, audio output | `crates/bae-media/src` (`component/` reads movies with FFmpeg's libraries, `linux_ffmpeg.rs` writes them with the `ffmpeg` program) |
+| After Effects plug-ins (`.aex`) | `crates/bae-aex` (in the app), `bae-aex-host` (protocol), `bae-aex-runner` (the process that loads them) |
+| The project itself, undo | `crates/bae-model`; the operations on comps and layers: `crates/bae-motion` |
+
+`docs/ARCHITECTURE.md` (Chinese) explains the design. What matters most: every change to a project is a
+command of `bae-model`/`bae-motion`, so that undo, scripts and agents all work; interface crates only call
+commands. Frames stay on the graphics card. Every text a user sees is written in English in the code and
+gets its Chinese translation in the crate's table (a test complains when one is missing).
+
+Everything made for Linux is found with `git diff upstream main` and with
+`grep -rn 'target_os = "linux"'`. Keep such changes small and beside the code of the other systems: that
+is what makes the next merge of a BetterEffects release easy.
+
+## Work on it
+
+```sh
+tools/linux/window.sh start some.aep   # opens it on a virtual screen, no graphics card needed
+tools/linux/window.sh shot /tmp/a.png  # look at it (then: key, click, type, drag, stop)
+cargo build -p bae                     # target/debug/bae
+cargo run -p bae -- render --help      # renders without a window
+cargo test -p <crate> [name]
+```
+
+Ubuntu and Debian need `libasound2-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev pkg-config
+mesa-vulkan-drivers xvfb xdotool openbox imagemagick ffmpeg`; `rustup` installs the right Rust by itself.
+Give every checkout its own `target` folder: cargo reuses the output of another checkout otherwise.
