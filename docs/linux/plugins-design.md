@@ -107,6 +107,8 @@ the runner is older than its sources. Code that only the runner has is tested in
 - Whether an input from Linux has ended is only told by reading it: `PeekNamedPipe` fails on it all the time.
 - It maps a part of a program only if that begins at a whole page of the file, and else reads it into every process anew.
   So the runner is linked with pages of 4096 bytes in its file: 8 MB for each more runner instead of 36.
+- Of a file whose folder is not there (a clip on a disk that is away) Wine 9 says the name for Windows, Wine 11 says none;
+  the other way round Wine 11 begins with two slashes. `bae-ipc/src/in_wine.rs` makes both alike. So try new code with both.
 - `ucrtbase.dll` is loaded before the runner begins and has the original stdout: see `gnu::redirect` in `bae-ipc`.
 - Without a display no window can be made and there is no OpenGL; and a prefix whose first program had none gives later
   ones none either, as long as its server runs.
