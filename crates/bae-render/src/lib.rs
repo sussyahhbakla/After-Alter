@@ -109,7 +109,9 @@ pub use input::{
 };
 pub use layer_cache::{LayerCache, LayerCacheStats};
 pub use light::{Light, LightKind, Material};
-pub use module::{FindMissingFonts, FontCheck, OpenProject, ProjectOpener, RenderModule, ZH};
+pub use module::{
+    FindMissingFonts, FontCheck, MissingFont, OpenProject, ProjectOpener, RenderModule, ZH,
+};
 pub use motion::{CompMotionBlur, LayerSample};
 pub use pool::PoolStats;
 pub use renderer::{

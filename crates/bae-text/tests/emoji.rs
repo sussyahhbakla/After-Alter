@@ -30,15 +30,21 @@ fn document(text: &str) -> TextDocument {
 }
 
 fn layout(doc: &TextDocument) -> TextLayout {
+    layout_in(include_bytes!("fonts/emoji.ttf"), doc)
+}
+
+fn layout_in(font: &[u8], doc: &TextDocument) -> TextLayout {
     let mut fonts = FontSystem::without_system_fonts();
-    let font = include_bytes!("fonts/emoji.ttf");
     assert_eq!(fonts.register_font_data(font.to_vec()).len(), 1);
     layout_text(&mut fonts, doc)
 }
 
-/// `layout` with an animator that has these properties.
+/// [`layout`] with an animator that has these properties.
 fn animated(doc: &TextDocument, attrs: &[(&'static str, Value)]) -> TextLayout {
-    let mut layout = layout(doc);
+    with_animator(layout(doc), attrs)
+}
+
+fn with_animator(mut layout: TextLayout, attrs: &[(&'static str, Value)]) -> TextLayout {
     let group = bae_anim::EvaluatedPrim {
         path: PrimPath::new("/animator").unwrap(),
         prim_type: Some(PrimType::TEXT_ANIMATOR),
@@ -62,8 +68,8 @@ impl Drawn {
     fn at(&self, x: i32, y: i32) -> [f32; 4] {
         let (x, y) = (x - self.x0, y - self.y0);
         let inside = x >= 0 && y >= 0 && (x as usize) < self.width;
-        let pixel = (y as usize * self.width) + x as usize;
-        (inside.then(|| self.pixels.get(pixel)).flatten()).map_or(NOTHING, |p| *p)
+        let pixel = inside.then(|| y as usize * self.width + x as usize);
+        (pixel.and_then(|at| self.pixels.get(at))).map_or(NOTHING, |p| *p)
     }
 }
 
@@ -273,4 +279,64 @@ fn a_picture_stands_upright_in_a_column() {
     let mut places = moved(&PLACES, [-100, 140]);
     places.extend(moved(&PLACES, [-100, 300]));
     check(&gpu, "a column", layout, &places);
+}
+
+/// The letters of `fonts/gradients.ttf`, whose pictures are outlines in several colours, where 10 of its
+/// units are a pixel: "A" to "F", each 100 wide, in green.
+const COLORED: [([i32; 2], [f32; 4]); 17] = [
+    ([5, -40], NOTHING),
+    ([30, -40], RED),
+    ([70, -40], BLUE),
+    // Around its middle.
+    ([170, -60], RED),
+    ([130, -60], GREEN),
+    ([130, -20], BLUE),
+    ([170, -20], YELLOW),
+    // Inside and outside of a circle.
+    ([250, -40], RED),
+    ([215, -75], BLUE),
+    // Its left half is cut out, and it is higher.
+    ([330, -40], NOTHING),
+    ([370, -5], NOTHING),
+    ([370, -40], RED),
+    ([370, -85], RED),
+    // With half of a colour over it, in a box of its own.
+    ([450, -40], [0.5, 0.5, 0., 1.]),
+    ([495, -40], NOTHING),
+    // The colour of the text.
+    ([550, -40], [0., 0.5, 0., 0.5]),
+    ([595, -40], NOTHING),
+];
+
+/// Pictures of outlines in several colours, as Windows' font of emoji has them.
+#[test]
+fn outlines_in_colours_are_drawn() {
+    let Some(gpu) = bae_gpu::testing::shared_context() else {
+        return;
+    };
+    let font = include_bytes!("fonts/gradients.ttf");
+    let mut doc = TextDocument::new("ABCDEF", "BAEFixtureGradients", 100.);
+    doc.style.fill_color = GREEN.map(f64::from);
+    let layout = || layout_in(font, &doc);
+    check(&gpu, "gradients", layout(), &COLORED);
+    let opacity = [("animator:opacity", Value::Float(50.))];
+    let half = with_animator(layout(), &opacity);
+    check(&gpu, "gradients, opacity", half, &faded(&COLORED, 0.5));
+
+    // The interface draws them on their own.
+    let file = skrifa::FontRef::from_index(font, 0).unwrap();
+    for (glyph, letter) in (1..).zip(0..5) {
+        let glyph = skrifa::GlyphId::new(glyph);
+        assert!(bae_text::emoji::is_drawn(&file, glyph));
+        let drawn = bae_text::emoji::drawn(&file, glyph, 100.).unwrap();
+        let of_it = |([x, y], color): &([i32; 2], [f32; 4])| {
+            let (x, y) = (x - letter * 100, y - drawn.at[1]);
+            let inside = (10..90).contains(&x) && (0..drawn.size[1] as i32).contains(&y);
+            inside.then(|| ((x - drawn.at[0]) as usize, y as usize, *color))
+        };
+        for (x, y, color) in COLORED.iter().filter_map(of_it) {
+            let is = drawn.pixels[y * drawn.size[0] + x].map(|n| f32::from(n) / 255.);
+            assert!(close(is, color, 0.02), "{letter}: {is:?} at {x}, {y}");
+        }
+    }
 }

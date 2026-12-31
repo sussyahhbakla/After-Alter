@@ -1120,6 +1120,10 @@ fn tessellate_row(
     tessellate_glyphs(point_scale, job, row, &mut mesh);
     let glyph_vertex_end = mesh.vertices.len();
 
+    // BAE: they get their own colors when they are drawn.
+    let drawn = row.glyphs.iter().filter(|g| !g.uv_rect.is_nothing());
+    let pictures = drawn.filter(|g| g.uv_rect.is_picture).map(|g| g.first_vertex).collect();
+
     if format_summary.any_underline {
         add_row_hline(point_scale, row, &mut mesh, |glyph| {
             let format = &job.sections[glyph.section_index as usize].format;
@@ -1145,6 +1149,7 @@ fn tessellate_row(
         mesh_bounds,
         glyph_index_start,
         glyph_vertex_range: glyph_vertex_start..glyph_vertex_end,
+        pictures,
     }
 }
 
@@ -1212,12 +1217,7 @@ fn tessellate_glyphs(point_scale: PointScale, job: &LayoutJob, row: &mut Row, me
 
             let format = &job.sections[glyph.section_index as usize].format;
 
-            // BAE: an emoji has its own colors.
-            let color = if uv_rect.is_picture {
-                super::pictures::tint(format.color)
-            } else {
-                format.color
-            };
+            let color = format.color;
 
             if format.italics {
                 let idx = mesh.vertices.len() as u32;

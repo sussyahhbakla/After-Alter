@@ -1240,7 +1240,7 @@ pub(crate) fn value_editor_styled(
                 .unwrap_or_else(|| doc.text.clone());
             let resp = ui
                 .add(
-                    egui::TextEdit::singleline(&mut text)
+                    egui::TextEdit::singleline(&mut bae_ui::Characters(&mut text))
                         .desired_width(160.0)
                         .text_color(color::TEXT_STRONG),
                 )
@@ -2311,7 +2311,7 @@ pub(crate) fn rename_field(
     let r = ui
         .put(
             rect,
-            egui::TextEdit::singleline(buf)
+            egui::TextEdit::singleline(&mut bae_ui::Characters(buf))
                 .id(id.with("field"))
                 .text_color(color::TEXT_STRONG),
         )

@@ -33,6 +33,12 @@ fn face(d: &FontDetails, stands_in: bool) -> Json {
     })
 }
 
+/// Another number, a larger one, whenever there are other fonts.
+pub(crate) fn version() -> usize {
+    bae_text::wait_for_fonts();
+    1 + bae_text::fonts_version()
+}
+
 /// The face called `name`, one family's faces, or every family's.
 pub(crate) fn installed(args: &Json) -> Result<Json, String> {
     bae_text::wait_for_fonts();

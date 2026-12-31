@@ -7,7 +7,7 @@
 //! rectangle are projected onto the bae-text layout here.
 use super::*;
 use bae_model::{AttrSpec, Value};
-use egui::text::{CCursor, CCursorRange};
+use egui::text::CCursorRange;
 
 /// The owner of the type tool's live override ([`crate::session::KeyPreview`]).
 const OWNER: &str = "type";
@@ -343,7 +343,8 @@ impl Editing {
                     .into_iter()
                     .find(|i| is(*i, &word))
                 else {
-                    return (index.min(n), (index + 1).min(n));
+                    let end = characters::after(&self.buffer, index.into()).0;
+                    return (index.min(n), end.min(n));
                 };
                 let a = (0..pivot)
                     .rev()

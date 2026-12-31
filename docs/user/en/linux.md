@@ -151,12 +151,14 @@ BetterEffects uses all fonts that are installed on the computer.
 | Courier New | Liberation Mono | the same |
 | Calibri | Carlito | `ttf-carlito` |
 | Cambria | Caladea | `ttf-caladea` |
+| Palatino, Century Gothic, Bookman, Arial Narrow | P052, URW Gothic, URW Bookman, Nimbus Sans Narrow | `gsfonts` |
 
-Install the last two with `sudo pacman -S ttf-carlito ttf-caladea`.
+Install the last three with `sudo pacman -S ttf-carlito ttf-caladea gsfonts`.
 
 - When you open a project, a window lists its missing fonts. If all of them have such a substitute, no window appears, because the text looks nearly the same. To see what a text is drawn with, point at the name of the font in the Character panel. It then says, for example, "ArialMT (drawn with LiberationSans)".
 - The project keeps the name of the missing font. On a computer that has it, for example in After Effects, the text looks as before.
 - `File > Dependencies > Find Missing Fonts` shows where such fonts are used.
+- If Arial is not installed, new text starts in Liberation Sans. An `.aep` file keeps this name too. If After Effects on another computer does not have this font, it reports it as missing: choose Arial there. The letters have the same widths.
 
 **Empty boxes instead of letters.** Emoji and the letters of East Asia need fonts of their own:
 

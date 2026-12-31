@@ -43,6 +43,7 @@ const ROWS: [Row; 16] = [
 fn instances_are_as_wide_and_as_large_as_in_after_effects() {
     let mut fonts = FontSystem::new();
     let mut off = Vec::new();
+    let mut compared = 0;
     for (name, style, text, width, rect) in ROWS {
         let own = name.split(['-', '_']).next().unwrap();
         let family = match own {
@@ -69,11 +70,39 @@ fn instances_are_as_wide_and_as_large_as_in_after_effects() {
             ae.push(width);
         }
         println!("{name}: {said:.3?} AE {ae:.3?}");
+        compared += 1;
         if said.iter().zip(&ae).any(|(a, b)| (a - b).abs() > 0.15) {
             off.push(name);
         }
     }
+    if compared == 0 {
+        println!("nothing compared: none of these fonts is here");
+    }
     assert!(off.is_empty(), "{off:?}");
+}
+
+/// On every system, with a font made for it: an instance is found by its name and drawn where it is on
+/// the axes, not as the font starts.
+#[test]
+fn an_instance_is_as_wide_as_its_place_says() {
+    let mut fonts = FontSystem::without_system_fonts();
+    fonts.register_font_data(include_bytes!("fonts/axes.ttf").to_vec());
+    // A glyph is 0.7 to 1 em wide, by the weight; its shape has 0.04 em of room on each side.
+    for (name, style, wide) in [
+        ("BAEFixtureAxes-Regular", "Regular", 0.7),
+        ("BAEFixtureAxes-Bold", "Bold", 1.0),
+    ] {
+        let FontMatch::Found(face) = fonts.resolve(name) else {
+            panic!("{name} is not found");
+        };
+        assert_eq!(face.instance.expect("a variable font").style, style);
+        let layout = layout_text(&mut fonts, &TextDocument::new("HAH", name, 50.0));
+        let r = layout.source_rect().unwrap();
+        let said = [layout.lines[0].width, r.x0, r.width()];
+        let wanted = [3.0 * wide, 0.04, 3.0 * wide - 0.08].map(|ems| ems * 50.0);
+        let off = said.iter().zip(&wanted).any(|(a, b)| (a - b).abs() > 0.05);
+        assert!(!off, "{name}: {said:?}, not {wanted:?}");
+    }
 }
 
 /// Whatever variable fonts there are: each instance is found by its name, at

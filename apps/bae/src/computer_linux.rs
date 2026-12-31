@@ -21,9 +21,6 @@ const PATIENCE: Duration = Duration::from_secs(10);
 const ONE: Duration = Duration::from_secs(3);
 /// How long the graphics driver has to start. (The first time it reads its files from the disk.)
 const DRIVER: Duration = Duration::from_secs(20);
-/// How long there is for the fonts, which are asked for five times: one after the other they
-/// would be late together.
-const FONTS: Duration = Duration::from_secs(6);
 
 /// (What was found out is in English everywhere: it is for whoever mends BAE.)
 pub const ZH: &[(&str, &str)] = &[
@@ -327,26 +324,11 @@ fn sound() -> String {
     found.join(", ")
 }
 
-/// What is there for the fonts most projects have, and for what no Latin font has.
+/// What is drawn for the fonts most projects have, and for what no Latin font has.
 fn fonts() -> String {
-    let until = Instant::now() + FONTS;
-    let says = |program: &str, arguments: &[&str]| {
-        let left = until.saturating_duration_since(Instant::now());
-        says_within(left.min(ONE), Path::new(program), arguments)
-    };
-    let mut found = Vec::new();
-    for name in ["Arial", "Times New Roman", "Courier New"] {
-        let family = says("fc-match", &["-f", "%{family[0]}", name]);
-        found.push(format!("{name}: {}", family.unwrap_or_else(|| "?".into())));
-    }
-    for (what, script) in [("emoji", ":lang=und-zsye"), ("Chinese", ":lang=zh-cn")] {
-        let families = says("fc-list", &["-f", "%{family[0]}\n", script]);
-        let families = families.unwrap_or_else(|| "?".into());
-        let mut families: Vec<_> = families.lines().filter(|f| !f.is_empty()).collect();
-        families.sort_unstable();
-        found.push(format!("{what}: {}", families.first().unwrap_or(&"none")));
-    }
-    found.join("; ")
+    let drawn = bae_text::drawn_here().into_iter();
+    let said = drawn.map(|(what, font)| format!("{what}: {}", font.as_deref().unwrap_or("none")));
+    said.collect::<Vec<_>>().join("; ")
 }
 
 fn programs() -> String {

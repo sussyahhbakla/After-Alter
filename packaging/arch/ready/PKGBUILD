@@ -35,6 +35,7 @@ optdepends=(
   'ttf-dejavu: more signs in text layers'
   'ttf-carlito: stands in for Calibri'
   'ttf-caladea: stands in for Cambria'
+  'gsfonts: stand in for Palatino, Century Gothic, Bookman and Arial Narrow'
   'libheif: HEIC and AVIF pictures'
   'libsm: the question about unsaved work when you log out'
   'webkit2gtk-4.1: panels of After Effects extensions'
