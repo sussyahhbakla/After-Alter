@@ -64,16 +64,29 @@ enum State {
 
 static STATE: Mutex<State> = Mutex::new(State::Unasked);
 
-/// Whether there is an X server that BAE's windows can go through.
-pub(super) fn connect() -> bool {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Found {
+    /// BAE's windows can go through it.
+    Works,
+    Nothing,
+    /// It takes the connection and does not answer, or is out of reach.
+    Silent,
+}
+
+/// Looks for the X server.
+pub(super) fn connect() -> Found {
+    let asked = Instant::now();
     match Server::reached(FIRST_ANSWER_WITHIN) {
         Ok(server) => {
             *STATE.lock().unwrap_or_else(|e| e.into_inner()) = State::Connected(Box::new(server));
-            true
+            Found::Works
         }
         Err(error) => {
             tracing::info!("no X server: {error:#}");
-            false
+            match asked.elapsed() < FIRST_ANSWER_WITHIN {
+                true => Found::Nothing,
+                false => Found::Silent,
+            }
         }
     }
 }
