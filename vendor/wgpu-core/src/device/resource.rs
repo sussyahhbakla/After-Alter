@@ -246,6 +246,9 @@ pub struct Device {
     /// using ref-counted references for internal access.
     pub(crate) valid: AtomicBool,
 
+    /// BAE: the driver said that the card is gone (`Self::maintain`).
+    gone: AtomicBool,
+
     /// Closure to be called on "lose the device". This is invoked directly by
     /// device.lose or by the UserCallbacks returned from maintain when the device
     /// has been destroyed and its queues are empty.
@@ -540,6 +543,7 @@ impl Device {
             fence: ManuallyDrop::new(fence),
             snatchable_lock: unsafe { SnatchLock::new(rank::DEVICE_SNATCHABLE_LOCK) },
             valid: AtomicBool::new(true),
+            gone: AtomicBool::new(false),
             device_lost_closure: Mutex::new(rank::DEVICE_LOST_CLOSURE, None),
             trackers: Mutex::new(
                 rank::DEVICE_TRACKERS,
@@ -699,6 +703,10 @@ impl Device {
     }
 
     pub fn handle_hal_error(&self, error: hal::DeviceError) -> DeviceError {
+        // BAE
+        if let hal::DeviceError::Lost = error {
+            self.gone.store(true, Ordering::Release);
+        }
         match error {
             hal::DeviceError::OutOfMemory
             | hal::DeviceError::Lost
@@ -884,9 +892,10 @@ impl Device {
 
             // This error match is only about `DeviceErrors`. At this stage we do not care if
             // the wait succeeded or not, and the `Ok(bool)`` variant is ignored.
+            //
+            // BAE: nor do we return then. The device is lost; see below.
             if let Err(e) = wait_result {
-                let hal_error: WaitIdleError = self.handle_hal_error(e).into();
-                return (user_closures, Err(hal_error));
+                self.handle_hal_error(e);
             }
         }
 
@@ -894,14 +903,19 @@ impl Device {
 
         // Get the currently finished submission index. This may be higher than the requested
         // wait, or it may be less than the requested wait if the wait failed.
+        //
+        // BAE: a card that is gone works on nothing any more. All of it is over then, as D3D12
+        // says by itself (and Vulkan's specification of a lost device, but not its fence), and
+        // whoever waits for it is told. After another error nothing is known to be. Upstream
+        // returns either, and `wgpu::Device::poll` ends the program for it.
         let fence_value_result = unsafe { self.raw().get_fence_value(self.fence.as_ref()) };
-        let current_finished_submission = match fence_value_result {
-            Ok(fence_value) => fence_value,
-            Err(e) => {
-                let hal_error: WaitIdleError = self.handle_hal_error(e).into();
-                return (user_closures, Err(hal_error));
-            }
-        };
+        let mut current_finished_submission = fence_value_result.unwrap_or_else(|e| {
+            self.handle_hal_error(e);
+            0
+        });
+        if self.gone.load(Ordering::Acquire) {
+            current_finished_submission = crate::SubmissionIndex::MAX;
+        }
 
         // Prevent new commands from being submitted as we want to act on `queue_empty`.
         let command_indices = self.command_indices.read();
@@ -5368,6 +5382,10 @@ impl Device {
                         Err(e) => {
                             break 'error e.into();
                         }
+                    }
+                    // BAE: the card may be gone by now (`Self::maintain`).
+                    if let Err(e) = self.check_is_valid() {
+                        break 'error e.into();
                     }
                 }
 
