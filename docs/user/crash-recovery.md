@@ -57,5 +57,6 @@
 
 - macOS，在“终端”里：`open --env BAE_NATIVE_FLOATING=0 -a BAE`
 - Windows，在命令提示符里：先 `set BAE_NATIVE_FLOATING=0`，再从同一个窗口启动 `bae.exe`
+- Linux，在终端里：`BAE_NATIVE_FLOATING=0 bae`
 
-遇到这类问题，请把现象和日志一起反馈。日志在 `~/Library/Logs/BAE/`（Windows 上是 `%LOCALAPPDATA%\BAE\Logs\`）。
+遇到这类问题，请把现象和日志一起反馈。日志在 `~/Library/Logs/BAE/`（Windows 上是 `%LOCALAPPDATA%\BAE\Logs\`，Linux 上是 `~/.local/state/bae/logs/`）。
