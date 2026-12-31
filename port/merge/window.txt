@@ -1,0 +1,10 @@
+Merge work/window: X11 through XWayland first, floating panels, menus
+
+Panels can be pulled out, dragged over the main window and docked again, stay in
+front of it, give way to its questions, and have menus that may be larger than
+they are. The window has the program's icon and name, a dark title bar on KDE,
+and comes back where it was, on two screens as well. KDE's keys that never reach
+the program are named once. BAE_DISPLAY or the preferences choose Wayland.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01UHTcVzaKJ3eDpYB5siTZ1m

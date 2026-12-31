@@ -1,0 +1,11 @@
+Merge work/gpu: the graphics card's memory, and a card that goes away
+
+How much memory the card has and how much of it is in use comes from Vulkan, so
+nothing is called full that is not. A card that is lost (a driver that resets, a
+laptop that wakes up) ends nothing: it is opened again, or the next one, or the
+processor draws, and the small pictures are there again. Two cards of one name
+are told apart. tools/linux/pretend_card makes all of that happen on a machine
+without a card.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01UHTcVzaKJ3eDpYB5siTZ1m

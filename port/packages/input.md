@@ -46,3 +46,5 @@ Exactly four of KDE's 110 keys clash with BAE's: Ctrl+Alt+T, Alt+`, Alt+Shift+`,
 - After playing had just stopped `Home` and `Ctrl+S` were lost once in one of two runs of `tools/linux/tests/window_check.py` (not seen again): look for keys that come in the frame in which the preview ends.
 
 - (Repaired by `session`: a menu that stayed painted behind a file dialog.)
+- (Repaired on `work/repairs2`, commit `4da3654`, and seen in the running program: `ui-3`'s Ctrl+V. A layer that was copied is pasted while the clipboard holds a picture, nothing, or text. Still
+  open of `ui-3`: pictures and vector art of other programs cannot be pasted.)

@@ -1,0 +1,11 @@
+Merge work/desktop: the package for CachyOS and Arch
+
+tools/linux/package.sh makes it with one command: the program with its plug-ins,
+the libraries that read movies, icons, start menu entry and file types. The
+program looks for no new version of itself and sends nothing. What keeps it from
+starting is said in a box, a file that is opened from outside is taken for what
+it is, and "Report a Problem" and "bae report" show what helps to find a fault,
+without the names of the user's files.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01UHTcVzaKJ3eDpYB5siTZ1m

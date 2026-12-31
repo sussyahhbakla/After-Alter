@@ -1,0 +1,10 @@
+Merge work/media: movies, pictures and sound
+
+Movies are read with the FFmpeg libraries of the package or the system (8.1 and
+9) and written by whichever ffmpeg program is there, with their colours named.
+Sound goes through PipeWire or PulseAudio with the names of the real outputs,
+and through ALSA where neither is there. HEIC and AVIF photos, camera tapes
+(DV), HE-AAC and surround sound, AAC, MP3 and AVI files work.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01UHTcVzaKJ3eDpYB5siTZ1m

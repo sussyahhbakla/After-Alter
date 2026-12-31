@@ -1,0 +1,12 @@
+Merge work/footage: footage of Windows and Mac projects is found, folders and numbered pictures come in
+
+A project from another computer finds its files on the disks, shares and home
+folders of this one, in any spelling, and keeps saying where the other computer
+has them. It never guesses between two files, and no share that is away can hold
+the program up. Numbered pictures ask how they come in, a folder can be
+imported, the media browser shows the user's folders and disks. After Effects'
+settings are found on Windows disks and in Wine. Scripts see Linux as a Mac, and
+their folders, files and commonest commands are there.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01UHTcVzaKJ3eDpYB5siTZ1m

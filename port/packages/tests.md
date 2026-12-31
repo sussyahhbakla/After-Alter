@@ -33,7 +33,7 @@ binaries (it downloads them: `make-root.sh`, which was not run again from the st
 ## Done by the coordinator at 17:25 UTC, commit "tools: the full check fits into 6 GB of disk and 15 GB of memory"
 
 `check.py` builds areas in portions of twelve test programs and deletes each after it has run where less than 30 GB are free; `tests/pretend_card.c` is gone, `tools/linux/pretend_card` (card `plain`) does its work.
-Still to do here: an area `lint` (`cargo fmt --check`, clippy over the workspace), what else is named above.
+(The area `lint`, `cargo fmt --check` and clippy over the workspace, is on `work/repairs2`.) Still to do here: what else is named above.
 
 ## Steps for `tools/linux/tests/window_check.py` and `leaving_check.py` (added 18:55 UTC, from the review of the merged program)
 

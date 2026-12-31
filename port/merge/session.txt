@@ -1,0 +1,9 @@
+Merge work/session: KDE's own file dialogs, and nothing replaced without a question
+
+File dialogs are KDE's, in front of the program and staying there. No file is
+replaced without exactly one question, whatever the name became after the
+dialog. Double clicks take as long as KDE's settings say. Who has After Effects
+plug-ins in the folder for them is told once that they do not run yet.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01UHTcVzaKJ3eDpYB5siTZ1m

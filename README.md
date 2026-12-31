@@ -42,6 +42,19 @@ It is not needed for the first version the owner installs; it comes in as soon a
 **Paused at 14:57 UTC**, because the disk was full and the first version needs the processors: part A (the foundation, `work/aex`, last commit 14fbbcd) is finished
 and reported (`port/aex-pause/foundation-report.md`); B1 to B3 had run for six minutes only. Go on when the first round is merged: `port/aex-pause/README.md` says how.
 
+## State at 19:40 UTC
+
+- **`cachyos` (local, not pushed yet)** has the first of the nine merges: `desktop`. The others follow in the order fonts, footage, media, gpu, window, session, leaving, deblur as their checks end; each
+  has a merge message in `port/merge/<name>.txt` and its known conflicts are in `port/merge/README.md`.
+- **`backup/repairs2`** = `work/repairs2` (last commit `db7f20f`): my own repairs after the review of the merged program and after two re-readers (made on a trial merge, so they are cherry-picked onto `cachyos`
+  after the merges: `git rev-list --reverse --no-merges 7de9ca6..work/repairs2`), and before them the two commits of the trial branch (`aaa87fb`, `7de9ca6`). All built, their tests pass; seen in the running
+  program: a lost graphics card while playing and while the render queue works, F1 also on the start page, a layer pasted while the clipboard holds a picture or nothing.
+- `port/merge/movie_names.py` is run once `media` is merged (it fits the state of 19:20 UTC): a movie has its final name only when it is complete.
+- The review of the merged program (`port/interplay.js`) is finished. What it found and what is not repaired yet stands in `port/packages/copies.md` and `shares.md`; these two begin after the first version.
+  (`leaving` and `footage` have repaired much of both meanwhile: compare first.)
+- Then: `check.py`, `check.py lint` (new: formatter and linter over everything), `check.py full`, `tools/linux/package.sh`, `port/first_version.js` (six people try the finished package), repairs,
+  release (`port/release-notes.md`). Last: an environment of the repository's own with `port/setup.sh` as its set-up script.
+
 ## To go on from here on another machine
 
 ```sh
@@ -64,4 +77,3 @@ sheet, squash, run `tools/linux/check.py`, merge, then delete `backup/<name>`.
 
 Order: `port/audit/PLAN.md`, sections 3 and 6.
 
-- `leaving`: `crates/bae-platform/src/session_end/faults.rs` had a temporary `WITHOUT_IT` at 17:34 UTC (to show the old fault in its tests): must not be in the merge.

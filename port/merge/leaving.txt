@@ -1,0 +1,10 @@
+Merge work/leaving: unsaved work survives log-out, shutdown, signals and crashes
+
+KDE's log-out waits for the question about unsaved work, and Cancel stops it.
+Whatever else ends the program (a signal, a desktop that crashes, a fault in the
+graphics driver) leaves a copy that the next start offers. The program can start
+itself again after an update replaced its file. tools/linux/tests/leaving_check.py
+ends the program in all of these ways.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01UHTcVzaKJ3eDpYB5siTZ1m

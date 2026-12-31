@@ -1,0 +1,10 @@
+Merge work/fonts: missing fonts, emoji and the interface's font
+
+A font that is not installed is drawn with the one that comes nearest to it in
+widths and shape, and the project keeps the name it has. Emoji are drawn whole
+and in colour, in texts and in the names of layers and files. The interface is
+in the desktop's font. Fonts that are installed while the program runs are there
+without a restart.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01UHTcVzaKJ3eDpYB5siTZ1m

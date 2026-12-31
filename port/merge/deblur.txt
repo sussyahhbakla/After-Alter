@@ -1,0 +1,9 @@
+Merge work/deblur: the effect Camera-Shake Deblur
+
+It was missing in BetterEffects. Blurred frames take their detail from the sharp
+ones beside them. The settings are After Effects', and projects keep them; how
+close the pictures come could not be compared, for want of frames from After
+Effects.
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+Claude-Session: https://claude.ai/code/session_01UHTcVzaKJ3eDpYB5siTZ1m
