@@ -71,10 +71,17 @@ fn document(case: &Value) -> TextDocument {
     doc
 }
 
+/// Whether there is Arial or, on Linux, the font that stands in for it with the same widths.
+fn has_arial(fonts: &mut FontSystem) -> bool {
+    let known = if cfg!(target_os = "linux") { 2 } else { 1 };
+    let mut names = ["ArialMT", "LiberationSans"].into_iter().take(known);
+    names.any(|name| matches!(fonts.resolve(name), FontMatch::Found(_)))
+}
+
 #[test]
 fn lines_are_where_after_effects_puts_them() {
     let mut fonts = FontSystem::new();
-    if !matches!(fonts.resolve("ArialMT"), FontMatch::Found(_)) {
+    if !has_arial(&mut fonts) {
         eprintln!("skipping: no Arial installed");
         return;
     }
