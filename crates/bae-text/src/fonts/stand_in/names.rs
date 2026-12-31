@@ -112,6 +112,8 @@ impl Style {
     /// What all faces of a family are: Arial Black, and Impact, which does not say it.
     pub fn of_family(family: &[&str]) -> Self {
         let mut style = Self::said_by(family);
+        // (Times New Roman has bold faces, too.)
+        style.weight = style.weight.filter(|weight| *weight != 400.);
         if known::is_heavy(&squash(&family.concat())) {
             style.weight = Some(900.);
         }

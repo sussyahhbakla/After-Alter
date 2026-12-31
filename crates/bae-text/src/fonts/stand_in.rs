@@ -427,6 +427,17 @@ mod tests {
             (700, true, 585),
         ],
     );
+    /// (Its slanted letters are narrower.)
+    const SERIF: Family<'_> = (
+        "Liberation Serif",
+        655,
+        &[
+            (400, false, 534),
+            (700, false, 558),
+            (400, true, 521),
+            (700, true, 544),
+        ],
+    );
     const NIMBUS: Family<'_> = ("Nimbus Sans", 729, &[(400, false, 566), (700, false, 585)]);
     const NOTO: Family<'_> = (
         "Noto Sans",
@@ -456,7 +467,7 @@ mod tests {
     /// name asks for.
     #[test]
     fn a_font_with_the_same_widths_stands_in() {
-        let mut fonts = fonts(&[NIMBUS, NOTO, LIBERATION]);
+        let mut fonts = fonts(&[NIMBUS, NOTO, LIBERATION, SERIF]);
         for (missing, there) in [
             ("ArialMT", "LiberationSans-400"),
             ("Arial-BoldMT", "LiberationSans-700"),
@@ -465,6 +476,11 @@ mod tests {
             ("Arial", "LiberationSans-400"),
             ("Helvetica", "NimbusSans-400"),
             ("Helvetica-Bold", "NimbusSans-700"),
+            ("TimesNewRomanPSMT", "LiberationSerif-400"),
+            ("TimesNewRomanPS-BoldMT", "LiberationSerif-700"),
+            ("TimesNewRomanPS-ItalicMT", "LiberationSerif-400i"),
+            ("TimesNewRomanPS-BoldItalicMT", "LiberationSerif-700i"),
+            ("Times-Italic", "LiberationSerif-400i"),
         ] {
             let stand_in = fonts.stand_in(missing).unwrap();
             assert_eq!(stand_in.font, there, "{missing}");
