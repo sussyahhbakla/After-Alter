@@ -113,7 +113,7 @@ impl Turn {
 
 /// Asks BAE; a runner started by hand looks itself. No answer when BAE is not there for it
 /// (a thread of the plug-in's that goes on after its command).
-fn ask(question: Question) -> Option<Answer> {
+fn ask(mut question: Question) -> Option<Answer> {
     if asks() {
         return None;
     }
@@ -133,6 +133,7 @@ fn ask(question: Question) -> Option<Answer> {
     if !turn.0.works {
         return None;
     }
+    crate::wine::asks(&mut question);
     match turn.ask(&Reply::Asks(question))? {
         Request::Answer(answer) => Some(answer),
         _ => None,

@@ -69,7 +69,7 @@ fn path() -> String {
     known
         .or_else(|| {
             let asked = "(app.project.file ? app.project.file.fsName : '')";
-            super::script::run_script(asked)?.ok()
+            super::script::run_script(asked)?.ok().map(crate::wine::here)
         })
         .unwrap_or_default()
 }
@@ -197,7 +197,7 @@ unsafe extern "C" fn save(p: ae::AEGP_ProjectH, path: *const ae::A_UTF16Char) ->
     match unsafe { idle::name(path.cast(), true) } {
         Some(path) => change(
             p,
-            &format!("app.project.save(new File({}));", idle::quoted(&path)),
+            &format!("app.project.save(new File({}));", idle::file(&path)),
         ),
         None => bad(),
     }
@@ -222,7 +222,7 @@ unsafe extern "C" fn open(path: *const ae::A_UTF16Char, out: *mut ae::AEGP_Proje
     let Some(path) = (unsafe { idle::name(path.cast(), true) }) else {
         return bad();
     };
-    let open = format!("app.open(new File({}));", idle::quoted(&path));
+    let open = format!("app.open(new File({}));", idle::file(&path));
     match change(project(), &open) {
         // SAFETY: the plug-in's out value.
         e if e == ok() => unsafe { put(out, project()) },

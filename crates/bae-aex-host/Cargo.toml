@@ -36,5 +36,9 @@ serde.workspace = true
 serde_json.workspace = true
 tracing.workspace = true
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# Runs the runner, a program of Windows.
+bae-wine.workspace = true
+
 [dev-dependencies]
 tempfile.workspace = true
