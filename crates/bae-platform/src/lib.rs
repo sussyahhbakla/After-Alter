@@ -69,6 +69,21 @@ pub const APP_NAME: &str = "BAE";
 pub const BINARY_NAME: &str = "bae";
 /// Application version (workspace version).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+static PACKAGE: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
+/// Says which package this program comes with, `0.2.14.r20261231.1618`: several are made of one
+/// version. (`main` knows it from `BAE_PACKAGE`, crates/bae-shell/build.rs; empty: it is of none.)
+pub fn set_package(number: &'static str) {
+    if !number.is_empty() {
+        let _ = PACKAGE.set(number);
+    }
+}
+
+/// What tells this program from the ones before and after it: the number of its package, else
+/// [`VERSION`].
+pub fn full_version() -> &'static str {
+    PACKAGE.get().copied().unwrap_or(VERSION)
+}
 /// Whether BAE replaces itself by newer versions, and says where they are. On Linux the package
 /// manager does, and nobody else publishes a build for it.
 pub const SELF_UPDATE: bool = cfg!(not(target_os = "linux"));
@@ -312,7 +327,8 @@ pub fn version_line() -> String {
 /// prefixes it with the binary name for `bae --version`.
 pub fn version_details() -> String {
     format!(
-        "{VERSION} ({}-{}, {})",
+        "{} ({}-{}, {})",
+        full_version(),
         std::env::consts::ARCH,
         std::env::consts::OS,
         if cfg!(debug_assertions) {

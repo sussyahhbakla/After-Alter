@@ -39,7 +39,6 @@ pub const ZH: &[(&str, &str)] = &[
     ("Fonts: ", "字体："),
     ("Programs for dialogs and links: ", "对话框和链接用的程序："),
     ("Files that may be open: ", "可以同时打开的文件数："),
-    ("Extension panels: ", "扩展面板："),
     ("Disk of the cache: ", "缓存所在的磁盘："),
     ("Program: ", "程序："),
     ("Set by hand: ", "手动设置的变量："),
@@ -73,7 +72,6 @@ fn questions(gpu: Option<Arc<GpuContext>>, cache: PathBuf) -> Vec<Question> {
         ("Fonts: ", Box::new(fonts)),
         ("Programs for dialogs and links: ", Box::new(programs)),
         ("Files that may be open: ", Box::new(open_files)),
-        ("Extension panels: ", Box::new(web_view)),
         ("Disk of the cache: ", Box::new(move || disk(&cache))),
         ("Program: ", Box::new(program)),
         ("Set by hand: ", Box::new(variables)),
@@ -307,24 +305,23 @@ fn writes_movies() -> String {
 /// What it goes through and how many outputs there are. (Not their names: they can have the user's
 /// in them.)
 fn sound() -> String {
-    let devices = bae_media::playback::OutputDevices::enumerate();
-    let mut found = Vec::new();
-    // (`alsa:…`)
-    if let Some((through, _)) = devices.outputs.first().and_then(|o| o.0.split_once(':')) {
-        found.push(through.to_owned());
-    }
-    let run = std::env::var_os("XDG_RUNTIME_DIR").map(PathBuf::from);
-    for (server, socket) in [("PipeWire", "pipewire-0"), ("PulseAudio", "pulse/native")] {
-        if run.as_ref().is_some_and(|run| run.join(socket).exists()) {
-            found.push(format!("{server} runs"));
+    sound_of(&bae_media::playback::OutputDevices::enumerate())
+}
+
+fn sound_of(devices: &bae_media::playback::OutputDevices) -> String {
+    let outputs = match devices.outputs.len() {
+        // (One that answers says its name, with or without outputs.)
+        0 if devices.away && devices.system.is_empty() => {
+            return "the sound server does not answer".into();
         }
-    }
-    found.push(match devices.outputs.len() {
         0 => "no output".into(),
         1 => "1 output".into(),
         n => format!("{n} outputs"),
-    });
-    found.join(", ")
+    };
+    match devices.system.is_empty() {
+        true => outputs,
+        false => format!("{}, {outputs}", devices.system),
+    }
 }
 
 /// What is there for the fonts most projects have, and for what no Latin font has.
@@ -374,16 +371,6 @@ fn open_files() -> String {
 
 fn program() -> String {
     std::env::current_exe().map_or_else(|e| e.to_string(), |p| p.display().to_string())
-}
-
-/// Whether WebKitGTK is there, which draws panels that are web pages.
-fn web_view() -> String {
-    let folders = ["/usr/lib", "/usr/lib64", "/usr/lib/x86_64-linux-gnu"];
-    let there = |file: &str| folders.iter().any(|f| Path::new(f).join(file).exists());
-    match there("libwebkit2gtk-4.1.so.0") {
-        true => "WebKitGTK 4.1".into(),
-        false => "no WebKitGTK 4.1".into(),
-    }
 }
 
 fn disk(folder: &Path) -> String {
@@ -504,6 +491,23 @@ mod tests {
             "AMD 1002:164e (no driver), NVIDIA 10de:2684 (nvidia)"
         );
         assert_eq!(screens(sys), "DP-1 3840x2160, HDMI-A-1");
+    }
+
+    #[test]
+    fn sound_says_the_server_and_how_many_outputs_it_has() {
+        let said = |system: &str, outputs: usize, away: bool| {
+            sound_of(&bae_media::playback::OutputDevices {
+                system: system.into(),
+                away,
+                outputs: vec![<(String, String)>::default(); outputs].into(),
+                ..Default::default()
+            })
+        };
+        let pipewire = "PulseAudio (on PipeWire 1.6.2)";
+        assert_eq!(said(pipewire, 2, false), format!("{pipewire}, 2 outputs"));
+        assert_eq!(said(pipewire, 0, true), format!("{pipewire}, no output"));
+        assert_eq!(said("ALSA", 1, false), "ALSA, 1 output");
+        assert_eq!(said("", 0, true), "the sound server does not answer");
     }
 
     #[test]

@@ -129,7 +129,7 @@ You can also open these folders from BetterEffects:
 
 BetterEffects uses all fonts that are installed on the computer.
 
-**Your own fonts.** Copy the files (`.ttf`, `.otf`, `.ttc`) into the folder `~/.local/share/fonts`. Make this folder if it is not there. Or double-click the file in the file manager and click **Install...**. If a new font does not appear in BetterEffects, restart BetterEffects.
+**Your own fonts.** Copy the files (`.ttf`, `.otf`, `.ttc`) into the folder `~/.local/share/fonts`. Make this folder if it is not there. Or double-click the file in the file manager and click **Install...**. BetterEffects notices new fonts by itself after a few seconds. Only if one does not appear, restart BetterEffects.
 
 **Windows fonts.** Arial, Times New Roman, Calibri and others belong to Microsoft and do not come with Linux.
 
