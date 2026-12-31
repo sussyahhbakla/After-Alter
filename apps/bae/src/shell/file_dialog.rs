@@ -85,6 +85,9 @@ impl FileDialog {
     }
 
     pub fn set_parent(mut self, parent: &Window) -> Self {
+        // (An answer of the X server, so that it has heard all that was asked of it before: the
+        // window of the menu that this was chosen in goes, and does not stay over the dialog.)
+        let _ = parent.outer_position();
         let handle = parent.window_handle().ok().map(|handle| handle.as_raw());
         self.owner = handle.and_then(of_x11).map(|window| Owner {
             window,
