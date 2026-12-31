@@ -38,6 +38,8 @@ pub mod message;
 pub mod plain_temp;
 pub mod process;
 pub mod registry;
+#[cfg(target_os = "linux")]
+pub mod session_end;
 pub mod settings;
 pub mod single_instance;
 pub mod sound;
