@@ -1367,8 +1367,11 @@ impl SettingsDialog {
                 let mut labels = names.clone();
                 labels[0] = &automatic;
                 if tall(ui, |ui| {
-                    // (As wide as the level above it, unless a name is longer.)
+                    // (As wide as the level above it, unless a name is longer. The word after
+                    // it keeps its room: a wider row pushes the end of the bar below out of sight.)
                     let width = crate::form::dropdown_width(ui, &labels);
+                    let after = crate::form::dropdown_width(ui, &[tr("After a restart")]);
+                    let width = width.min(ui.available_width() - after);
                     let width = width.clamp(CHOICE_W, CHOICE_W + 120.0);
                     widgets::dropdown_with_source(ui, p.key, &mut selected, &labels, width, |_| {
                         Some(crate::a11y::VERBATIM_VALUE)

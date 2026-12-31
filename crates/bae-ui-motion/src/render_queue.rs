@@ -2622,6 +2622,8 @@ fn gpu_stopped() -> RenderError {
     RenderError::Other(tr(GPU_STOPPED).to_owned())
 }
 
+/// (The window gets the card back by itself. A driver also gives up a card that takes too long.)
+const CARD_LOST: &str = "The graphics card stopped responding, so the render stopped. Render again. If that happens each time, render at a lower resolution.";
 const UNREADABLE: &str = "The render stopped at frame {frame}: the footage “{file}” could not be read ({reason}). Check the file, or import it again, then render again.";
 
 const LAYER_TOO_LARGE: &str = "The render stopped at frame {frame}: layer “{layer}” needs an image of {size}, and this graphics card makes them up to {limit} on a side. Make the layer or its effects smaller, or render at a lower resolution.";
@@ -3143,7 +3145,13 @@ pub(crate) fn run_worker(
                 match result {
                     Ok(status) => status,
                     Err(error) => {
-                        let message = failure_message(&error, tr);
+                        // (A lost graphics card shows up as errors of many kinds.)
+                        let of_card = matches!(error, RenderError::Gpu(_) | RenderError::Other(_));
+                        let message = if of_card && renderer.gpu().notice_loss() {
+                            tr(CARD_LOST).to_owned()
+                        } else {
+                            failure_message(&error, tr)
+                        };
                         cause = Some(error.to_string());
                         ItemStatus::Failed(message)
                     }
@@ -4698,6 +4706,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "帧范围超出了合成（0–{last}）。",
     ),
     ("The composition no longer exists.", "合成已不存在。"),
+    (
+        "The graphics card stopped responding, so the render stopped. Render again. If that happens each time, render at a lower resolution.",
+        "显卡停止了响应，渲染也停了。请再渲染一次；如果每次都这样，请用低一档的分辨率渲染。",
+    ),
     (
         "There is not enough graphics memory for frame {frame}, so the render stopped there. Close other programs that use the graphics card, render at a lower resolution, or turn off Enable Multi-Frame Rendering in Preferences > Memory & CPU, then render again.",
         "第 {frame} 帧显存不够，渲染停在了那里。关掉其他占用显卡的程序，或者降低渲染的分辨率，或者在“首选项 > 内存和 CPU”里关掉“启用多帧渲染”，再渲染一次。",
@@ -7470,6 +7482,18 @@ mod tests {
         .unwrap_err();
         assert!(error.to_string().contains("GPU stopped drawing"), "{error}");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        // The item says it in words that fit a card that is lost: BAE has it back by itself.
+        let queue = SharedRenderQueue::default();
+        queue
+            .lock()
+            .add_with_format(&info, dir.path(), ExportFormat::Png);
+        assert!(queue.lock().begin());
+        let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
+        let evaluator = AnimEvaluator::new(None);
+        run_worker(&queue, &snapshot, gpu, &[], None, evaluator, None);
+        let status = queue.lock().items()[0].status.clone();
+        assert_eq!(status, ItemStatus::Failed(tr(CARD_LOST).to_owned()));
     }
 
     /// Export ▸ Play Sound When Render Finishes: the system's alert sound

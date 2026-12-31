@@ -506,8 +506,15 @@ const EDITING_SHOWN_FOR: Duration = Duration::from_secs(10);
 /// How long file commands wait for the frame that commits a value being typed
 /// before they run anyway (a window that does not redraw, e.g. minimized).
 const COMMIT_WAIT: Duration = Duration::from_millis(300);
-/// How often device recovery is attempted before giving up.
+/// How often in a row device recovery is attempted before giving up.
 const MAX_DEVICE_RECOVERIES: u32 = 3;
+/// After a device worked for so long the next loss is the first of a row again: a driver may
+/// lose it each time the computer sleeps.
+const WORKS_AGAIN: Duration = Duration::from_secs(60);
+/// A driver that is setting a card up again may make no device for some seconds: so often one is
+/// asked for, once a second, the last time of another card, too. (Nothing can be drawn until
+/// there is one.)
+const DEVICE_TRIES: u32 = 8;
 
 /// The single-instance lock and channel of the GUI.
 const INSTANCE: &str = "bae-gui";
@@ -889,6 +896,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         to_show: None,
         last_resize: None,
         recoveries: 0,
+        lost: None,
+        stale: false,
         last_words: None,
         debug_lose_card: std::env::var_os(DEBUG_LOSE_CARD).map(Into::into),
         gate: CommitGate::default(),
@@ -1274,6 +1283,12 @@ struct Shell {
     /// Time of the last `Resized` event while live-resize mode is on.
     last_resize: Option<Instant>,
     recoveries: u32,
+    /// When the device was lost last, and how often in a row by then ([`WORKS_AGAIN`]).
+    lost: Option<(Instant, u32)>,
+    /// The window still shows a picture of the device that was lost. The next one is drawn without
+    /// being asked for: on Wayland winit asks for none until the desktop has answered the one
+    /// before, and that may have been lost with the device.
+    stale: bool,
     /// Why BAE ends, said by the system's message box once its windows are gone.
     last_words: Option<String>,
     /// [`DEBUG_LOSE_CARD`].
@@ -1404,16 +1419,18 @@ impl Shell {
         Ok(Arc::new(window))
     }
 
-    /// Creates the GPU context, surface, egui state and renderer for `window`.
-    fn create_view(&mut self, window: Arc<Window>) -> anyhow::Result<WindowView> {
+    /// Creates the GPU context, surface, egui state and renderer for `window`. `insist`: where
+    /// the best card does not work, that is an error, and no other one is taken.
+    fn create_view(&mut self, window: Arc<Window>, insist: bool) -> anyhow::Result<WindowView> {
         let mut desc = self
             .app
             .resource::<GpuContextDescriptor>()
             .cloned()
             .unwrap_or_default();
+        desc.allow_software_fallback &= !insist;
         let (gpu, surface) = match GpuContext::new_with_surface(desc.clone(), window.clone()) {
             // The card the user chose does not work.
-            Err(_) if matches!(desc.adapter, AdapterSelection::Named(_)) => {
+            Err(_) if !insist && matches!(desc.adapter, AdapterSelection::Named(_)) => {
                 if let AdapterSelection::Named(card) = std::mem::take(&mut desc.adapter) {
                     crate::graphics_card::gave_up(&self.prefs, card);
                 }
@@ -1564,6 +1581,9 @@ impl Shell {
             window.theme(),
             Some(gpu.limits().max_texture_dimension_2d as usize),
         );
+        // (egui ends the program where it makes its renderer on a device that is gone, as one can
+        // be from the start while the card is reset.)
+        anyhow::ensure!(!gpu.notice_loss(), "the new GPU device is lost already");
         let mut viewport_info = egui::ViewportInfo::default();
         egui_winit::update_viewport_info(&mut viewport_info, &egui_ctx, &window, true);
         let mut renderer = UiRenderer::new(&gpu, surface.sdr_format());
@@ -4551,13 +4571,16 @@ impl Shell {
             end_as_it_is(&reason);
         }
         self.recoveries += 1;
+        let before = self.lost.filter(|(at, _)| at.elapsed() < WORKS_AGAIN);
+        let in_a_row = before.map_or(0, |(_, times)| times) + 1;
+        self.lost = Some((Instant::now(), in_a_row));
         let info = view.gpu.lost_info();
         tracing::warn!(
             "GPU device lost ({}); recreating (attempt {})",
             info.map(|i| i.message).unwrap_or_default(),
             self.recoveries
         );
-        if self.recoveries > MAX_DEVICE_RECOVERIES {
+        if in_a_row > MAX_DEVICE_RECOVERIES {
             self.end_without_gpu(
                 event_loop,
                 &anyhow::anyhow!("the GPU device was lost repeatedly; giving up"),
@@ -4577,6 +4600,8 @@ impl Shell {
         // move it to the new egui state.
         let mut view = view;
         let accesskit = view.egui_state.accesskit.take();
+        let software = view.gpu.capabilities().software;
+        let card = view.gpu.adapter_info().clone();
         drop(view); // Release every resource of the dead device first.
         let gone = self.debug_lose_card.as_ref().is_some_and(|file| {
             std::fs::read_to_string(file).is_ok_and(|text| text.contains("gone"))
@@ -4584,7 +4609,18 @@ impl Shell {
         let made = if gone {
             Err(anyhow::anyhow!("no graphics card ({DEBUG_LOSE_CARD})"))
         } else {
-            self.create_view(window)
+            let mut tries = 1;
+            loop {
+                let insist = cfg!(target_os = "linux") && !software && tries < DEVICE_TRIES;
+                match self.create_view(window.clone(), insist) {
+                    Err(error) if insist => {
+                        tracing::warn!("no GPU device yet: {error:#}");
+                        tries += 1;
+                        std::thread::sleep(Duration::from_secs(1));
+                    }
+                    made => break made,
+                }
+            }
         };
         match made {
             Ok(mut view) => {
@@ -4593,12 +4629,15 @@ impl Shell {
                     view.egui_ctx.enable_accesskit();
                 }
                 view.window.request_redraw();
+                let (now, all) = (view.gpu.adapter_info(), view.gpu.available_adapters());
+                let other = crate::graphics_card::went_over(&card, now, all);
                 self.view = Some(view);
-                // Said once per run; later losses recover silently.
-                if self.recoveries == 1 {
+                self.stale = cfg!(target_os = "linux");
+                // Said once per run; later losses recover silently, unless another card draws.
+                if self.recoveries == 1 || other.is_some() {
                     self.workspace.alert(PendingAlert::new(Alert::ok(
                         AlertKind::Warning,
-                        tr(GPU_LOST_NOTICE),
+                        other.unwrap_or_else(|| tr(GPU_LOST_NOTICE).to_owned()),
                     )));
                 }
             }
@@ -4691,7 +4730,7 @@ impl Shell {
         };
         // (Windows shows a window empty that has not been drawn yet.)
         let empty = cfg!(windows) && self.last_present.is_none();
-        if self.smoke.is_some() || self.play_report.is_some() || empty {
+        if self.smoke.is_some() || self.play_report.is_some() || empty || self.stale {
             return false;
         }
         let fresh = |at: Instant| now.saturating_duration_since(at) < seen::LOOK;
@@ -5164,6 +5203,7 @@ impl Shell {
                     }
                 }
                 frame.present();
+                self.stale = false;
                 drew = before.elapsed();
                 if let Some(session) = session {
                     session.lock().frame_presented(Instant::now());
@@ -6004,7 +6044,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         if self.smoke.is_none() {
             no_start_linux::opens_driver();
         }
-        match self.create_view(window) {
+        match self.create_view(window, false) {
             Ok(mut view) => {
                 // Screen readers (VoiceOver, Narrator) and UI automation read the
                 // labelled widgets through accesskit (issue #116).
@@ -6448,6 +6488,9 @@ impl ApplicationHandler<UserEvent> for Shell {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.stale {
+            self.redraw(event_loop);
+        }
         self.redrawn = false;
         // Playing counts as busy too (#1110).
         let playing = self
@@ -6602,6 +6645,10 @@ impl ApplicationHandler<UserEvent> for Shell {
             } else {
                 deadline = Some(deadline.map_or(at, |d| d.min(at)));
             }
+        }
+        if self.stale {
+            let at = now + Duration::from_millis(100);
+            deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
         // Not every system says that a window is seen again.
         if self.owed {

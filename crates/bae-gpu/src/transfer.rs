@@ -275,7 +275,7 @@ impl PendingReadback {
             status = self.status.lock().take();
             status.is_some()
         })?;
-        status.expect("ready").map_err(GpuError::Map)?;
+        (status.expect("ready")).map_err(|error| ctx.not_mapped(error))?;
         Ok(MappedReadback {
             buffer: self.buffer,
             layout: self.layout,
@@ -290,7 +290,10 @@ impl PendingReadback {
             result = self.try_finish();
             result.is_some()
         })?;
-        result.expect("ready")
+        result.expect("ready").map_err(|error| match error {
+            GpuError::Map(error) => ctx.not_mapped(error),
+            error => error,
+        })
     }
 
     fn copy_out(&self) -> Result<ImageData, GpuError> {

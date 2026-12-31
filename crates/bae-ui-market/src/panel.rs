@@ -46,6 +46,7 @@ pub(crate) struct MarketPanel {
     pub(crate) has_layers: bool,
     /// By what is in them, and whether it is the small one.
     textures: HashMap<(String, bool), egui::TextureHandle>,
+    loaded: bae_ui::LoadedInto,
 }
 
 impl MarketPanel {
@@ -63,6 +64,7 @@ impl MarketPanel {
             wanted: Vec::new(),
             has_layers: false,
             textures: HashMap::new(),
+            loaded: bae_ui::LoadedInto::default(),
         }
     }
 
@@ -85,6 +87,9 @@ impl MarketPanel {
         let p = ui.painter();
         if !ui.is_rect_visible(rect) {
             return;
+        }
+        if self.loaded.another(ui.ctx()) {
+            self.textures.clear();
         }
         let small = rect.width() * ui.pixels_per_point() <= SMALL as f32 * 1.2;
         let texture = picture.and_then(|picture| {

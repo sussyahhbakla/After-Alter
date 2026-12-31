@@ -7,9 +7,17 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 use bae_app::App;
+use bae_gpu::wgpu::{AdapterInfo, DeviceType};
 use bae_gpu::{ADAPTER_ENV, AdapterSelection, GpuContextDescriptor};
 use bae_platform::AppDirs;
 use bae_prefs::{PrefsStore, keys};
+use bae_ui::i18n::tr;
+
+/// The card was lost, and another one draws. (Where it is the same again:
+/// `shell::GPU_LOST_NOTICE`.)
+pub(crate) const OTHER_CARD: &str = "The graphics card stopped responding and did not come back. BAE goes on with “{card}”; your project is unchanged and cached frames were dropped.";
+/// The card was lost, and there is no other one.
+pub(crate) const NO_OTHER_CARD: &str = "The graphics card stopped responding and did not come back. The processor draws now, which is much slower. Your project is unchanged: save it and start BAE again, or the computer if that does not help.";
 
 /// The card being tried is in it, while it is.
 static TRYING: Mutex<Option<PathBuf>> = Mutex::new(None);
@@ -63,6 +71,23 @@ pub(crate) fn started() -> Option<String> {
     FAILED.lock().unwrap().take()
 }
 
+/// What the user is told when BAE draws with `now` after `lost`, one of `all`, was lost; none
+/// where it is the same card.
+pub(crate) fn went_over(
+    lost: &AdapterInfo,
+    now: &AdapterInfo,
+    all: &[AdapterInfo],
+) -> Option<String> {
+    let card = bae_gpu::card_name(now, all);
+    if card == bae_gpu::card_name(lost, all) {
+        return None;
+    }
+    Some(match now.device_type {
+        DeviceType::Cpu => tr(NO_OTHER_CARD).to_owned(),
+        _ => tr(OTHER_CARD).replace("{card}", &card),
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -96,5 +121,44 @@ mod tests {
         assert_eq!(started(), None);
         assert_eq!(prefs.current().str(keys::GRAPHICS_CARD), "");
         assert_eq!(start(), None);
+    }
+
+    #[test]
+    fn another_card_after_a_lost_one_is_named() {
+        let card = |name: &str, address: &str, device_type| AdapterInfo {
+            name: name.into(),
+            vendor: 0,
+            device: 0,
+            device_type,
+            device_pci_bus_id: address.into(),
+            driver: String::new(),
+            driver_info: String::new(),
+            backend: bae_gpu::wgpu::Backend::Vulkan,
+            subgroup_min_size: 0,
+            subgroup_max_size: 0,
+            transient_saves_memory: None,
+            limit_bucket: None,
+        };
+        let first = card("Some RTX 3090", "0000:01:00.0", DeviceType::DiscreteGpu);
+        let twin = card("Some RTX 3090", "0000:41:00.0", DeviceType::DiscreteGpu);
+        let inside = card(
+            "Some Graphics 770",
+            "0000:00:02.0",
+            DeviceType::IntegratedGpu,
+        );
+        let software = card("llvmpipe", "", DeviceType::Cpu);
+        let all = [
+            first.clone(),
+            twin.clone(),
+            inside.clone(),
+            software.clone(),
+        ];
+        assert_eq!(went_over(&first, &first, &all), None);
+        let said = |now: &AdapterInfo, all: &[AdapterInfo]| went_over(&first, now, all).unwrap();
+        assert!(said(&inside, &all).contains("“Some Graphics 770”"));
+        assert!(said(&twin, &all).contains("“Some RTX 3090 (0000:41:00.0)”"));
+        // The driver does not list the lost one any more.
+        assert!(said(&twin, &all[1..]).contains("“Some RTX 3090”"));
+        assert!(said(&software, &all[2..]).contains("The processor draws"));
     }
 }

@@ -66,6 +66,8 @@ mod library;
 mod linux_ffmpeg;
 #[cfg(target_os = "linux")]
 mod linux_heif;
+#[cfg(target_os = "linux")]
+mod linux_memory;
 #[cfg(windows)]
 pub mod media_foundation;
 pub mod memory;

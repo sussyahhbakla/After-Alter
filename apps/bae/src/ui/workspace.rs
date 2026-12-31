@@ -672,14 +672,15 @@ impl Workspace {
 
     /// The graphics cards Preferences offer.
     pub fn set_graphics_cards(&mut self, gpu: &bae_gpu::GpuContext) {
-        let mut names: Vec<String> = Vec::new();
-        for card in gpu.available_adapters() {
+        let (mut names, all) = (Vec::<String>::new(), gpu.available_adapters());
+        for card in all {
             let software = card.device_type == bae_gpu::wgpu::DeviceType::Cpu;
-            if !software && !names.contains(&card.name) {
-                names.push(card.name.clone());
+            let name = bae_gpu::card_name(card, all);
+            if !software && !names.contains(&name) {
+                names.push(name);
             }
         }
-        self.graphics_cards = (names, gpu.adapter_info().name.clone());
+        self.graphics_cards = (names, bae_gpu::card_name(gpu.adapter_info(), all));
     }
 
     /// Opens Preferences (macOS: Settings) on `page` (`general`, …).
