@@ -21,7 +21,7 @@ use crate::export::{
     ProResProfile, VideoCodec, check_frame_size, convert_frame_cow,
 };
 use crate::frame::{CpuFrame, FrameRequest, PixelFormat};
-use crate::meta::{AlphaMode, MatrixCoefficients, MediaInfo, MediaKind};
+use crate::meta::{AlphaMode, MatrixCoefficients, MediaInfo, MediaKind, VideoInfo};
 use crate::mp4::Picture;
 use crate::source::{MediaError, MediaFormats, MediaSource, OpenOptions};
 use crate::time::FrameRate;
@@ -926,11 +926,12 @@ impl Trimmer for FfmpegTrimmer {
                 plan = exact;
             }
         }
-        if !plan.passthrough {
-            encode_again(source.as_mut(), request, &plan, rate)?;
-        }
+        let output = match plan.passthrough {
+            true => request.output.clone(),
+            false => encode_again(source.as_mut(), request, &plan, rate)?,
+        };
         Ok(TrimResult {
-            files: vec![request.output.clone()],
+            files: vec![output],
             source_range: plan.source_range(rate),
             first_frame: plan.first_frame,
             frame_count: plan.frame_count(),
@@ -1032,14 +1033,7 @@ fn copy(
         done => done?,
     }
 
-    let clip = MediaFormats::builtin().open(&request.output, &OpenOptions::default())?;
-    let copied = clip.info().video.as_ref().and_then(|v| v.frame_count);
-    if copied.is_some_and(|n| n != count) {
-        return Err(MediaError::Unsupported(format!(
-            "{} frames of {count} were copied",
-            copied.unwrap_or_default()
-        )));
-    }
+    has_pictures(&request.output, count)?;
     // (Where the first pictures need some from before the keyframe others come along.)
     if let Some(wanted) = wanted {
         let clip = crate::mp4::read_moov(&request.output);
@@ -1052,6 +1046,17 @@ fn copy(
     PartSound::check(info, plan, rate, &request.output)
 }
 
+/// An error when the clip `path` has more or less than `count` pictures.
+fn has_pictures(path: &Path, count: u64) -> Result<(), MediaError> {
+    let clip = MediaFormats::builtin().open(path, &OpenOptions::default())?;
+    match clip.info().video.as_ref().and_then(|v| v.frame_count) {
+        Some(n) if n != count => Err(MediaError::Unsupported(format!(
+            "the clip has {n} frames instead of {count}"
+        ))),
+        _ => Ok(()),
+    }
+}
+
 /// The smallest time scale both fit into; `None`: more than the program takes.
 fn common_scale(picture: u32, sound: u32) -> Option<i32> {
     let (mut a, mut b) = (picture, sound);
@@ -1062,25 +1067,76 @@ fn common_scale(picture: u32, sound: u32) -> Option<i32> {
     i32::try_from(both).ok().filter(|both| *both > 0)
 }
 
+/// Codecs of movies that are made for watching: eight bits, and colour at half the size.
+const WATCHED: [&str; 19] = [
+    "h264",
+    "hevc",
+    "av1",
+    "vp8",
+    "vp9",
+    "mpeg1video",
+    "mpeg2video",
+    "mpeg4",
+    "msmpeg4v1",
+    "msmpeg4v2",
+    "msmpeg4v3",
+    "wmv1",
+    "wmv2",
+    "wmv3",
+    "vc1",
+    "flv1",
+    "vp6f",
+    "h263",
+    "theora",
+];
+
+/// What a part that is not copied is encoded as, and the file for it. A movie made for watching
+/// becomes H.264, what H.264 would take something from ProRes, as every movie on the Mac.
+/// Neither goes into any file: H.264 comes late in AVI and WMV and lacks the last pictures, in
+/// an MPEG program stream it lacks most, and WebM takes no H.264.
+fn encoded(request: &TrimRequest, video: &VideoInfo) -> (VideoCodec, PathBuf) {
+    let output = &request.output;
+    let is = |kinds: &[&str]| {
+        let kind = output.extension().unwrap_or_default();
+        kinds.iter().any(|k| kind.eq_ignore_ascii_case(k))
+    };
+    let rgb = video.color.matrix == MatrixCoefficients::Identity;
+    let codec = request.reencode_codec.unwrap_or(match &*video.codec {
+        _ if video.alpha.has_alpha() || rgb => VideoCodec::ProRes(ProResProfile::P4444),
+        codec if !is(&["mov"]) && video.bit_depth <= 8 && WATCHED.contains(&codec) => {
+            VideoCodec::H264
+        }
+        _ => VideoCodec::ProRes(ProResProfile::Hq),
+    });
+    let kinds: &[&str] = match codec {
+        VideoCodec::ProRes(_) => &["mov"],
+        _ => &["mp4", "m4v", "mov"],
+    };
+    match is(kinds) {
+        true => (codec, output.clone()),
+        false => (codec, output.with_extension(kinds[0])),
+    }
+}
+
+/// Encodes the frames of `plan` and returns the file ([`encoded`]).
 fn encode_again(
     source: &mut dyn MediaSource,
     request: &TrimRequest,
     plan: &TrimPlan,
     rate: FrameRate,
-) -> Result<(), MediaError> {
+) -> Result<PathBuf, MediaError> {
     let info = source.info().clone();
     let video = info.video.as_ref().expect("a movie has a picture");
-    let quicktime = request
-        .output
-        .extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case("mov"));
-    let codec = request.reencode_codec.unwrap_or(match quicktime {
-        true if video.alpha.has_alpha() => VideoCodec::ProRes(ProResProfile::P4444),
-        true => VideoCodec::ProRes(ProResProfile::Hq),
-        false => VideoCodec::H264,
-    });
+    let (codec, output) = encoded(request, video);
+    if output != request.output && output.exists() {
+        // (Nobody said that this one may be replaced.)
+        return Err(MediaError::write(
+            &output,
+            io::ErrorKind::AlreadyExists.into(),
+        ));
+    }
     let (width, height) = (video.width, video.height);
-    let mut settings = EncodeSettings::new(&request.output, codec, width, height, rate);
+    let mut settings = EncodeSettings::new(&output, codec, width, height, rate);
     if codec.supports_alpha() && codec != VideoCodec::Hevc {
         settings.alpha = video.alpha;
     }
@@ -1097,7 +1153,7 @@ fn encode_again(
         let pixels = f64::from(width) * f64::from(height) * rate.as_f64();
         settings.bit_rate = Some((0.5 * pixels).clamp(20e6, 240e6) as u64);
     }
-    let mut sound = PartSound::of(&info, plan, rate, &request.output);
+    let mut sound = PartSound::of(&info, plan, rate, &output);
     settings.audio = sound.as_ref().map(|s| s.settings().clone());
     let mut encoder = Box::new(FfmpegEncoder::new(&settings)?);
     for index in plan.first_frame..=plan.last_frame {
@@ -1111,7 +1167,14 @@ fn encode_again(
             return Err(error);
         }
     }
-    encoder.finish().map(|_| ())
+    let written = encoder.finish();
+    match written.and_then(|_| has_pictures(&output, plan.frame_count())) {
+        Ok(()) => Ok(output),
+        Err(error) => {
+            let _ = std::fs::remove_file(&output);
+            Err(error)
+        }
+    }
 }
 
 #[cfg(test)]

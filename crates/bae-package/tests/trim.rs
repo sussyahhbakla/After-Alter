@@ -27,6 +27,24 @@ fn t(seconds: f64) -> Time {
     Time::from_seconds(seconds)
 }
 
+/// Writes every clip as an MP4 file that has the name of its movie in it.
+#[derive(Debug)]
+struct Mp4Trimmer;
+
+impl ClipTrimmer for Mp4Trimmer {
+    fn trim(&self, r: &ClipTrimRequest<'_>) -> Result<Option<TrimmedClip>, String> {
+        let output = r.output.with_extension("mp4");
+        let name = r.source.file_name().unwrap();
+        fs::write(&output, name.to_str().unwrap()).unwrap();
+        Ok(Some(TrimmedClip {
+            output,
+            start: r.start,
+            end: r.end,
+            passthrough: false,
+        }))
+    }
+}
+
 /// Writes `1/4` of the source per requested second; widens the start to whole
 /// seconds like a GOP-aligned copy.
 #[derive(Debug, Default)]
@@ -283,6 +301,43 @@ fn movies_are_cut_to_the_hull_of_their_uses() {
     let collected = open_project(fx.root.join("collected/Film.bae")).unwrap();
     assert!(collected.missing().is_empty());
     assert_eq!(snapshot(&[&movie, &other]), before);
+}
+
+/// `shot.avi` becomes an MP4 file, and there is a `shot.mp4`: each keeps its own pictures.
+#[test]
+fn a_clip_of_another_kind_does_not_take_the_place_of_another_movie() {
+    for names in [["shot.avi", "shot.mp4"], ["shot.mp4", "shot.avi"]] {
+        let mut fx = Fx::new();
+        fx.comp("/comps/main", t(4.0), 30);
+        for (n, name) in names.into_iter().enumerate() {
+            let movie = fx.file(name, 100_000);
+            let asset = format!("/assets/a{n}");
+            fx.asset(&asset, "footage", &movie);
+            let layer = format!("/comps/main/layers/l{n}");
+            fx.layer(&layer, &asset, (t(0.0), t(2.0)));
+        }
+        fx.project.save().unwrap();
+        let trimmer = Mp4Trimmer;
+        let source = PackSource::project(&fx.project).with_trimmer(&trimmer);
+        let baez = fx.root.join("n.baez");
+        pack(&source, &baez, &Fx::options(0), WriteOptions::default()).unwrap();
+        let folder = fx.root.join("collected");
+        collect_files(&source, &folder.join("Film.bae"), &Fx::options(0)).unwrap();
+        let packed = PackageReader::open(&baez).unwrap();
+        for (n, name) in names.into_iter().enumerate() {
+            let entry = |project: &Project| {
+                let asset = project.stage.prim(&p(&format!("/assets/a{n}"))).unwrap();
+                AssetFile::from_prim(&asset).unwrap().relative.unwrap()
+            };
+            let opened = open_project(&baez).unwrap();
+            let at = fx.root.join(format!("out{n}"));
+            packed.extract_entry(&entry(&opened.project), &at).unwrap();
+            assert_eq!(fs::read_to_string(at).unwrap(), name, "in the package");
+            let opened = open_project(folder.join("Film.bae")).unwrap();
+            let at = folder.join(entry(&opened.project).trim_start_matches("../"));
+            assert_eq!(fs::read_to_string(at).unwrap(), name, "in the folder");
+        }
+    }
 }
 
 #[test]
