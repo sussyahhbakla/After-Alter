@@ -16,7 +16,7 @@
 - Windows 10 21H2 及以上 / Windows 11（x64）：安装 Visual Studio Build Tools 的「使用 C++ 的桌面开发」（MSVC 和 Windows SDK）。
 - Linux（x86_64，带 Vulkan 的显卡驱动；X11 和 Wayland 都行）：Debian、Ubuntu 上 `sudo apt install libasound2-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev pkg-config`。
   - 文件窗口走 xdg-desktop-portal，各家桌面都自带，不用 GTK。
-  - 读视频用按需下载的解码组件，和 Windows 是同一批 FFmpeg 8.1；系统里本来就是 FFmpeg 8 的不用下。导出 H.264、HEVC、ProRes 用系统的 `ffmpeg`，没装时开始渲染就会说明怎么装（`BAE_FFMPEG` 可以指定别的）。
+  - 读视频的 FFmpeg 库（8 或 9）按这个顺序找，用第一套完整的：`BAE_FFMPEG` 指定的、按需下载的解码组件（和 Windows 是同一批 FFmpeg 8.1）、程序旁边的 `ffmpeg/lib`（安装包自带）、系统里的。要支持新的大版本，先跑 `BAE_FFMPEG_INCLUDE=<它的头文件夹> cargo test -p bae-media --lib -- --ignored the_structures_are`，通过了再加进 `component/ffi.rs` 的 `MAJORS`。导出 H.264、HEVC、ProRes 用系统的 `ffmpeg`，没装时开始渲染就会说明怎么装（`BAE_FFMPEG` 可以指定别的）。
 
 ## 常用命令
 

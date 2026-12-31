@@ -1,7 +1,8 @@
 FFmpeg optional decoder
 
 BAE uses the following optional shared libraries from the FFmpeg project.
-These libraries are installed separately and are not included in BAE.
+These libraries are installed separately and are not included in BAE, except
+in Linux packages that have them in the folder ffmpeg beside the program.
 
 libavformat, libavcodec, libavutil and libswresample
 Copyright (c) the FFmpeg developers
@@ -12,7 +13,7 @@ https://www.gnu.org/licenses/old-licenses/lgpl-2.1.html
 The component includes LICENSE.txt. Users may replace the dynamic libraries
 with ABI-compatible versions and debug their own modifications.
 
-Windows x64 shared build and corresponding build scripts and sources
+Windows x64 and Linux shared builds and corresponding build scripts and sources
 https://github.com/BtbN/FFmpeg-Builds/releases/tag/autobuild-2026-11-30-12-45
 https://github.com/BtbN/FFmpeg-Builds
 https://github.com/FFmpeg/FFmpeg/tree/release/8.1

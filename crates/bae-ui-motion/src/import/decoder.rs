@@ -228,7 +228,7 @@ impl DecoderDialog {
                 ));
             }
             if cfg!(target_os = "linux") {
-                ui.label(tr("Or install FFmpeg 8 with your package manager (CachyOS, Arch: sudo pacman -S ffmpeg), then click Retry."));
+                ui.label(tr("Or install FFmpeg 8 or 9 with your package manager (CachyOS, Arch: sudo pacman -S ffmpeg), then click Retry."));
             } else if let Some(path) = component::directory() {
                 let (folder, files) = match cfg!(windows) {
                     true => (
