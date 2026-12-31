@@ -691,6 +691,30 @@ const ZH: &[(&str, &str)] = &[
         "找到 {n} 个脚本放在 Plug-ins 文件夹里，请移到 Scripts 文件夹。",
     ),
     (crate::misplaced::OPEN, "打开文件夹"),
+    // Keys that KDE keeps for itself (Linux)
+    (
+        "KDE keeps one of BAE's keyboard shortcuts for itself",
+        "BAE 有 1 个快捷键被 KDE 占用",
+    ),
+    (
+        "KDE keeps {n} of BAE's keyboard shortcuts for itself",
+        "BAE 有 {n} 个快捷键被 KDE 占用",
+    ),
+    ("Show Which", "看看是哪些"),
+    (
+        "These keys do not reach BAE, because KDE uses them itself:",
+        "KDE 自己要用这些键，所以它们到不了 BAE：",
+    ),
+    (
+        "{keys}: {command}. KDE has “{use}” there.",
+        "{keys}：{command}。KDE 用它来做“{use}”。",
+    ),
+    (" {keys} does the same.", "按 {keys} 也一样。"),
+    (
+        "To have them in BAE, take them from KDE in its System Settings > Keyboard > Shortcuts, or give the commands other keys in Edit > Keyboard Shortcuts.",
+        "想在 BAE 里用这些键，请到 KDE 的“系统设置 > 键盘 > 快捷键”里把它们去掉，或者在“编辑 > 键盘快捷键”里给这些命令换别的键。",
+    ),
+    ("Open System Settings", "打开系统设置"),
     // Plug-ins that could not be loaded: the line and the box behind it
     (crate::plugin_failures::ONE, "1 个插件没能载入"),
     (crate::plugin_failures::MANY, "{n} 个插件没能载入"),

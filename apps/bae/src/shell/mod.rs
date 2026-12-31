@@ -35,6 +35,8 @@ mod font_changes;
 mod for_script;
 #[cfg(any(target_os = "macos", windows, test))]
 mod import_options;
+#[cfg(target_os = "linux")]
+mod kde_keys;
 mod leaving;
 #[cfg(target_os = "macos")]
 mod mac_cursor;
@@ -78,6 +80,10 @@ mod win_save;
 #[cfg(windows)]
 mod win_stuck;
 mod window_state;
+#[cfg(target_os = "linux")]
+pub(crate) mod window_system;
+#[cfg(target_os = "linux")]
+mod x11;
 
 #[cfg(any(target_os = "macos", windows))]
 pub(crate) use dialogs::in_a_window;
@@ -354,6 +360,9 @@ enum UserEvent {
     Updates,
     /// Plug-ins and scripts lie where BAE does not look for them.
     Misplaced(crate::misplaced::Misplaced),
+    /// The keys that KDE has, and those that were told before.
+    #[cfg(target_os = "linux")]
+    KdeKeys(Vec<kde_keys::Held>, String),
     /// The plug-in and script folders were read, or searched again (Preferences).
     Folders(crate::folders::Told),
     AexDialog(Box<Result<bae_aex::effect::dialog::Changes, String>>),
@@ -581,6 +590,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         use winit::platform::windows::EventLoopBuilderExtWindows as _;
         builder.with_msg_hook(win_keys::hook());
     }
+    #[cfg(target_os = "linux")]
+    window_system::choose(&mut builder, &prefs.current());
     let event_loop = match builder.build() {
         Ok(event_loop) => event_loop,
         Err(error) => {
@@ -597,6 +608,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             return ExitCode::FAILURE;
         }
     };
+    #[cfg(target_os = "linux")]
+    window_system::chosen(&event_loop);
     let proxy = event_loop.create_proxy();
     #[cfg(any(target_os = "macos", windows))]
     {
@@ -928,6 +941,10 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         plugin_failures: Default::default(),
         dismissed_plugin_waits: Default::default(),
         misplaced: None,
+        #[cfg(target_os = "linux")]
+        kde_keys: None,
+        #[cfg(target_os = "linux")]
+        kde_keys_to_tell: false,
         unlike_illustrator: Default::default(),
         collab_client: None,
         #[cfg(any(target_os = "macos", windows))]
@@ -982,6 +999,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         crate::file_association::register_open_with();
         if let Some(dirs) = shell.app.resource::<AppDirs>() {
             look_for_misplaced(shell.proxy.clone(), dirs.clone());
+            #[cfg(target_os = "linux")]
+            kde_keys::look(shell.proxy.clone(), dirs.clone());
         }
         shell.start_agent_endpoint();
         shell.start_illustrator_link();
@@ -1185,6 +1204,11 @@ struct Shell {
     dismissed_plugin_waits: crate::plugin_waits::Dismissed,
     /// Plug-ins and scripts in the wrong place that the user was not told of yet.
     misplaced: Option<crate::misplaced::Misplaced>,
+    /// Keys of BAE's that KDE has, and whether that is still to be told.
+    #[cfg(target_os = "linux")]
+    kde_keys: Option<kde_keys::Taken>,
+    #[cfg(target_os = "linux")]
+    kde_keys_to_tell: bool,
     unlike_illustrator: crate::unlike_illustrator::UnlikeIllustrator,
     /// This installation's ID in shared folders (read when first sharing).
     collab_client: Option<bae_sync::ClientId>,
@@ -1389,9 +1413,19 @@ impl Shell {
             let (title, _) = menu::native_themes(bae_ui::theme::is_light());
             with_exe_icon(attributes.with_theme(Some(title)))
         };
+        #[cfg(target_os = "linux")]
+        let attributes = window_system::named(attributes);
         let window = event_loop
             .create_window(attributes)
             .context("cannot create the main window")?;
+        #[cfg(target_os = "linux")]
+        {
+            x11::set_icon(&window);
+            // winit asks for it before there is a window to be seen, when nobody listens.
+            if self.window_state.maximized {
+                x11::maximize(&window);
+            }
+        }
         Ok(Arc::new(window))
     }
 
@@ -1556,7 +1590,7 @@ impl Shell {
             Some(gpu.limits().max_texture_dimension_2d as usize),
         );
         let mut viewport_info = egui::ViewportInfo::default();
-        egui_winit::update_viewport_info(&mut viewport_info, &egui_ctx, &window, true);
+        floating::look_at(&mut viewport_info, &egui_ctx, &window, None, true);
         let mut renderer = UiRenderer::new(&gpu, surface.sdr_format());
         renderer.set_output(&gpu, surface.format(), surface.color_space());
         bae_ui_motion::set_extended_display(extended_display(surface.color_space()));
@@ -1749,6 +1783,8 @@ impl Shell {
                     self.autosave.forget(std::path::Path::new(path));
                 }
             }
+            #[cfg(target_os = "linux")]
+            id @ (kde_keys::SHOW | kde_keys::SETTINGS) => self.run_kde_keys(id),
             crate::misplaced::SHOW => {
                 self.set_notice(String::new());
                 if let Some(folder) = inv.params.get("path").and_then(|p| p.as_str()) {
@@ -4720,6 +4756,8 @@ impl Shell {
         self.show_plugin_notices();
         self.show_waiting_plugins();
         self.show_misplaced();
+        #[cfg(target_os = "linux")]
+        self.show_kde_keys();
         self.show_undrawn_layer();
         self.show_gpu_memory_notice();
         self.show_storage_notice();
@@ -4737,10 +4775,11 @@ impl Shell {
         let frame_start = Instant::now();
         tracing::trace!(frame = view.status.frames, "redraw");
 
-        egui_winit::update_viewport_info(
+        floating::look_at(
             &mut view.viewport_info,
             &view.egui_ctx,
             &view.window,
+            None,
             false,
         );
         // The panel under files that are dragged over the window shows that it takes them.
@@ -4834,7 +4873,7 @@ impl Shell {
         }
         let heard = self.heard.take();
         let before_ui = Instant::now();
-        bae_ui::keymap::note_presses(&view.egui_ctx, &input.events);
+        bae_ui::keymap::note_presses(&view.egui_ctx, &input);
         #[cfg(any(target_os = "macos", windows))]
         let cep_frame = self.app.resource::<Arc<crate::cep::Frame>>().cloned();
         #[cfg(any(target_os = "macos", windows))]
@@ -4976,6 +5015,12 @@ impl Shell {
                 .iter()
                 .any(|c| matches!(c, egui::ViewportCommand::CancelClose));
             let mut actions = Vec::new();
+            #[cfg(target_os = "linux")]
+            let fills = |on| (root.commands).contains(&egui::ViewportCommand::Fullscreen(on));
+            #[cfg(target_os = "linux")]
+            if fills(true) {
+                self.window_state = WindowState::capture(&view.window, &self.window_state);
+            }
             egui_winit::process_viewport_commands(
                 &view.egui_ctx,
                 &mut view.viewport_info,
@@ -4983,6 +5028,10 @@ impl Shell {
                 &view.window,
                 &mut actions,
             );
+            #[cfg(target_os = "linux")]
+            if fills(false) {
+                self.window_state.put_back(&view.window);
+            }
             close_requested = !cancel
                 && view
                     .viewport_info
@@ -5032,6 +5081,15 @@ impl Shell {
                     proxy: self.proxy.clone(),
                 },
             );
+        }
+
+        #[cfg(target_os = "linux")]
+        if self
+            .floats
+            .borrow_mut()
+            .main_window_is_typed_in(&view.egui_ctx)
+        {
+            view.window.focus_window();
         }
 
         // The same of floating windows: what each shows and who asked.
@@ -5738,7 +5796,10 @@ fn feed_event(
 /// (`bae_ui::dock::set_screens`); on Windows in those of the main window, whose
 /// scale is `main` (`floating::desktop_unit`).
 fn screens(event_loop: &ActiveEventLoop, main: f64, zoom: f32) -> Vec<egui::Rect> {
-    let scale = |own| if cfg!(windows) { main } else { own };
+    let scale = |own| match floating::PLACED_IN_PIXELS {
+        true => main,
+        false => own,
+    };
     event_loop
         .available_monitors()
         .map(|m| screen_rect(m.position(), m.size(), scale(m.scale_factor()), zoom))
@@ -6241,6 +6302,8 @@ impl ApplicationHandler<UserEvent> for Shell {
             UserEvent::Sync | UserEvent::AexScript => {}
             // Said by the idle time that is next, or when nothing else is.
             UserEvent::Misplaced(found) => self.misplaced = Some(found),
+            #[cfg(target_os = "linux")]
+            UserEvent::KdeKeys(held, told) => self.kde_keys_read(&held, &told),
             UserEvent::AepDefault(state) => {
                 self.workspace.set_aep_default(&state);
                 self.request_redraw();
