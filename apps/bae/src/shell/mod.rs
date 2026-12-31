@@ -33,6 +33,7 @@ mod floating;
 #[cfg(any(target_os = "macos", windows))]
 mod font_changes;
 mod for_script;
+pub(crate) mod given;
 #[cfg(any(target_os = "macos", windows, test))]
 mod import_options;
 mod leaving;
@@ -706,8 +707,11 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     // `bae <project>`: open it now. One project at a time, like AE.
     let mut startup_error = None;
     let settings = prefs.current();
-    // (A preset, a plug-in or footage comes in once the window is there.)
-    let given_project = (global.open.iter()).find(|p| is_project(p) || !p.is_file());
+    // (A preset, a plug-in or footage comes in once the window is there. A smoke test ends with an
+    // error where a file is missing.)
+    let given_project = (global.open.iter()).find(|p| {
+        given::is_project(p) || p.is_dir() || global.smoke_test.is_some() && !p.is_file()
+    });
     let startup = given_project.map(|p| p.as_path()).or_else(|| {
         if global.safe_mode {
             None
@@ -719,7 +723,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     // Project, on a worker once the window is up.
     let startup_ae = given_project
         .filter(|p| files::opens_as_ae(p))
-        .map(|p| open_files_invocation(std::slice::from_ref(p)));
+        .map(|p| given::open(p));
     if let Some(path) = startup.filter(|_| startup_ae.is_none()) {
         if global.open.len() > 1 {
             tracing::warn!("only the first project is opened: {}", path.display());
@@ -941,11 +945,14 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         #[cfg(any(target_os = "macos", windows))]
         cep_last_caught: Default::default(),
     };
-    shell.pending.extend(startup_ae.flatten());
-    if given_project.is_none() && !global.open.is_empty() {
+    if let Some(project) = given_project {
+        let opens = startup_ae.as_ref().is_none_or(Option::is_some);
+        shell.tell_not_opened(given::beside(project, &global.open, opens));
+    } else if !global.open.is_empty() {
         let paths = global.open.iter().map(std::path::absolute);
         shell.given(&paths.filter_map(Result::ok).collect::<Vec<_>>());
     }
+    shell.pending.extend(startup_ae.flatten());
     shell.workspace.updates = updates.map(|mut updates| {
         updates.plug_ins = shell.app.resource::<Arc<bae_ui_market::Service>>().cloned();
         updates
@@ -3426,12 +3433,21 @@ impl Shell {
 
     /// The user gave BAE files from outside.
     fn given(&mut self, paths: &[std::path::PathBuf]) {
+        let (commands, told) = given::sorted(paths, self.app.resources());
         // Home goes now, not a frame later.
-        if !paths.is_empty() {
+        if !commands.is_empty() {
             self.workspace.project_opening();
         }
-        let given = open_paths_invocations(paths, self.app.resources());
-        self.pending.extend(given);
+        self.pending.extend(commands);
+        self.tell_not_opened(told);
+    }
+
+    fn tell_not_opened(&mut self, told: Option<String>) {
+        if let Some(text) = told {
+            let alert = Alert::ok(AlertKind::Warning, text);
+            self.workspace.alert(PendingAlert::new(alert));
+            self.request_redraw();
+        }
     }
 
     /// The file at `path` is the open project now ([`crate::autosave::AutoSave::opened`]).
@@ -5937,48 +5953,6 @@ fn told_once(error: &anyhow::Error) -> String {
         }
     }
     told
-}
-
-/// Whether the file opens as a project, by its name.
-fn is_project(p: &std::path::Path) -> bool {
-    p.extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case("bae") || ext.eq_ignore_ascii_case("baez"))
-        || p.file_name().is_some_and(|n| n == "project.json")
-        || crate::files::opens_as_ae(p)
-}
-
-/// What becomes of files given to BAE from outside (a double click, the command line, a later
-/// launch): the first project opens, else every file comes in as what it is.
-pub(crate) fn open_paths_invocations(
-    paths: &[std::path::PathBuf],
-    resources: &bae_app::Resources,
-) -> Vec<Invocation> {
-    use bae_ui_motion::actions::ids::{APPLY_PRESET, IMPORT_FILE};
-    // A project opens (an After Effects one too, as in AE).
-    if let Some(project) = paths.iter().find(|p| is_project(p)) {
-        let open = open_files_invocation(std::slice::from_ref(project));
-        return open.into_iter().collect();
-    }
-    let mut rest = paths.to_vec();
-    let mut all = Vec::new();
-    // A plug-in is installed.
-    if let Some(market) = resources.get::<Arc<bae_ui_market::Service>>() {
-        let packages = rest.extract_if(.., |p| bae_ui_market::is_package(p));
-        all.extend(bae_ui_market::install(market, packages.collect()));
-    }
-    // An animation preset goes onto the selected layers, or onto a new one.
-    // (A name that is no text is said as well as it can be: `json!` would panic.)
-    for preset in rest.extract_if(.., |p| bae_ui_motion::is_preset_file(p)) {
-        let params = serde_json::json!({ "path": preset.to_string_lossy(), "new_layer": true });
-        all.push(Invocation::with_params(APPLY_PRESET, params));
-    }
-    // Other files are imported.
-    if !rest.is_empty() {
-        let rest: Vec<_> = rest.iter().map(|p| p.to_string_lossy()).collect();
-        let params = serde_json::json!({ "paths": rest });
-        all.push(Invocation::with_params(IMPORT_FILE, params));
-    }
-    all
 }
 
 pub(crate) fn open_files_invocation(paths: &[std::path::PathBuf]) -> Option<Invocation> {

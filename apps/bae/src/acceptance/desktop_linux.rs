@@ -16,10 +16,11 @@ fn no_surprises(h: &Ui) {
 
 /// What is given from outside (a double click, the command line) comes in as what it is: a preset
 /// goes onto the selected layer, or onto a new one, a plug-in's package is installed, and only
-/// the rest is footage. With a project among them that opens, and nothing else.
+/// the rest is footage. With a project among them that opens, and nothing else. What does not come
+/// in is named, with the reason.
 #[test]
 fn files_from_outside_are_taken_for_what_they_are() {
-    use crate::shell::open_paths_invocations;
+    use crate::shell::given::sorted;
     use bae_ui_motion::actions::ids::{APPLY_PRESET, IMPORT_FILE};
 
     let tmp = tempfile::tempdir().unwrap();
@@ -28,14 +29,16 @@ fn files_from_outside_are_taken_for_what_they_are() {
     let preset = dir.join("模糊 预设.FFX");
     fs::copy(samples.join("effects.ffx"), &preset).unwrap();
     let (picture, package) = (dir.join("图片 1.png"), dir.join("Not one.baeplugin"));
+    fs::write(&picture, "no picture").unwrap();
     fs::write(&package, "no plug-in").unwrap();
-    let ids = |h: &Ui, paths: &[&PathBuf]| -> Vec<String> {
+    let becomes = |h: &Ui, paths: &[&PathBuf]| -> (Vec<String>, Option<String>) {
         let paths: Vec<_> = paths.iter().map(|p| (*p).clone()).collect();
-        let all = open_paths_invocations(&paths, h.state().app.resources());
-        all.into_iter().map(|inv| inv.id).collect()
+        let (all, told) = sorted(&paths, h.state().app.resources());
+        (all.into_iter().map(|inv| inv.id).collect(), told)
     };
     let give = |h: &mut Ui, path: &PathBuf| {
-        let all = open_paths_invocations(std::slice::from_ref(path), h.state().app.resources());
+        let (all, told) = sorted(std::slice::from_ref(path), h.state().app.resources());
+        assert_eq!(told, None);
         for inv in all {
             h.state_mut().invoke(inv);
         }
@@ -81,17 +84,50 @@ fn files_from_outside_are_taken_for_what_they_are() {
     no_surprises(&h);
 
     let market = bae_ui::Invocation::plugin_market().id;
-    let all = ids(&h, &[&picture, &preset, &package]);
-    assert_eq!(all, [market.as_str(), APPLY_PRESET, IMPORT_FILE]);
-    let project = dir.join("Film.bae");
-    let all = ids(&h, &[&picture, &preset, &project, &package]);
-    assert_eq!(all, [ids::OPEN_PROJECT]);
+    let all = becomes(&h, &[&picture, &preset, &package]);
+    let commands = [market, APPLY_PRESET.into(), IMPORT_FILE.into()].to_vec();
+    assert_eq!(all, (commands, None));
 
-    // A name that is no text (an old archive's) does no harm: it is reported as not found.
-    let odd = dir.join(std::ffi::OsStr::from_bytes(b"\xcd\xbc.png"));
-    assert_eq!(ids(&h, &[&odd]), [IMPORT_FILE]);
-    let odd = dir.join(std::ffi::OsStr::from_bytes(b"\xcd\xbc.ffx"));
-    assert_eq!(ids(&h, &[&odd]), [APPLY_PRESET]);
+    // One project opens, there or not: a message of its own says that it is not.
+    let project = dir.join("Film.bae");
+    let open = vec![ids::OPEN_PROJECT.to_owned()];
+    let alone = becomes(&h, &[&project]);
+    assert_eq!(alone, (open.clone(), None));
+    let (gone, second) = (dir.join("Gone.ffx"), dir.join("Film 2.aep"));
+    fs::write(&second, "").unwrap();
+    let paths = [&picture, &gone, &project, &package, &second];
+    let (commands, told) = becomes(&h, &paths);
+    assert_eq!(commands, open);
+    let bullets = |files: &[&PathBuf]| -> String {
+        let lines = files.iter().map(|file| format!("\n• {}", file.display()));
+        lines.collect()
+    };
+    let told = told.unwrap();
+    let (missing, left_out) = told.split_once("\n\n").unwrap();
+    assert!(missing.ends_with(&bullets(&[&gone])), "{told}");
+    assert!(
+        left_out.ends_with(&bullets(&[&picture, &package, &second])),
+        "{told}"
+    );
+
+    // What is not there is no wrong format, and the rest comes in.
+    let (commands, told) = becomes(&h, &[&gone, &preset]);
+    assert_eq!(commands, [APPLY_PRESET]);
+    assert_eq!(told.unwrap(), missing);
+    // Nor is one whose name is no text (an old archive's): no command can take that.
+    for (name, comes_in) in [
+        (&b"\xe4\xf6.png"[..], false),
+        (b"\xe4\xf6.ffx", false),
+        (b"\xe4\xf6.aep", false),
+        (b"\xe4\xf6.baeplugin", true),
+    ] {
+        let odd = dir.join(std::ffi::OsStr::from_bytes(name));
+        fs::write(&odd, "").unwrap();
+        let (commands, told) = becomes(&h, &[&odd]);
+        assert_eq!(!commands.is_empty(), comes_in, "{odd:?}: {commands:?}");
+        let named = told.is_some_and(|told| told.ends_with(&bullets(&[&odd])));
+        assert_eq!(named, !comes_in, "{odd:?}");
+    }
 }
 
 /// BAE's project takes no reports of this build. So one is shown to be copied, from the menu and
