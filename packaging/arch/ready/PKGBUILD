@@ -1,0 +1,67 @@
+# Packs a BetterEffects ("BAE") that is built already, from the archive `cargo xtask dist` makes.
+# tools/linux/package.sh does it all: it builds, packs with this and looks at the result. By hand:
+# put BAE-<version>-x86_64-linux.tar.gz beside this file, then `makepkg`.
+pkgname=bettereffects-cachyos
+pkgver=0.2.14
+pkgrel=1
+pkgdesc='Motion graphics and compositing that opens After Effects projects (private build)'
+arch=('x86_64')
+url='https://github.com/FELIXDAD/BetterEffects'
+license=('Apache-2.0' 'LGPL-3.0-or-later')
+depends=(
+  # linked (readelf -d); makepkg adds which version of the library it has to be
+  'glibc' 'libgcc' 'libfontconfig.so' 'libasound.so'
+  # opened while it runs: there is no window without them
+  'vulkan-icd-loader' 'vulkan-driver'
+  'wayland' 'xorg-xwayland' 'libxkbcommon' 'libxkbcommon-x11'
+  'libx11' 'libxcb' 'libxcursor' 'libxi'
+  # dialogs, messages, links, icons and file types
+  'dbus' 'xdg-desktop-portal' 'kdialog' 'xdg-utils' 'hicolor-icon-theme' 'shared-mime-info'
+  # what stands in for Arial, Times New Roman and Courier New, and for signs they do not have
+  'ttf-liberation' 'noto-fonts'
+  # programs it starts, for the plug-in market and for writing movies. (ffmpeg without a version:
+  # BAE brings the libraries that read them, and the system's next FFmpeg must not hold up its
+  # update.)
+  'curl' 'tar' 'xz' 'ffmpeg'
+)
+# What comes along by itself is not named: libice with libsm, glib-networking and
+# gsettings-desktop-schemas with webkit2gtk-4.1.
+optdepends=(
+  'xdg-desktop-portal-kde: file dialogs in Plasma'
+  'pipewire-alsa: sound through PipeWire'
+  'pipewire-pulse: sound through PipeWire'
+  'noto-fonts-cjk: Chinese, Japanese and Korean text'
+  'noto-fonts-emoji: emoji in text layers'
+  'ttf-dejavu: more signs in text layers'
+  'ttf-carlito: stands in for Calibri'
+  'ttf-caladea: stands in for Cambria'
+  'libheif: HEIC and AVIF pictures'
+  'libsm: the question about unsaved work when you log out'
+  'webkit2gtk-4.1: panels of After Effects extensions'
+)
+# (Finished: the program has no symbols any more, and FFmpeg's libraries stay as they were signed off.)
+options=('!strip' '!debug' '!lto')
+_folder="BAE-${pkgver%%.r*}-x86_64-linux"
+source=("$_folder.tar.gz")
+sha256sums=('SKIP')
+
+package() {
+  cd "$srcdir/$_folder"
+  local program="$pkgdir/usr/lib/bae" licenses="$pkgdir/usr/share/licenses/$pkgname"
+  install -d "$program" "$licenses" "$pkgdir/usr/bin"
+  local it
+  for it in *; do
+    case "$it" in
+      LICENSE | ThirdPartyNotices) cp -a --no-preserve=ownership "$it" "$licenses/" ;;
+      share) cp -a --no-preserve=ownership share/. "$pkgdir/usr/share/" ;;
+      # Only of use where there is no pacman. What the user adds goes into the home folder.
+      install.sh | README.md | plugins | Plug-ins | Scripts) ;;
+      *) cp -a --no-preserve=ownership "$it" "$program/" ;;
+    esac
+  done
+  for it in ffmpeg/*.txt; do
+    [[ ! -e $it ]] || ln -s "../../../lib/bae/$it" "$licenses/FFmpeg-${it#ffmpeg/}"
+  done
+  ln -s ../lib/bae/bae "$pkgdir/usr/bin/bae"
+  chmod -R u=rwX,go=rX "$pkgdir/usr"
+}

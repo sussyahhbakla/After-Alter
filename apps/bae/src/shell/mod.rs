@@ -5924,6 +5924,18 @@ fn double_click_distance() -> Option<f32> {
 /// How often the window redraws while agents' tool calls run.
 const AGENT_REDRAW: Duration = Duration::from_millis(33);
 
+/// What the error and its causes say, each once: some name their cause themselves.
+fn told_once(error: &anyhow::Error) -> String {
+    let mut told = String::new();
+    for cause in error.chain().map(ToString::to_string) {
+        if !told.contains(&cause) {
+            told += if told.is_empty() { "" } else { ": " };
+            told += &cause;
+        }
+    }
+    told
+}
+
 /// Whether the file opens as a project, by its name.
 fn is_project(p: &std::path::Path) -> bool {
     p.extension()
@@ -6056,7 +6068,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             }
             Err(error) => {
                 if self.smoke.is_none() {
-                    self.last_words = Some(format!("{}\n\n{error:#}", tr(NO_CARD)));
+                    self.last_words = Some(format!("{}\n\n{}", tr(NO_CARD), told_once(&error)));
                 }
                 self.fail(event_loop, &error);
             }
