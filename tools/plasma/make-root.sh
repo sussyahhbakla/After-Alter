@@ -96,6 +96,7 @@ outer() {
   ( cd "$scratch/deb"; apt-get download sway libwlroots12t64 libdisplay-info1 libliftoff0 libxcb-ewmh2 )
   local d; for d in "$scratch"/deb/*.deb; do dpkg-deb -x "$d" "$P/outer"; done
   rm -rf "$scratch/deb"
+  cc -shared -fPIC -O2 -Wall -o "$P/outer/frame-number.so" "$here/outer/frame-number.c"
 }
 
 # KWin is linked to the libdisplay-info of its own image's base; with the older base alone it does not start.

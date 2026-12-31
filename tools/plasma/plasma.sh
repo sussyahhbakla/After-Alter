@@ -136,6 +136,7 @@ start)
   { cat "$here/outer/sway.conf"; echo "output X11-1 mode $size scale $scale"; } >"$short/sway.conf"
   launch outer env -i PATH="$P/outer/usr/bin:/usr/bin:/bin" LANG=C.UTF-8 HOME="$short" XDG_RUNTIME_DIR="$short" DISPLAY="$(cat "$state/display")" \
     LD_LIBRARY_PATH="$P/outer/usr/lib/x86_64-linux-gnu" SWAYSOCK="$short/ipc" WLR_BACKENDS=x11 WLR_RENDERER=pixman \
+    LD_PRELOAD="$P/outer/frame-number.so" \
     "$P/outer/usr/bin/sway" -c "$short/sway.conf"
   for _ in $(seq 100); do [[ -S "$short/wayland-1" ]] && break; sleep 0.1; done
   [[ -S "$short/wayland-1" ]] || { tail -20 "$state/logs/outer.log"; "$0" stop; die "sway did not start"; }
@@ -193,9 +194,6 @@ scale)
   system >/dev/null || die "no session here (state folder $state): plasma.sh start"
   outer output X11-1 scale "$1"; sleep 0.3
   fit "$1"
-  # The task bar follows, but the wallpaper's window keeps its old picture here: begin it anew.
-  user systemctl --user restart plasma-plasmashell.service
-  user /opt/testbed/windows.py --wait-desktop 60
   ;;
 no-hdr)
   user python3 -c '

@@ -1,7 +1,7 @@
 #!/usr/bin/python3
 """windows.py [--all] [--json] [--scale] [--wait-desktop SECONDS]: the windows KWin knows, the front one first.
 
-Loads windows.js into KWin, which sends the list back over the session bus."""
+--scale prints only the screen's scale. Loads windows.js into KWin, which sends its answer back over the session bus."""
 import json
 import os
 import sys
@@ -15,7 +15,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 
 
 def ask(bus):
-    """What windows.js says, or None."""
+    """What windows.js says: the scale and the windows, from the lowest to the highest. No windows: KWin did not answer."""
     loop, got = GLib.MainLoop(), []
 
     def call(_bus, _sender, _path, _interface, _method, args, answer):
@@ -39,7 +39,8 @@ def ask(bus):
     finally:
         bus.unregister_object(obj)
         Gio.bus_unown_name(own)
-    return json.loads(got[0]) if got else None
+    answer = json.loads(got[0]) if got else {"scale": 0, "windows": []}
+    return answer["scale"], answer["windows"]
 
 
 def table(windows, everything):
@@ -72,7 +73,7 @@ def main():
         end = time.time() + float(args[args.index("--wait-desktop") + 1])
         while time.time() < end:
             try:
-                windows = ask(bus) or []
+                _, windows = ask(bus)
             except GLib.Error:
                 windows = []
             mine = [w for w in windows if w["resourceClass"] == "plasmashell"]
@@ -80,12 +81,12 @@ def main():
                 return 0
             time.sleep(0.5)
         return 1
-    windows = ask(bus)
-    if windows is None:
+    scale, windows = ask(bus)
+    if not scale:
         print("KWin does not answer", file=sys.stderr)
         return 1
     if "--scale" in args:
-        print(*{f'{w["scale"]:g}' for w in windows if w["desktopWindow"]})
+        print(f"{scale:g}")
     elif "--json" in args:
         print(json.dumps(windows, indent=1, ensure_ascii=False))
     else:

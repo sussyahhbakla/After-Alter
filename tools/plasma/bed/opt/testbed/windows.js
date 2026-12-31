@@ -21,4 +21,5 @@ for (var i = 0; i < all.length; i++) {
   o.output = w.output ? w.output.name : null;
   out.push(o);
 }
-callDBus("org.testbed.Windows", "/", "org.testbed.Windows", "take", JSON.stringify(out));
+callDBus("org.testbed.Windows", "/", "org.testbed.Windows", "take",
+  JSON.stringify({ scale: workspace.screens[0].devicePixelRatio, windows: out }));

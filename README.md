@@ -27,8 +27,10 @@ Beside them a real Plasma 6 to test on (`port/packages/plasma.md`, `tools/plasma
 needs, and how to merge. In short: the first round, then `leaving`, then a first package tried on Plasma 6; after it `frames`,
 `hwvideo`, `input`, `drops`, `panels`, `tests`, `manual` step 2, and an independent review.
 
-**Waiting for the owner's yes:** After Effects plug-ins (`.aex`) through Wine. The permission check of the session (auto
-mode) refused it; do not start it without that yes.
+**After Effects plug-ins (`.aex`) through Wine:** the owner said yes on 31 December ("Yeah, build plugin support."), after the permission
+check of the session (auto mode) had refused it. Task sheet `port/packages/aex.md` (with the limits of what they agreed to), script
+`port/aex.js`: foundation on `work/aex`, then `aex-install`, `aex-windows` and `aex-real` at the same time, put together, checked, repaired.
+It is not needed for the first version the owner installs; it comes in as soon as it is good.
 
 ## To go on from here on another machine
 
