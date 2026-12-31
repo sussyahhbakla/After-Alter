@@ -59,6 +59,36 @@ pub(super) fn chinese(collection: &mut Collection) -> Option<FamilyId> {
     named(collection, CHINESE)
 }
 
+/// Those of `letters` that a font lacks: all when it cannot be read.
+fn lacking(
+    collection: &mut Collection,
+    cache: &mut SourceCache,
+    id: FamilyId,
+    letters: &[char],
+) -> Vec<char> {
+    let family = collection.family(id);
+    let font = family.as_ref().and_then(|family| family.default_font());
+    let file = font.and_then(|font| Some((font.load(Some(cache))?, font.charmap_index())));
+    let map = file
+        .as_ref()
+        .and_then(|(data, map)| map.charmap(data.as_ref()));
+    let has = |letter| {
+        let glyph = map.as_ref().and_then(|map| map.map(letter));
+        glyph.is_some_and(|glyph| glyph != 0)
+    };
+    letters.iter().copied().filter(|c| !has(*c)).collect()
+}
+
+/// Whether the font for Chinese writes Japanese and Korean as well, as Noto Sans CJK does: then
+/// there is none to look for.
+pub(super) fn writes_all_three(
+    collection: &mut Collection,
+    cache: &mut SourceCache,
+    chinese: Option<FamilyId>,
+) -> bool {
+    chinese.is_some_and(|id| lacking(collection, cache, id, &['か', 'カ', '・', '한']).is_empty())
+}
+
 /// As many of the fonts in [`SIGNS`] as it takes to have all of [`NEEDED`], and the one with emoji.
 pub(super) fn signs(
     collection: &mut Collection,
@@ -68,22 +98,16 @@ pub(super) fn signs(
     let mut needed: Vec<char> = NEEDED.chars().collect();
     let mut found = Vec::new();
     for name in SIGNS {
-        let Some(family) = collection.family_by_name(name) else {
+        let Some(id) = named(collection, &[name]) else {
             continue;
         };
-        let font = family.default_font();
-        let file = font.and_then(|font| Some((font.load(Some(cache))?, font.charmap_index())));
-        let map = file
-            .as_ref()
-            .and_then(|(data, map)| map.charmap(data.as_ref()));
-        let Some(map) = map else { continue };
-        let before = needed.len();
-        needed.retain(|sign| map.map(*sign).is_none_or(|glyph| glyph == 0));
-        if needed.len() < before
+        let left = lacking(collection, cache, id, &needed);
+        if left.len() < needed.len()
             && let Some(slot) = slots.next()
         {
-            found.push((slot, Some(family.id())));
+            found.push((slot, Some(id)));
         }
+        needed = left;
     }
     // (Without any the log says so.)
     if found.is_empty() {
@@ -163,6 +187,24 @@ mod tests {
             ("\u{fffd}[General", None),
         ] {
             assert_eq!(font_of(settings).as_deref(), font, "{settings:?}");
+        }
+    }
+
+    /// A font for Chinese alone leaves Japanese and Korean to others.
+    #[test]
+    fn a_font_says_what_it_lacks() {
+        let file = include_bytes!("../../../bae-text/tests/fonts/lacking.ttc");
+        let mut fonts = Collection::new(fontique::CollectionOptions {
+            shared: false,
+            system_fonts: false,
+        });
+        fonts.register_fonts(file.to_vec().into(), None);
+        let mut cache = SourceCache::default();
+        let chinese = named(&mut fonts, &["BAEFixtureChinese"]).unwrap();
+        let left = lacking(&mut fonts, &mut cache, chinese, &['山', '那', '边']);
+        assert_eq!(left, ['那']);
+        for font in [Some(chinese), None] {
+            assert!(!writes_all_three(&mut fonts, &mut cache, font));
         }
     }
 

@@ -5717,7 +5717,7 @@ impl Builder<'_, '_> {
         let mut h = FxHasher::default();
         "matte".hash(&mut h);
         matte_layer.path.hash(&mut h);
-        matte_layer.hash_content(&mut h, Some(self.effects));
+        matte_layer.content_hash().hash(&mut h);
         for v in matte_layer.transform.to_cols_array() {
             v.to_bits().hash(&mut h);
         }
