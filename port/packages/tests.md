@@ -34,3 +34,12 @@ binaries (it downloads them: `make-root.sh`, which was not run again from the st
 
 `check.py` builds areas in portions of twelve test programs and deletes each after it has run where less than 30 GB are free; `tests/pretend_card.c` is gone, `tools/linux/pretend_card` (card `plain`) does its work.
 Still to do here: an area `lint` (`cargo fmt --check`, clippy over the workspace), what else is named above.
+
+## Steps for `tools/linux/tests/window_check.py` and `leaving_check.py` (added 18:55 UTC, from the review of the merged program)
+
+Each was shown by hand and is repaired; without a test it can come back at the next merge:
+- Full-screen preview (`workspaces.json` with `panels.preview.profiles[0].fullscreen = true`, Space, wait for `_NET_WM_STATE_FULLSCREEN`), SIGTERM: `window.json` says `fullscreen` false and the size from before; once more with the window maximized before: `maximized` true.
+- Floating Project panel 300x260, project changed, right-click a composition (its menu is a window of its own), `wmctrl -i -c` on the main window: after a second no override-redirect window of BAE is mapped, and one Esc takes the question away.
+- A stand-in `kdialog` that writes `xwininfo -root -tree` (with `WAYLAND_DISPLAY` set and `XDG_CURRENT_DESKTOP=KDE`): the same menu, keys s, Right, Return: no override-redirect window named "BAE" is mapped while the dialog is there. Ten times: without the repair it passes by chance.
+- A second start without a display (`env -u DISPLAY -u WAYLAND_DISPLAY`) with a chosen graphics card leaves no `graphics-card-trying` in the state folder; a start that is killed while it opens the driver does.
+- `BAE_DEBUG_STAND_STILL='what BAE had open'`, Ctrl+Q, another start with a file: it waits, becomes the one and opens the file; no box.

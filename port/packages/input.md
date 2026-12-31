@@ -40,7 +40,9 @@ Exactly four of KDE's 110 keys clash with BAE's: Ctrl+Alt+T, Alt+`, Alt+Shift+`,
 
 ## From the reports of the first round (added 17:16 UTC, 31 December)
 
-- **Tab in the program's own questions moves a focus nobody sees**: in "Save changes?" three Tabs and Space are "Don't Save", which throws the work away (`dialog.rs`, `alert_button`; seen by the engineer of `session`). Show the focus as a ring as
+- (Repaired by `session`; only look at it once.) **Tab in the program's own questions moves a focus nobody sees**: in "Save changes?" three Tabs and Space are "Don't Save", which throws the work away (`dialog.rs`, `alert_button`; seen by the engineer of `session`). Show the focus as a ring as
   After Effects and Windows do, begin on the first button, Enter = the default button, Space = the one with the ring, Esc = Cancel; a test that presses the keys.
 - A menu that is open stays open when somebody clicks on a task bar that takes no keyboard (minor; found while reading `window`).
 - After playing had just stopped `Home` and `Ctrl+S` were lost once in one of two runs of `tools/linux/tests/window_check.py` (not seen again): look for keys that come in the frame in which the preview ends.
+
+- (Repaired by `session`: a menu that stayed painted behind a file dialog.)
