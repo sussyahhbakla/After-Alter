@@ -11,7 +11,7 @@ a real Plasma session, a pen or a loudspeaker does is still to be seen on the ow
 | Opening After Effects projects (`.aep`) | 271 real projects open. 80 projects were drawn and compared with 143 pictures from After Effects itself: all match |
 | `.aepx` (XML) and `.aet` (templates): open, save, "Save a Copy As XML" | 30 real files; the same project saved in both formats reads the same |
 | Animation presets (`.ffx`) | 59 presets applied to a text and a solid layer, all without an error |
-| Effects | 299 of After Effects' 303 are there. About a thousand pictures from After Effects are compared with every change. 74 effects match almost exactly, 145 differ (many too little to see) or are random, 80 were never compared |
+| Effects | 300 of After Effects' 303 are there. About a thousand pictures from After Effects are compared with every change. 74 effects match almost exactly, 145 differ (many too little to see) or are random, 81 were never compared |
 | Menus | 488 of After Effects' menu commands do the same here, 7 do most of it (see below). 20 commands that open Adobe's services (Bridge, Media Encoder, Dynamic Link …) are grey |
 | Keyboard | 569 of 622 After Effects shortcuts are marked as working in the program's own table, with the Windows keys. Seven more that the table calls missing were pressed and work: 1, 2, 3, 4, 5, 6 and Ctrl+T. All can be changed in Edit > Keyboard Shortcuts |
 | Export | H.264, HEVC and ProRes movies, picture sequences |

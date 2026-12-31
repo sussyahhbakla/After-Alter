@@ -31,6 +31,7 @@ You can read these pages without the internet: press `F1`, or choose `Help > BAE
 - [Everyday work](everyday.md): cut a clip, slow it down, cut out a person, follow something in the picture, steady a shot, work in 3D, fade out the music.
 - [Project files](project-files.md): how to save, where the automatic copies are, how to give a project to somebody, and how to go back to an earlier state.
 - [Keyboard shortcuts](shortcuts.md): the useful ones, by what you want to do, and how to change them.
+- [Repair frames that a jolt has blurred](camera-shake-deblur.md): when somebody has bumped into the camera.
 - [Preview](preview.md): why it plays slowly the first time, and how to speed it up.
 - [Formats](formats.md): which files you can open, and what to choose when you export.
 - [Proxies](proxies.md): small stand-ins for heavy movies.
