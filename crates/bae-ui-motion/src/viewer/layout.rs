@@ -109,8 +109,10 @@ impl CompositionViewer {
             painter.rect_filled(frame, 0.0, Color32::from_rgb(to(c[0]), to(c[1]), to(c[2])));
             // Its grid and safe areas: the shared View menu toggles, or its own.
             let opts = views.options_of(i).unwrap_or(shared);
-            if self.gpu.is_some() && self.extra_gpu[i].is_none() {
-                self.extra_gpu[i] = GpuPreview::new(cx.resources, ui.ctx());
+            let gpu = &mut self.extra_gpu[i];
+            gpu.take_if(|gpu| !gpu.is_current(cx.resources));
+            if self.gpu.is_some() && gpu.is_none() {
+                *gpu = GpuPreview::new(cx.resources, ui.ctx());
             }
             if let Some(img) = self.extra_gpu[i].as_mut().and_then(|g| {
                 g.never_waits = true;

@@ -492,7 +492,7 @@ pub struct Workspace {
     /// Home waits for Crash Repair Options.
     start_after_crash_repair: bool,
     /// Home's Recent list, read when Home opens.
-    home_rows: Option<Vec<super::home::Row>>,
+    home_projects: Option<crate::recent::Projects>,
     /// The After Effects whose settings Home offers to import, once looked for.
     ae_to_offer: Option<Option<String>>,
     /// A project is open or being opened / imported: Home no longer shows.
@@ -546,6 +546,11 @@ impl PendingAlert {
 }
 
 impl Workspace {
+    /// Whether the window filled the screen before the preview that does it now.
+    pub fn fullscreen_before_preview(&self) -> Option<bool> {
+        self.fullscreen_before_preview
+    }
+
     fn import_error(path: &std::path::Path, reason: &str) -> String {
         if crate::files::is_ae_project(path) {
             crate::files::open_error(path, &anyhow::anyhow!("{reason}"))
@@ -602,7 +607,7 @@ impl Workspace {
             crash_repair: None,
             graphics_cards: Default::default(),
             start_after_crash_repair: false,
-            home_rows: None,
+            home_projects: None,
             ae_to_offer: None,
             project_requested: false,
             clear_cache: None,
@@ -1173,7 +1178,7 @@ impl Workspace {
             .bool("startup_repair.enable_home_screen")
         {
             self.home = true;
-            self.home_rows = None;
+            self.home_projects = None;
         }
     }
 
@@ -1491,14 +1496,20 @@ impl Workspace {
             }
         } else if self.home {
             use super::home::{self, Choice};
-            let rows = self.home_rows.get_or_insert_with(|| {
-                home::rows(
-                    resources
-                        .get::<bae_platform::AppDirs>()
-                        .map(crate::recent::load)
-                        .unwrap_or_default(),
-                )
+            if self.home_projects.is_none()
+                && let Some(dirs) = resources.get::<bae_platform::AppDirs>()
+            {
+                let ctx = ui.ctx().clone();
+                let projects = crate::recent::Projects::look_for(dirs, move || {
+                    ctx.request_repaint();
+                });
+                self.home_projects = Some(projects);
+            }
+            let rows = self.home_projects.as_mut().map(|projects| {
+                projects.hear();
+                home::rows(projects)
             });
+            let rows = rows.unwrap_or_default();
             let screen = ui.ctx().content_rect();
             let area = egui::Rect::from_min_max(
                 // (Below a menu bar drawn in the window.)
@@ -1520,7 +1531,7 @@ impl Workspace {
                 };
             }
             let ae = self.ae_to_offer.iter().flatten().next().filter(|_| offer);
-            if let Some(choice) = home::show(ui.ctx(), area, rows, now, ae.map(String::as_str)) {
+            if let Some(choice) = home::show(ui.ctx(), area, &rows, now, ae.map(String::as_str)) {
                 let mut stays = false;
                 match choice {
                     Choice::ImportFromAe => self.ae_import_asked = true,
@@ -1638,7 +1649,7 @@ impl Workspace {
     ) -> Option<Invocation> {
         if inv.id == "app.home" {
             // An explicit visit does not depend on the startup preference.
-            self.home_rows = None;
+            self.home_projects = None;
             self.home = true;
             self.workbench.set_external_modal(true);
             return None;

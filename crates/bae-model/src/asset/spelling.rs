@@ -1,9 +1,9 @@
 //! A path as the disk spells it.
 //!
-//! macOS and Windows find `Logo.png` also as `logo.PNG`, and `é` whether it is one character or
-//! an `e` with an accent: their disks compare names so. Linux' disks compare bytes. A project
-//! that was made there names its files as somebody typed them once, and would miss footage that
-//! is right beside it.
+//! macOS and Windows find `Logo.png` also as `logo.PNG`, and macOS finds `é` whether it is one
+//! character or an `e` with an accent: their disks compare names so. Linux' disks compare bytes. A
+//! project that was made there names its files as somebody typed them once, and would miss footage
+//! that is right beside it.
 
 use std::collections::HashMap;
 use std::ffi::{OsStr, OsString};
