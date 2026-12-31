@@ -53,8 +53,8 @@ what you deliver: a fault you leave is a fault they hit. Quality before speed.
   never one that a CachyOS KDE install lacks without the program coping with that. Say it in your report.
 - Nothing from Adobe: no SDK text, headers, binaries, icons. No third-party projects, plug-ins or fonts in the
   repository unless their licence allows it and is beside them. No personal data (names, mail addresses, computer names).
-- Leave alone: running Windows plug-ins (`.aex`) through Wine or anything else that starts them. That needs a decision of
-  the owner first.
+- Running Windows plug-ins (`.aex`) through Wine: the owner agreed to it on 31 December (task sheet `packages/aex.md`, which also has its limits).
+  Only the packages `aex`, `aex-install`, `aex-windows` and `aex-real` work on that; everybody else leaves it alone.
 
 ## How to prove it
 

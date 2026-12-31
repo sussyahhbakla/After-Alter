@@ -1,0 +1,13 @@
+import sys; sys.path.insert(0, "/home/user/tmp/deblur/lab/src"); from vary import *
+data = have3(); head(data); base = variant(); rows(base, 'std', data)
+S = ("    steep /= total;\n", "    steep *= f32((u.steps.x * u.steps.x) / (u.steps.y * u.steps.y)) / total;\n")
+v = variant(S); rows(v, 'high steep', data, method=2)
+v = variant(("    steep /= total;\n", "    steep *= f32((u.steps.x * u.steps.x * u.steps.x * u.steps.x) / (u.steps.y * u.steps.y * u.steps.y * u.steps.y)) / total;\n")); rows(v, 'high steep^4', data, method=2)
+v = variant(S, ("exp(-4.0 * dot(off, off))", "exp(-4.0 * dot(off, off) * f32(u.steps.y * u.steps.y) / f32(u.steps.x * u.steps.x))")); rows(v, 'high steep tol', data, method=2)
+rows(base, 'high lam 1x', data, method=2, lam=.5)
+rows(base, 'high lam 2x', data, method=2, lam=4.)
+rows(base, 'std lam 1', data, lam=1.)
+rows(base, 'std lam 4', data, lam=4.)
+rows(base, 'std taus 3', data, taus=(4., 2., 1.))
+rows(base, 'std taus 3b', data, taus=(3., 1., .5))
+rows(base, 'std taus 5', data, taus=(8., 4., 2., 1., .5))

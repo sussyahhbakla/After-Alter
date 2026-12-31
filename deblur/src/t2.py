@@ -1,0 +1,10 @@
+import sys; sys.path.insert(0, "/home/user/tmp/deblur/lab/src"); from vary import *
+data = have3(); head(data); base = variant(); rows(base, 'std', data); rows(base, 'high', data, method=2)
+v = variant(("exp(-4.0 * dot(off, off))", "exp(-4.0 * dot(off, off) * f32(u.steps.y * u.steps.y) / f32(u.steps.x * u.steps.x))")); rows(v, 'high tol coarse', data, method=2)
+v = variant(("exp(-4.0 * dot(off, off))", "exp(-4.0 * dot(off, off) * f32(u.steps.y * u.steps.y) / f32(u.steps.x * u.steps.x))"), ("vec2f(4.0, 10.0)", "vec2f(4.0, 8.0)")); rows(v, 'high tol coarse 4 8', data, method=2)
+v = variant(("exp(-4.0 * dot(off, off))", "exp(-4.0 * dot(off, off) * f32(u.steps.y * u.steps.y) / f32(u.steps.x * u.steps.x))"), ("vec2f(4.0, 10.0)", "vec2f(3.0, 10.0)")); rows(v, 'high tol coarse 3 10', data, method=2)
+g = ("let trust = there * (1.0 - smoothstep(limit, 2.0 * limit, wrong));", "let trust = there * (1.0 - smoothstep(limit, 2.0 * limit, wrong)) * smoothstep(0.5, 1.5, length(smear_at((vec2f(cell) + 0.5) * f32(u.steps.x))));")
+v = variant(g); rows(v, 'std local gate', data)
+v = variant(("0.02 + 0.25 * contrast", "0.02 + 0.2 * contrast")); rows(v, 'std .2', data)
+v = variant(("0.02 + 0.25 * contrast", "0.02 + 0.3 * contrast")); rows(v, 'std .3', data)
+v = variant(("0.02 + 0.25 * contrast", "0.015 + 0.25 * contrast")); rows(v, 'std .015', data)
