@@ -1,0 +1,10 @@
+[Unit]
+Description=A loudspeaker that nobody hears, for programs that speak PulseAudio's protocol or ALSA
+# On a real system this is pipewire-pulse and pipewire-alsa. The image has neither, but this PulseAudio of its makers.
+# What was played: parec -d loudspeaker.monitor
+[Service]
+Environment=PULSE_LOG=1
+ExecStart=/opt/selkies/libexec/selkies/pulseaudio -n --daemonize=no --use-pid-file=no --exit-idle-time=-1 --disallow-exit \
+  -p /opt/selkies/lib/selkies/pulse/modules \
+  -L "module-null-sink sink_name=loudspeaker sink_properties=device.description=Loudspeaker rate=48000" \
+  -L "module-native-protocol-unix"

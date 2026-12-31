@@ -19,6 +19,8 @@
 #   plasma.sh drag X1 Y1 X2 Y2       slow enough for real drag and drop (SLOW=2: twice as slow)
 #   plasma.sh wheel X Y up|down [times]
 #   plasma.sh move X Y | press [button] | release [button]     single steps, for a picture in the middle of a drag
+#   plasma.sh no-hdr                 turns "HDR previews" off in BAE's preferences: without it BAE's native window is black
+#                                    here (not through XWayland), which is the fault of this test bed, see README.md
 #   plasma.sh log [NAME]             what the program started last said (or NAME); log list; log session [journalctl's options]
 #   plasma.sh status                 what is up and how much memory it takes
 #   plasma.sh login                  logs the user in again after a log-out
@@ -38,7 +40,8 @@ do="${1:-help}"; shift || true
 
 say() { echo "plasma.sh: $*" >&2; }
 die() { say "$@"; exit 1; }
-born() { sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | cut -d' ' -f20; }
+# (An ended process can stay as a zombie: nothing here takes care of orphans.)
+born() { sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | awk '$1 != "Z" { print $20 }'; }
 # Every program writes its own number and birth time, so that a number used again is never taken for ours.
 launch() { # NAME COMMAND...: in the background, away from this shell
   local name="$1"; shift
@@ -168,6 +171,19 @@ run)
     ((code == 0)) || exit "$code"
   fi
   ;;
+no-hdr)
+  user python3 -c '
+import json, os
+file = os.path.expanduser("~/.config/bae/preferences.json")
+os.makedirs(os.path.dirname(file), exist_ok=True)
+try:
+    all = json.load(open(file))
+except (OSError, ValueError):
+    all = {"kind": "bae-preferences", "version": 1, "data": {}}
+all["data"]["video.enable_hdr_previews"] = False
+json.dump(all, open(file, "w"), indent=1)'
+  echo "BAE's windows are plain 8 bit from its next start on"
+  ;;
 sh) user "$@" ;;
 root) enter "$@" ;;
 put)
@@ -268,5 +284,5 @@ stop)
   [[ -d $group ]] && die "these are still there: $(find "$group" -name cgroup.procs -exec cat {} + | tr '\n' ' ')"
   true
   ;;
-*) sed -n '2,31p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
+*) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0"; exit 2 ;;
 esac

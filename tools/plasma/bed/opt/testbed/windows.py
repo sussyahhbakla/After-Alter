@@ -58,7 +58,7 @@ def table(windows, everything):
             ("modal", w["modal"]), ("no-frame", w["noBorder"] and not w["dock"]), ("no-taskbar", w["skipTaskbar"]),
             ("no-alt-tab", w["skipSwitcher"]), ("hangs", w["unresponsive"]), ("wants-you", w["demandsAttention"])) if on]
         of = f'   [of "{titles.get(w["of"], "?")}"]' if w["of"] else ""
-        names = w["resourceClass"] + (f' ({w["desktopFileName"]})' if w["desktopFileName"] != w["resourceClass"] else "")
+        names = w["resourceClass"] + (f' ({w["desktopFileName"]})' if w["desktopFileName"] not in ("", w["resourceClass"]) else "")
         print(f'{n:3}{"*" if w["active"] else " "}   {kind:8} {f"{width}x{height}+{x}+{y}":22} {",".join(state) or "-":14} {w["pid"]:<6} {names} / {w["caption"] or "-"}{of}')
     scales = {w["scale"] for w in windows}
     print("* active. Places are pixels as in shot and click" + (f"; KWin itself counts them divided by {', '.join(map(str, scales))}." if scales - {1} else "."))

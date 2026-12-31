@@ -13,3 +13,17 @@ Decisions:
 - Prefer one place that translates over edits at every widget.
 
 Files you own: `crates/bae-ui/src/keymap.rs`, clipboard code, `win_keys`-like files, pointer and scroll handling, `crates/bae-catalog/src/keys.rs`, the eyedropper.
+
+Read `/home/user/port/audit/PLAN.md` 4.8 (and sections 2, 3) first; where it differs from the notes, it is right.
+
+## Keys that the table calls missing (added 10:40 UTC)
+
+The owner asked for the same keys as in After Effects. `docs/ui/ae-commands.md` has 42 rows of shortcuts that are not marked as done. Pressed in the running program on 31 December: 1, 2, 3 (camera tools), 4, 5, 6 (3D gizmo) and Ctrl+T work, the table is out of date there. Still to do:
+
+- `apps/bae/src/acceptance/shortcut_sweep.rs` presses every shortcut and says which does nothing. It is switched off on Linux and was never run here: run it first.
+- Return in the Timeline (rename the selected layer), Shift+1, Shift+2, Shift+3 (next camera tool of the group), Ctrl+Shift+1 (After Effects: the older gizmo; here the picture did not change after 6), F10, moving and selecting by words in the text tool (Ctrl+arrow keys, Ctrl+Shift+arrow keys): try each, repair what does nothing.
+- The tracker's 18 keys (`ui-17`) and the console (Ctrl+F12), if a console is within reach: the program has a script window already.
+- Correct the table where a key works (`crates/bae-catalog/src/`; the rows that say another part of the program binds them), because Edit > Keyboard Shortcuts and the manual are made from it.
+- `app.project.toolType` in a script run over MCP answers 9012 (selection tool) whatever tool is active: look whether scripts run from the window get the right one.
+
+A ready script that opens the program, makes a 3D layer and a camera and presses keys: `/home/user/port/packages/keys_try.py`.

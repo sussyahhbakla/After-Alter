@@ -74,7 +74,7 @@ class U:
     def img(self, at, t, origin=(0, 0), scale=1.0, alpha=0):
         self.f(at, origin[0], origin[1], scale).u(at + 12, alpha, t.size[0], t.size[1]); return self
 
-FLOW = ['effects/temporal/flow_sampling.wgsl', 'effects/temporal/flow.wgsl']
+FLOW = ['effects/temporal/flow_sampling.wgsl', '/home/user/tmp/deblur/lab/wgsl/flow.wgsl']
 class Flow:
     """`flow::between` of flow.rs."""
     IN = tuple([(1, 't'), (2, 't'), (3, 't'), (4, 't'), (5, 's'), (6, 't'), (7, 't')])
@@ -112,7 +112,7 @@ class Flow:
                 for q in range(8): s += 1 << (4 * ((q * (b - 1) + 3) // 7))
                 hits = (b, s)
             kw = dict(size=(*size, *grid), data=(scale, glob, thr, b), flags=(2, shift, iters, int(coarser is not None)),
-                      coarse=(*(coarser[1] if coarser else (0, 0)), *hits), roi=roi)
+                      coarse=(*(coarser[1] if coarser else (0, 0)), *hits), roi=roi, region=(k, 0, 0, 0))
             found = g.tex(grid[0] * 2, grid[1], fmt=self.fmt)
             self.call('search', [luma, coarser[0] if coarser else None, near, None], found, (grid[0] * 2, grid[1]), **kw)
             field = g.tex(size[0] * 2, size[1], fmt=self.fmt)

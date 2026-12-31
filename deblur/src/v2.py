@@ -15,16 +15,22 @@ def prepare2(fr, k, sides, texel, grid=(8, 5), M=None):
     for nb in sides:
         S = small(fr[nb], texel); B = enc(smear_map(S, m, 16)).astype(np.float32); g, o = expo(a, L(enc(S).astype(np.float32))); out[nb] = (S, B, (L(B) * g + o - mean) * s + .5)
     return A, (a - mean) * s + .5, size, m, s, out
-def fields2(a, b, texel, W, H, T=8, narrow=1., lam=2., tol=.5, shift=1):
-    size = (a.shape[1], a.shape[0]); ab, ba, _ = flows(a, b, texel, W, H, shift=shift); agree, tr, lo = confidence(a, ab, ba, tol); conf = agree * tr ** 2 / (tr ** 2 + 4e-4 ** 2)
+def fineness(m, texel, r0=5., r1=7.):
+    """how far the flow is refined: >.5 all levels, >.25 all but the finest; m: smear in texels"""
+    l = np.hypot(m[..., 0], m[..., 1]); return np.where(l < r0, 1., np.where(l < 2 * r1, .4, 0.))
+def fields2(a, b, texel, W, H, T=8, narrow=1., lam=2., tol=.5, shift=1, m=None, r0=5., r1=7.):
+    size = (a.shape[1], a.shape[0]); kw = {}
+    if m is not None:
+        q = 8; w = fineness(m, texel, r0, r1)[q // 2::q, q // 2::q]; kw = dict(wanted=g.tex(w.shape[1], w.shape[0], np.repeat(w[..., None], 4, 2)), wanted_texel=q * texel)
+    ab, ba, _ = flows(a, b, texel, W, H, shift=shift, **kw); agree, tr, lo = confidence(a, ab, ba, tol); conf = agree * tr ** 2 / (tr ** 2 + 4e-4 ** 2)
     wide = Tiles(size, T); [wide.fit(ab, conf, 4., tau) for tau in (None, 4., 2., 1., .5)]
     t = Tiles(size, T); [t.fit(ab, conf, narrow, tau, prior=wide, lam=lam) for tau in (None, 4., 2., 1., .5)]; return wide, t, conf
-def deblur2(fr, k, sides, texel=4, T=8, strength=1., info=None, tol=(.02, .25), narrow=1., lam=2., M=None, wide_only=False, tau2=2.):
+def deblur2(fr, k, sides, texel=4, T=8, strength=1., info=None, tol=(.02, .25), narrow=1., lam=2., M=None, wide_only=False, tau2=2., gate=True, r0=5., r1=7.):
     I = fr[k]; H, W = I.shape[:2]; v, u = np.mgrid[0:H, 0:W] + .5
     A, a, size, m, s, nbs = prepare2(fr, k, sides, texel, M=M); Y, X = np.mgrid[0:size[1], 0:size[0]] + .5; Ae = enc(A)
     out = I.copy(); left = np.ones((H, W)); log = []
     for nb in sides:
-        S, B, b = nbs[nb]; wide, t, conf = fields2(a, b, texel, W, H, T, narrow, lam); t = wide if wide_only else t; f = t.eval(X, Y); x, y = X - .5 + f[..., 0], Y - .5 + f[..., 1]
+        S, B, b = nbs[nb]; wide, t, conf = fields2(a, b, texel, W, H, T, narrow, lam, m=m if gate else None, r0=r0, r1=r1); t = wide if wide_only else t; f = t.eval(X, Y); x, y = X - .5 + f[..., 0], Y - .5 + f[..., 1]
         ins = ((x > .5) & (y > .5) & (x < size[0] - 1.5) & (y < size[1] - 1.5)).astype(np.float64)
         Wc = enc(bil(S, x, y)); Wb = bil(B, x, y); wt = gblur0(ins, 8.) + 1e-6; low = lambda q: gblur0(q * ins[..., None], 8.) / wt[..., None]
         d = (Ae - low(Ae)) - (Wb - low(Wb)); r = np.sqrt(gblur0((d * d).sum(-1) / 1.5, 1.5)) * s
