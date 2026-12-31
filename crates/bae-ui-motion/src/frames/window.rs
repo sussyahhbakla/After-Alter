@@ -50,6 +50,7 @@ pub(super) struct Open {
     last: Option<PathBuf>,
     /// `None`: it is being read, or could not be.
     textures: HashMap<Which, Option<TextureHandle>>,
+    loaded: bae_ui::LoadedInto,
     ask: Option<mpsc::Sender<Which>>,
     read: Option<mpsc::Receiver<(Which, Option<ColorImage>)>>,
     /// Where small pictures are kept.
@@ -78,6 +79,7 @@ impl Open {
             chosen: first.iter().cloned().collect(),
             last: first,
             textures: HashMap::new(),
+            loaded: bae_ui::LoadedInto::default(),
             ask: None,
             read: None,
             small,
@@ -190,6 +192,10 @@ impl Open {
 
     /// Takes over what was read, and lets go of large ones not looked at any more.
     fn take_read(&mut self, ctx: &egui::Context) {
+        if self.loaded.another(ctx) {
+            self.textures.clear();
+            (self.ask, self.read) = (None, None);
+        }
         let read = self.read.iter().flat_map(mpsc::Receiver::try_iter);
         for (which, image) in read {
             let options = egui::TextureOptions::LINEAR;
