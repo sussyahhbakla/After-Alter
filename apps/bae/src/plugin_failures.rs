@@ -70,6 +70,10 @@ impl PluginFailures {
 
     /// Whether their line is to be shown now, where the user can see it: it is said once.
     pub fn take_news(&mut self) -> bool {
+        #[cfg(target_os = "linux")]
+        if self.untold {
+            bae_aex::is_told();
+        }
         std::mem::take(&mut self.untold)
     }
 

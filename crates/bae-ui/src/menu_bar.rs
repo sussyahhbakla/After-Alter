@@ -84,7 +84,9 @@ pub trait Menus {
 pub struct Shown {
     /// The right edge of the last title: the rest of the row is free.
     pub right: f32,
-    /// The [`Line::Item::id`] of the line that was chosen.
+    /// The [`Line::Item::id`] of the line that was chosen, in the first frame
+    /// without the menu: a dialog that it opens stops the window from being
+    /// drawn, and the menu stayed there behind it.
     pub chosen: Option<String>,
 }
 
@@ -138,6 +140,8 @@ pub struct MenuBar {
     focused: bool,
     /// Where the open submenus were in the last frame, the outermost first.
     submenus: Vec<Rect>,
+    /// What was chosen in the last frame ([`Shown::chosen`]).
+    chosen: Option<String>,
 }
 
 /// A text without its `&`s, and where the marked letter is.
@@ -267,7 +271,7 @@ impl MenuBar {
             shown.push((MORE, self.title(ui, place, MORE, &more, true)));
         }
 
-        let mut chosen = None;
+        let mut chosen = self.chosen.take();
         let open = self.place.as_ref().map(|p| p.title);
         // (The window got wider or narrower: its title may be gone.)
         match shown.iter().find(|(i, _)| Some(*i) == open) {
@@ -283,7 +287,10 @@ impl MenuBar {
                     i => menus.lines(i),
                 };
                 let on_titles = shown.iter().any(|(_, t)| t.contains_pointer());
-                chosen = self.menu(title, &lines, on_titles);
+                self.chosen = self.menu(title, &lines, on_titles);
+                if std::env::var_os("BAE_WAS").is_some() {
+                    chosen = self.chosen.take();
+                }
             }
             None => self.place = None,
         }
@@ -777,8 +784,8 @@ mod tests {
             self.point(at);
             let down = self.frame(Self::button(at, true));
             let up = self.frame(Self::button(at, false));
-            self.frame(Vec::new());
-            down.or(up)
+            let after = self.frame(Vec::new());
+            down.or(up).or(after)
         }
     }
 
@@ -814,8 +821,25 @@ mod tests {
         w.frame(Vec::new());
         let line = w.place("copy");
         w.frame(vec![Event::PointerMoved(line)]);
-        let up = w.frame(Window::button(line, false));
-        assert_eq!(up.as_deref(), Some("0.copy"));
+        w.frame(Window::button(line, false));
+        assert_eq!(w.frame(Vec::new()).as_deref(), Some("0.copy"));
+    }
+
+    /// A dialog that the line opens stops everything until it is closed: by then the menu is no
+    /// longer in the window.
+    #[test]
+    fn what_was_chosen_is_said_when_the_menu_is_gone() {
+        let mut w = Window::new(600.0);
+        w.click(w.place("Edit"));
+        let line = w.place("on");
+        w.point(line);
+        for pressed in [true, false] {
+            assert_eq!(w.frame(Window::button(line, pressed)), None);
+            assert!(w.has("copy"));
+        }
+        assert_eq!(w.frame(Vec::new()).as_deref(), Some("1.on"));
+        assert!(!w.has("copy"), "the menu is still there");
+        assert_eq!(w.frame(Vec::new()), None, "it is said once");
     }
 
     #[test]
