@@ -148,4 +148,5 @@ You get an `.mp4` file that plays almost everywhere. For other kinds of files, s
 - Use a ready-made animation: [Animation presets](animation-presets.md).
 - Make a logo that draws itself: [A logo that comes alive](tutorial-logo.md).
 - Open a project from After Effects and change it: [Change somebody's After Effects project](tutorial-opener.md).
+- Cut a clip, slow it down, fade out the music: [Everyday work](everyday.md).
 - See which shortcuts save the most time: [Keyboard shortcuts](shortcuts.md#learn-these-first).

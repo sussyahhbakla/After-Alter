@@ -149,7 +149,7 @@ The same window opens from `Edit > Preferences > Startup & Repair...`.
 
 - **`wiggle()` and `random()`** move as much and as fast as in After Effects, but the values of single frames differ. If a position matters, turn the expression into keyframes in After Effects first (`Animation > Keyframe Assistant > Convert Expression to Keyframes`).
 - **Mercury Software Only.** A project made with this setting in After Effects keeps it (`File > Project Settings...`, tab **Video Rendering and Effects**). BetterEffects uses the graphics card either way. The setting only changes how colors are rounded in 8 and 16 bits. Leave it as it is.
-- **Roto Brush** is called Object Matte now. The strokes that you drew in After Effects are kept for the file, but BetterEffects does not use them, and the list after opening says so. Draw new strokes here with the Object Matte Tool (`Alt+W`). Or render the clip with transparency in After Effects and use that movie here.
+- **Roto Brush** is called Object Matte now. The strokes that you drew in After Effects are kept for the file, but BetterEffects does not use them, and the list after opening says so. Draw new strokes here with the Object Matte Tool: see [Cut out a person](everyday.md#cut-out-a-person). Or render the clip with transparency in After Effects and use that movie here.
 - **Puppet.** If you add or delete pins here, After Effects makes a new mesh. The edges can differ a little.
 - **Fonts.** A font that is missing here is replaced on the screen: see [BetterEffects on Linux](linux.md#fonts).
 - **One person at a time.** Several people cannot work in one `.aep` together. They can in a `.bae` project: see [Working together](working-together.md).

@@ -19,6 +19,7 @@ On this page: [Which effect to use](#which-effect-to-use), [Put an effect on a l
 | Blur like a camera lens | Camera Lens Blur |
 | Hide a face or a number plate | Mosaic, on an adjustment layer with a mask |
 | Steady a shaky shot | Warp Stabilizer |
+| Repair single frames that a jolt has blurred | Camera-Shake Deblur |
 | Make a text or a picture stand still in a moving shot | 3D Camera Tracker |
 | Slow motion | Timewarp |
 | Remove noise, add film grain | Remove Grain, Add Grain |
@@ -30,6 +31,8 @@ On this page: [Which effect to use](#which-effect-to-use), [Put an effect on a l
 | Make sound visible | Audio Spectrum, Audio Waveform |
 | Repeat a layer, or fill its empty edges | Motion Tile, CC RepeTile |
 | A knob for expressions | Slider Control |
+
+For masks, track mattes, tracking and steadying step by step, see [Everyday work](everyday.md).
 
 ## Put an effect on a layer
 
@@ -131,7 +134,6 @@ The yellow triangle says one of these things:
 | Cineware | A movie or pictures that were rendered in Cinema 4D |
 | Mocha AE | The tracker of BetterEffects: `Animation > Track Motion`, or `Animation > Track Mask` for a mask |
 | mocha shape | A mask |
-| Camera-Shake Deblur | Unsharp Mask, if the blur is weak |
 
 A project that uses them opens. The picture is drawn without them, their settings are kept, and After Effects finds them again.
 
@@ -191,7 +193,7 @@ These change the sound of a layer. None of them has been compared with After Eff
 | --- | --- | --- |
 | Bilateral Blur | Blurs surfaces, but not the edges between them | not compared |
 | Camera Lens Blur | Blurs like a real lens: small lights become disks or polygons. A blur map says where it is stronger | close |
-| Camera-Shake Deblur | Sharpens frames that are blurred by a shaking camera | [does nothing here](#effects-that-do-nothing-here) |
+| Camera-Shake Deblur | Repairs single frames that a jolt of the camera has blurred, with the help of the sharp frames beside them | not compared |
 | CC Cross Blur | Blurs sideways and up and down, each by its own amount, and mixes the two | close |
 | CC Radial Blur | Blurs around a point, or toward it | close |
 | CC Radial Fast Blur | Blurs toward a point. Good for light that streams out of a logo | close |
@@ -455,7 +457,7 @@ These are here for old projects. For new work there is something better.
 
 | Effect | What it does | Like After Effects |
 | --- | --- | --- |
-| 3D Camera Tracker | Finds out how the camera moved, so that your text or picture stands still in the shot. Click **Analyze**, then **Create Camera** | not compared |
+| 3D Camera Tracker | Finds out how the camera moved, so that your text or picture stands still in the shot. It analyzes the clip by itself: see [Follow something in the picture](everyday.md#follow-something-in-the-picture) | not compared |
 | 3D Glasses | Makes a 3D picture out of a left and a right one, for example for red and blue glasses | close |
 | Bevel Alpha | Gives the shape of the layer raised edges | close |
 | Bevel Edges | Gives the rectangle of the layer raised edges | close |
