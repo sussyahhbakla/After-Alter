@@ -312,6 +312,7 @@ struct Missing {
 #[derive(Default)]
 pub(crate) struct CellPictures {
     kept: HashMap<PrimPath, Kept>,
+    loaded: bae_ui::LoadedInto,
     frame: u64,
     /// [`crate::session::Session::project`]
     project: u64,
@@ -358,12 +359,13 @@ impl CellPictures {
             cells.cache.get_or_init(|| dirs.cache.clone());
         }
         let project = crate::common::session(cx.resources).lock().project;
-        if project != self.project {
+        if self.loaded.another(ctx) || project != self.project {
             cells.under.forget();
             cells.forget();
             let (frame, large) = (self.frame, self.large);
             *self = Self {
                 project,
+                loaded: std::mem::take(&mut self.loaded),
                 frame,
                 large,
                 ..Self::default()

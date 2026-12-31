@@ -733,7 +733,7 @@ impl ExportReadback {
     fn mapped(&self, item: InFlight, wait: Duration) -> Result<MappedFrame, RenderError> {
         let status = item.mapped.lock().take().expect("collected after mapping");
         // A failed mapping leaves the buffer unmapped; it is dropped.
-        status.map_err(GpuError::Map)?;
+        status.map_err(|error| self.gpu.not_mapped(error))?;
         Ok(MappedFrame {
             staging: Some(item.staging),
             recycle: self.recycle.clone(),

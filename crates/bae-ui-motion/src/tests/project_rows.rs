@@ -72,6 +72,22 @@ fn the_rows_that_are_seen_have_their_pictures() {
     assert_eq!(panel.row_pictures.bytes(), 0);
 }
 
+/// After the graphics card was lost BAE goes on with another context, in which the pictures are
+/// others or none: they are loaded into it again.
+#[test]
+fn another_context_gets_its_own_pictures() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut h = pictures(dir.path(), 5, [320, 180]);
+    let mut panel = ProjectPanel::default();
+    settle(&h, &mut panel);
+    assert_eq!(panel.row_pictures.count(), 5);
+    h.ctx = bae_ui::testing::ctx_with_fonts();
+    h.frame("project", &mut panel, Vec::new());
+    assert_eq!(panel.row_pictures.bytes(), 0);
+    settle(&h, &mut panel);
+    assert_eq!(panel.row_pictures.count(), 5);
+}
+
 /// Files that are saved again while their pictures are on the way: what comes is of the files as
 /// they were, and is asked for once more, also when nobody touches the list.
 #[test]

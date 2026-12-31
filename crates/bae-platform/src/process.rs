@@ -306,7 +306,7 @@ pub fn signal(pid: u32, signal: i32) -> std::io::Result<()> {
 }
 
 /// The name of the program the process `pid` runs, as its file is called, without the
-/// ending. Windows only; none for a process of the system or one that ended.
+/// ending. Windows and Linux; none for a process of the system or one that ended.
 pub fn program_name(pid: u32) -> Option<String> {
     #[cfg(windows)]
     {
@@ -330,7 +330,21 @@ pub fn program_name(pid: u32) -> Option<String> {
         let stem = std::path::Path::new(&path).file_stem()?;
         Some(stem.to_string_lossy().into_owned())
     }
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    {
+        // (A thread of the system has no file; another user's program does not tell its.)
+        let file = std::fs::read_link(format!("/proc/{pid}/exe")).ok();
+        let file = file.as_deref().and_then(std::path::Path::file_name);
+        let file = file.map(|name| name.to_string_lossy().into_owned());
+        // (Of one that was updated while it runs the old file is gone.)
+        let file = file.map(|name| name.trim_end_matches(" (deleted)").to_owned());
+        // Wine runs all of Windows' programs, and has their names here.
+        file.filter(|name| !name.starts_with("wine")).or_else(|| {
+            let name = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
+            Some(name.trim().to_owned()).filter(|name| !name.is_empty())
+        })
+    }
+    #[cfg(not(any(windows, target_os = "linux")))]
     {
         let _ = pid;
         None

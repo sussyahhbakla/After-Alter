@@ -110,6 +110,7 @@ pub struct MediaBrowserPanel {
     placing: Option<mpsc::Receiver<([Vec<Place>; 2], bool)>>,
     extensions: Vec<String>,
     previews: HashMap<PathBuf, Option<egui::TextureHandle>>,
+    loaded: bae_ui::LoadedInto,
     pending: HashSet<PathBuf>,
     replies: Option<(mpsc::Sender<ResultImage>, mpsc::Receiver<ResultImage>)>,
 }
@@ -419,6 +420,9 @@ impl MediaBrowserPanel {
     fn grid(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, r: Rect) {
         let entries = self.entries(ui.ctx());
         let (tx, rx) = self.replies.get_or_insert_with(mpsc::channel);
+        if self.loaded.another(ui.ctx()) {
+            self.previews.clear();
+        }
         for (path, image) in rx.try_iter() {
             self.pending.remove(&path);
             let texture = image.map(|i| {

@@ -2668,6 +2668,7 @@ fn render_worker(
             let (shared, registry, spares) = (shared.clone(), registry.clone(), spares.clone());
             let errors = job.errors;
             d.read_async(
+                &gpu,
                 key,
                 target,
                 Box::new(move |frame| {
@@ -3101,6 +3102,7 @@ fn cache_worker(
                 },
             };
             disk.save(
+                &gpu,
                 key,
                 image,
                 write.slot.rect,

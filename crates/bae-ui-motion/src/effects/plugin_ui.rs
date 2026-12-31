@@ -47,6 +47,7 @@ pub(crate) struct Look {
 #[derive(Default)]
 pub(crate) struct Own {
     texture: Option<TextureHandle>,
+    loaded: bae_ui::LoadedInto,
     /// Where the texture is, in the coordinates of the frame.
     region: Rect2,
     /// Points of a handle something is drawn at (`region`, row by row).
@@ -363,6 +364,10 @@ impl Own {
     ) {
         let panel = panel_id(cx);
         let now = ui.input(|i| i.time);
+        if self.loaded.another(ui.ctx()) {
+            // (The plug-in draws it again.)
+            (self.texture, self.look) = (None, None);
+        }
         match drawn::new_answer(asked.effect, asked.param, panel, &mut self.seen) {
             Some(Ok(answer)) => {
                 if let Some((key, _)) = self.key.take()

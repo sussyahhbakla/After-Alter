@@ -682,7 +682,8 @@ impl GpuContext {
                     tracing::error!("GPU out of memory: {error}");
                     return;
                 }
-                if panic {
+                // (What is made of something there was no memory for is an error, too.)
+                if panic && out_of_memory_errors() == 0 {
                     panic!("uncaptured wgpu error: {error}");
                 }
                 tracing::error!("uncaptured wgpu error: {error}");
@@ -821,6 +822,14 @@ impl GpuContext {
         &self.descriptor
     }
 
+    /// What `make` returns, if the device had nothing against what was made there. `None`
+    /// otherwise, and the error goes no further.
+    pub fn if_valid<T>(&self, make: impl FnOnce() -> T) -> Option<T> {
+        let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let made = make();
+        pollster::block_on(scope.pop()).is_none().then_some(made)
+    }
+
     /// `true` once the device was lost or destroyed.
     pub fn is_lost(&self) -> bool {
         self.lost.lost.load(Ordering::Acquire)
@@ -832,6 +841,14 @@ impl GpuContext {
     pub fn notice_loss(&self) -> bool {
         if self.is_lost() {
             return true;
+        }
+        // (Vulkan does not say it by itself, but to whoever asks how far its work is.)
+        #[cfg(target_os = "linux")]
+        {
+            self.poll();
+            if self.is_lost() {
+                return true;
+            }
         }
         let Some(message) = self.removed_reason() else {
             return false;
@@ -1019,6 +1036,11 @@ impl GpuContext {
         }
     }
 
+    /// The error of a buffer that was not mapped: `error`, unless the device is gone.
+    pub fn not_mapped(&self, error: String) -> GpuError {
+        (self.lost_info()).map_or(GpuError::Map(error), GpuError::DeviceLost)
+    }
+
     /// Processes finished work (map callbacks, resource cleanup) without blocking.
     /// The event loop calls this once per frame.
     pub fn poll(&self) {
@@ -1039,7 +1061,7 @@ impl GpuContext {
     }
 }
 
-/// Of the memory Windows lets BAE have on the graphics card, in percent: a texture that
+/// Of the memory the system lets BAE have on the graphics card, in percent: a texture that
 /// would take more is not made ([`out_of_memory_errors`]), whatever asks for it. Limits
 /// of BAE's own keep it well below (`bae_media::memory`); this is for what slips past
 /// them. A comp of 100 pictures asked for 26 GB of a card of 24 within a second of being
@@ -1065,9 +1087,9 @@ fn create_instance(desc: &GpuContextDescriptor) -> wgpu::Instance {
     instance_desc.backends = desc.backends;
     instance_desc.flags = flags;
     instance_desc.memory_budget_thresholds.for_resource_creation = Some(MOST_OF_THE_BUDGET);
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     if let Some(bytes) = crate::pretended_budget() {
-        wgpu_hal::dx12::budget_at_most(bytes);
+        crate::memory::budget_at_most(bytes);
     }
     instance_desc.backend_options = wgpu::BackendOptions::from_env_or_default();
     instance_desc.backend_options.dx12.shader_compiler =
@@ -1138,6 +1160,25 @@ fn is_software(info: &wgpu::AdapterInfo) -> bool {
         || info.name.contains("WARP")
 }
 
+/// What `card` is called where one of `all` is chosen ([`AdapterSelection::Named`]): by its
+/// name, and by where it is plugged in as well if another one has the same name.
+pub fn card_name(card: &wgpu::AdapterInfo, all: &[wgpu::AdapterInfo]) -> String {
+    let twin = |other: &wgpu::AdapterInfo| {
+        other.name == card.name && other.device_pci_bus_id != card.device_pci_bus_id
+    };
+    match all.iter().any(twin) {
+        true => name_with_address(card),
+        false => card.name.clone(),
+    }
+}
+
+fn name_with_address(card: &wgpu::AdapterInfo) -> String {
+    match &*card.device_pci_bus_id {
+        "" => card.name.clone(),
+        address => format!("{} ({address})", card.name),
+    }
+}
+
 fn sort_adapters(adapters: &mut [wgpu::Adapter], selection: &AdapterSelection) {
     adapters.sort_by_cached_key(|adapter| {
         let info = adapter.get_info();
@@ -1168,7 +1209,8 @@ pub(crate) fn adapter_rank(info: &wgpu::AdapterInfo, selection: &AdapterSelectio
             (0, low)
         }
         AdapterSelection::Named(name) => {
-            let matches = info.name.to_lowercase().contains(&name.to_lowercase());
+            let whole = name_with_address(info).to_lowercase();
+            let matches = whole.contains(&name.to_lowercase());
             (u8::from(!matches), performance)
         }
         AdapterSelection::Software => (u8::from(info.device_type != T::Cpu), performance),
@@ -1241,6 +1283,45 @@ mod tests {
         assert!(adapter_rank(&integrated, &named) < adapter_rank(&discrete, &named));
         let software = AdapterSelection::Software;
         assert!(adapter_rank(&cpu, &software) < adapter_rank(&discrete, &software));
+    }
+
+    /// Two of the same card are told apart by where they are plugged in.
+    #[test]
+    fn cards_of_one_name_are_told_apart() {
+        let card = |name: &str, address: &str| wgpu::AdapterInfo {
+            device_pci_bus_id: address.into(),
+            ..info(name, wgpu::DeviceType::DiscreteGpu)
+        };
+        let all = [
+            card("Some RTX 3090", "0000:01:00.0"),
+            card("Some RTX 3090", "0000:02:00.0"),
+            card("Some Arc A770", "0000:03:00.0"),
+            // (One the driver does not say it of.)
+            card("Some RTX 3090", ""),
+        ];
+        let names = all.each_ref().map(|card| card_name(card, &all));
+        let expected = [
+            "Some RTX 3090 (0000:01:00.0)",
+            "Some RTX 3090 (0000:02:00.0)",
+            "Some Arc A770",
+            "Some RTX 3090",
+        ];
+        assert_eq!(names, expected);
+        let chosen = |name: &str| {
+            let named = AdapterSelection::Named(name.into());
+            let ranks = all.each_ref().map(|card| adapter_rank(card, &named).0);
+            ranks.map(|rank| rank == 0)
+        };
+        assert_eq!(chosen(&names[0]), [true, false, false, false]);
+        assert_eq!(chosen(&names[1]), [false, true, false, false]);
+        assert_eq!(chosen(&names[2]), [false, false, true, false]);
+        // Chosen while there was only one of them.
+        assert_eq!(chosen("some rtx 3090"), [true, true, false, true]);
+        // The same card, listed twice.
+        assert_eq!(
+            card_name(&all[2], &[all[2].clone(), all[2].clone()]),
+            names[2]
+        );
     }
 
     #[test]

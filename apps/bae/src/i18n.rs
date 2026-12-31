@@ -362,6 +362,14 @@ const ZH: &[(&str, &str)] = &[
         "显卡停止了响应。BAE 已重新连接显卡；工程没有改动，缓存的帧已清空。",
     ),
     (
+        crate::graphics_card::OTHER_CARD,
+        "显卡停止了响应，没有恢复。BAE 改用“{card}”继续；工程没有改动，缓存的帧已清空。",
+    ),
+    (
+        crate::graphics_card::NO_OTHER_CARD,
+        "显卡停止了响应，没有恢复。现在由处理器来画，会慢很多。工程没有改动：请保存工程，然后重新打开 BAE；还不行就重启电脑。",
+    ),
+    (
         crate::shell::GPU_GONE_KEPT,
         "显卡驱动停了，没存的改动已经留了一份，下次打开 BAE 时可以恢复。",
     ),
