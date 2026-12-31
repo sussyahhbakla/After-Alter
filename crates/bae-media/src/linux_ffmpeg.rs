@@ -27,7 +27,7 @@ use crate::time::FrameRate;
 use crate::trim::{PartSound, TrimMode, TrimPlan, TrimRequest, TrimResult, Trimmer, plan_trim};
 use crate::yuv;
 
-const MISSING: &str = "Exporting H.264, HEVC and ProRes needs FFmpeg, which is not installed. Install it and render again. Ubuntu, Debian: sudo apt install ffmpeg. Fedora: sudo dnf install ffmpeg. Arch: sudo pacman -S ffmpeg.";
+const MISSING: &str = "Exporting H.264 and HEVC needs FFmpeg, which is not installed. Install it and render again. Ubuntu, Debian: sudo apt install ffmpeg. Fedora: sudo dnf install ffmpeg. Arch: sudo pacman -S ffmpeg.";
 const LIMITED: &str = "The installed FFmpeg cannot write this format. Install a complete FFmpeg (on Fedora the one of RPM Fusion) and render again, or choose another format.";
 const NO_ALPHA: &str =
     "HEVC movies written on Linux have no alpha channel. Choose ProRes 4444, or no alpha channel.";

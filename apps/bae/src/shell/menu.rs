@@ -166,6 +166,7 @@ pub fn key_equivalent_press() -> Option<KeyPress> {
 static ON_THE_WAY: AtomicUsize = AtomicUsize::new(0);
 
 /// An item was picked: its event is sent.
+#[cfg(any(target_os = "macos", windows))]
 pub fn picked() {
     ON_THE_WAY.fetch_add(1, Ordering::Relaxed);
 }

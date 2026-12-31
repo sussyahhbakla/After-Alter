@@ -350,7 +350,7 @@ mod tests {
         let cancel = Arc::new(AtomicBool::new(false));
         let reader = Reader::open(&path.join(name), 0, false, cancel).unwrap();
         let rate = reader.stream().rate;
-        Decoder::new(reader, FrameRate::new(rate.num as u32, rate.den as u32))
+        Decoder::new(reader, FrameRate::new(rate.num as u32, rate.den as u32), 0.0)
     }
 
     /// Pictures that come without a time are a frame each: looking for a second one of a frame
