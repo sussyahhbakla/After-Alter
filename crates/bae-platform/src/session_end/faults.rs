@@ -2,9 +2,9 @@
 //! it must not (SIGSEGV, SIGBUS) or gives up by itself (`abort`), or where a stack is full. No code
 //! of BAE's runs then, and what was not saved went with the process.
 //!
-//! The thread that crashed is held where it is, and another one saves what there is to save. Then
-//! the signal does what it would have done, at the same place: the system's own report of the
-//! crash (`coredumpctl`) says how it came to that.
+//! The thread that crashed is held where it is, and another one saves what there is to save, with
+//! memory of its own ([`super::heap`]). Then the signal does what it would have done, at the same
+//! place: the system's own report of the crash (`coredumpctl`) says how it came to that.
 
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::fmt;
@@ -211,6 +211,7 @@ pub(super) unsafe extern "C" fn crashed(
         let number = this_thread();
         if libc::getpid() == listens.process && SAVES.load(Ordering::Acquire) != number {
             if !CRASHED.swap(true, Ordering::AcqRel) {
+                super::heap::leave();
                 let mut message = Message {
                     signal,
                     number,
@@ -289,6 +290,23 @@ mod tests {
         }
     }
 
+    /// As a library does that writes beyond the end of its memory. The C library finds that out,
+    /// with the heap locked.
+    fn breaks_the_heap() {
+        // (It is of the same heap.)
+        *KEPT.lock().unwrap() = (0..1000).map(|n| format!("{n:040}")).collect();
+        // SAFETY: none. It crashes.
+        unsafe {
+            let at = std::hint::black_box(libc::malloc(50_000));
+            let next = at.byte_add(libc::malloc_usable_size(at));
+            next.cast::<usize>().write(usize::MAX);
+            std::hint::black_box(libc::malloc(50_000));
+        }
+    }
+
+    /// What there is to save.
+    static KEPT: std::sync::Mutex<Vec<String>> = std::sync::Mutex::new(Vec::new());
+
     fn on_threads(does: impl Fn() + Copy + Send + 'static, names: &[&str]) {
         let threads: Vec<_> = (names.iter())
             .map(|name| std::thread::Builder::new().name((*name).into()))
@@ -315,12 +333,16 @@ mod tests {
                 touches();
             }
             std::thread::sleep(saves_for);
+            let mut kept = std::mem::take(&mut *KEPT.lock().unwrap());
+            kept.iter_mut().for_each(|one| one.push_str(" and more"));
+            drop(kept);
             println!("{} saved after {fault}", fault.thread);
         })
         .unwrap();
         match how.as_str() {
             "two at once" => on_threads(touches, &["one", "one"]),
             "aborts" => on_threads(|| std::process::abort(), &["gives up"]),
+            "breaks the heap" => on_threads(breaks_the_heap, &["writer"]),
             "is full" => on_threads(|| println!("{}", fills(&[1; 4096])), &["deep"]),
             // SAFETY: a signal to this process.
             "is sent" => unsafe {
@@ -365,6 +387,11 @@ mod tests {
             (
                 "aborts",
                 "gives up saved after a crash in libc",
+                libc::SIGABRT,
+            ),
+            (
+                "breaks the heap",
+                "writer saved after a crash in libc",
                 libc::SIGABRT,
             ),
             ("is full", "deep saved after a crash in", libc::SIGABRT),
