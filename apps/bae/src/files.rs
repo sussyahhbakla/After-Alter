@@ -1008,6 +1008,25 @@ enum Asked {
     Nothing,
 }
 
+/// [`with_project_extension`], but a name without one is for the same kind of project as the
+/// `offered` one, the open project's: KDE's dialog may leave a name as it was typed, and does not
+/// tell which kind was chosen in it. A project of After Effects silently became one of BAE's.
+fn with_extension_like(offered: &str, picked: PathBuf) -> PathBuf {
+    let known = with_project_extension(picked.clone());
+    let had_none = known.as_os_str().len() > picked.as_os_str().len();
+    let is_offered = |kind: &&str| bae_interop_ae::has_extension(Path::new(offered), kind);
+    let kinds = [AEP_EXTENSION, AEPX_EXTENSION, "baez"];
+    match kinds.into_iter().find(is_offered) {
+        Some(kind) if had_none => {
+            let mut name = picked.into_os_string();
+            name.push(".");
+            name.push(kind);
+            name.into()
+        }
+        _ => known,
+    }
+}
+
 /// Ask where to save: a project file, or an AE project.
 pub fn save_as(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> FileOutcome {
     let (name, dir) = doc.save_name();
@@ -1016,7 +1035,7 @@ pub fn save_as(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> FileOutcome
     };
     // The dialog asked about the name it gave. One that only gets its extension here may be
     // another project's. ("Film.BAE" is "Film.bae" to most disks of macOS and Windows.)
-    let picked = with_project_extension(given.clone());
+    let picked = with_extension_like(&name, given.clone());
     let renamed = picked != given && !crate::document::same_path(&picked, &given);
     // (One of a Linux desktop goes into a folder, and never asks about it.)
     let asks =
@@ -2065,6 +2084,50 @@ mod tests {
             assert_eq!(cmd(&mut doc, &mut d, ids::SAVE_AS), FileOutcome::Saved);
             assert_eq!(d.asked_replace.len(), 1);
             assert!(d.errors.is_empty(), "{:?}", d.errors);
+        }
+    }
+
+    /// With its box for that off, KDE's dialog adds no extension, and the kind chosen in it is
+    /// lost: the project stays of the kind it is, and one of that name is asked about.
+    #[test]
+    fn a_name_without_extension_leaves_the_kind_of_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let film = |kind: &str| dir.path().join(format!("Film.{kind}"));
+        aep_fixture("t2", &film("aep"));
+        let mut doc = Document::new(None);
+        doc.open(&film("aep")).unwrap();
+        doc.save_as(&film("aepx")).unwrap();
+        let mut doc = Document::new(None);
+        edit(&mut doc, "/Mine");
+        doc.save_as(&film("bae")).unwrap();
+        doc.save_as(&film("baez")).unwrap();
+
+        for kind in ["aep", "aepx", "bae", "baez"] {
+            let named = dir.path().join("Film v1.2");
+            let saved = dir.path().join(format!("Film v1.2.{kind}"));
+            let mut d = Script {
+                confirms: true,
+                ..Default::default()
+            };
+            doc.open(&film(kind)).unwrap();
+            d.save.push_back(Some(named.clone()));
+            assert_eq!(cmd(&mut doc, &mut d, ids::SAVE_AS), FileOutcome::Saved);
+            assert_eq!(doc.location(), Some(saved.as_path()));
+            assert!(d.asked_replace.is_empty() && d.errors.is_empty());
+
+            let before = fs::read(&saved).unwrap();
+            doc.open(&film(kind)).unwrap();
+            d.save.push_back(Some(named.clone()));
+            d.replace.push_back(false);
+            assert_eq!(cmd(&mut doc, &mut d, ids::SAVE_AS), FileOutcome::Cancelled);
+            assert_eq!(d.asked_replace, [format!("Film v1.2.{kind}")]);
+            assert!(fs::read(&saved).unwrap() == before);
+
+            // Another one is chosen by its extension.
+            d.save
+                .push_back(Some(dir.path().join(format!("From {kind}.BAE"))));
+            assert_eq!(cmd(&mut doc, &mut d, ids::SAVE_AS), FileOutcome::Saved);
+            assert_eq!(doc.display_name(), format!("From {kind}.bae"));
         }
     }
 

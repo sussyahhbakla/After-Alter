@@ -5917,6 +5917,11 @@ impl ApplicationHandler<UserEvent> for Shell {
     #[cfg(target_os = "linux")]
     fn new_events(&mut self, _event_loop: &ActiveEventLoop, _cause: winit::event::StartCause) {
         file_dialog::events_come(self.view.as_ref().map(|v| &*v.window));
+        if let Some(text) = file_dialog::none_came() {
+            let alert = Alert::ok(AlertKind::Error, text);
+            self.workspace.alert(PendingAlert::new(alert));
+            self.request_redraw();
+        }
     }
 
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
@@ -5990,11 +5995,11 @@ impl ApplicationHandler<UserEvent> for Shell {
         #[cfg(target_os = "linux")]
         if file_dialog::is_of_meanwhile(&event) {
             return;
+        } else if matches!(event, WindowEvent::Focused(true)) {
+            dialogs::keyboard_in(self.floats.borrow_mut().by_window(id).map(|f| &f.window));
         }
         if matches!(event, WindowEvent::Focused(true)) {
             pointer_size::read();
-            #[cfg(target_os = "linux")]
-            dialogs::keyboard_in(self.floats.borrow_mut().by_window(id).map(|f| &f.window));
         }
         if let WindowEvent::Focused(front) = event
             && let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>()
