@@ -100,6 +100,7 @@ fn the_rules_of_the_system_count() {
     };
     let folder = dir.join("own");
     assert!(bae_text::font_folders().contains(&dir));
+    let stamp = bae_text::fonts_stamp();
     std::fs::create_dir_all(&folder).unwrap();
     let arial = Made {
         family: "Arial",
@@ -109,8 +110,11 @@ fn the_rules_of_the_system_count() {
         ..Made::default()
     };
     std::fs::write(folder.join("ARIAL.TTF"), arial.file()).unwrap();
+    assert_eq!(bae_text::fonts_stamp(), stamp, "not in use yet");
     assert_eq!(drawn(), ("ArialMT".to_owned(), true));
+    assert_ne!(bae_text::fonts_stamp(), stamp);
     std::fs::remove_dir_all(&folder).unwrap();
     assert_eq!(drawn(), ("LiberationSans".to_owned(), false));
+    assert_eq!(bae_text::fonts_stamp(), stamp);
     std::fs::remove_dir_all(&dir).unwrap();
 }

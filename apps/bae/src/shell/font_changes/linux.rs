@@ -1,10 +1,10 @@
 //! Linux tells nobody that fonts were installed: the folders they are in are watched.
 
-use std::hash::{DefaultHasher, Hash, Hasher};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
+use bae_text::fonts_in;
 use notify::{Event, RecursiveMode, Watcher};
 
 /// So long nothing happens in the folders before the fonts are looked at: a package brings many of them,
@@ -73,38 +73,6 @@ fn watch_all(watcher: &mut impl Watcher, folders: &[PathBuf]) {
             tracing::warn!(%error, "cannot watch {} for fonts", there.display());
         }
     }
-}
-
-/// A number that is another one when the fonts in `folders` are: by their places, sizes and dates.
-fn fonts_in(folders: &[PathBuf]) -> u64 {
-    fn add(folder: &Path, deeper: u32, sum: &mut u64) {
-        let Ok(entries) = std::fs::read_dir(folder) else {
-            return;
-        };
-        for path in entries.flatten().map(|entry| entry.path()) {
-            let kind = path.extension().map(std::ffi::OsStr::to_ascii_lowercase);
-            let is_font =
-                kind.is_some_and(|k| ["ttf", "otf", "ttc", "otc"].iter().any(|f| k == *f));
-            // (Of what a link leads to.)
-            let Ok(data) = std::fs::metadata(&path) else {
-                continue;
-            };
-            if data.is_dir() {
-                if deeper > 0 {
-                    add(&path, deeper - 1, sum);
-                }
-            } else if is_font {
-                let mut hasher = DefaultHasher::new();
-                (&path, data.len(), data.modified().ok()).hash(&mut hasher);
-                *sum = sum.wrapping_add(hasher.finish());
-            }
-        }
-    }
-    let mut sum = 0;
-    for folder in folders {
-        add(folder, 8, &mut sum);
-    }
-    sum
 }
 
 #[cfg(test)]
