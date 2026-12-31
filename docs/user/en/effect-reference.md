@@ -1,15 +1,17 @@
 # Effects
 
-BetterEffects has the effects that come with After Effects. They have the same names, stand in the same menus and have the same settings. This page tells you how to use them, what each of them does, and how close it comes to After Effects. A few [do nothing here](#effects-that-do-nothing-here).
+BetterEffects has nearly all effects that come with After Effects. They have the same names and settings, and they are in the same menus. This page tells you how to use them, what each of them does, and how close it comes to After Effects. A few [do nothing here](#effects-that-do-nothing-here).
 
 More effects come from the Plug-in Market. Some are there from the start, for example Halftone and Light Leak: see [Plug-ins](plug-ins.md#what-comes-with-bettereffects).
 
-## Which effect for what
+On this page: [Which effect to use](#which-effect-to-use), [Put an effect on a layer](#put-an-effect-on-a-layer), [Find an effect by its name](#find-an-effect-by-its-name), [Change an effect](#change-an-effect), [Icons and messages](#icons-and-messages), [Effects that do nothing here](#effects-that-do-nothing-here), [How close to After Effects](#how-close-to-after-effects), [All effects](#all-effects).
 
-| What you want | Take |
+## Which effect to use
+
+| What you want | Use |
 | --- | --- |
 | Remove a green or blue screen | Keylight (1.2), then Key Cleaner and Advanced Spill Suppressor |
-| Take away the black behind fire or smoke | Unmult |
+| Remove the black behind fire or smoke | Unmult |
 | Correct colors, or use a LUT (`.cube` file) | Lumetri Color |
 | Turn one color into another | Change to Color |
 | Black and white | Black & White |
@@ -38,20 +40,55 @@ The Effect Controls panel (`F3`) comes to the front and shows the settings.
 
 Other ways:
 
-- Press `Ctrl+Space`, type a part of the name and press `Enter`. This is [Quick Search](plug-ins.md#quick-search).
+- Press `Ctrl+Enter`, type a part of the name and press `Enter`: see [Find an effect by its name](#find-an-effect-by-its-name).
 - Open the Effects & Presets panel (`Ctrl+5`) and type a part of the name. Double-click the effect, or drag it onto a layer.
 - `Ctrl+Alt+Shift+E` puts the effect that you used last on the selected layers.
 - To change many layers at once, put the effect on an adjustment layer (`Ctrl+Alt+Y`). It changes all layers below it.
 
-Lights and cameras take no effects. A layer that has only sound takes only the effects of the [Audio](#audio) menu.
+You cannot put effects on lights and cameras. A layer that has only sound accepts only the effects of the [Audio](#audio) menu.
 
 <!-- picture: the Effect Controls panel with two effects, one of them open -->
+
+## Find an effect by its name
+
+This is the fastest way to an effect. Two shortcuts open the same small window beside the pointer:
+
+- `Ctrl+Enter` is **Quick Apply**. It finds effects, presets and the commands of the menus. If no layer is selected, the effect gets a new one.
+- `Ctrl+Space` is **Quick Search**. It finds effects and presets for the selected layers, like the plug-in FX Console for After Effects.
+
+1. Select one or more layers.
+2. Press `Ctrl+Enter` and type a part of the name. Small typing errors do not matter.
+3. Choose with the arrow keys and press `Enter`.
+
+The effect goes onto all selected layers. One `Ctrl+Z` removes it again.
+
+| Key | What it does |
+| --- | --- |
+| `Enter` | Adds the effect to all selected layers |
+| `Ctrl+Enter` | Adds it on a new layer |
+| `Ctrl+Alt+Enter` | Adds it on a new adjustment layer |
+| `↑`, `↓`, `Page Up`, `Page Down` | Move in the list |
+| `Tab` | Goes to the next group, for example from effects to presets |
+| `1` to `9`, before you type anything | Adds the effect that you put on this key |
+| `Esc` | Closes the window |
+
+Start with `e:` to search only effects, with `p:` for presets, and with `m:` for menu commands.
+
+Right-click a row in the list to make it a favorite, to put it on a number key (**Create Shortcut**), or to hide it for good (**Blacklist**).
+
+The buttons in the window:
+
+- The camera (**Keep Frame in Gallery**) keeps a picture of the current frame. **Frame Gallery** shows these pictures, for comparing. Both are also in the `Composition` menu.
+- **Save Picture...** copies the current frame, or saves it as PNG or JPG.
+- **Settings** has the shortcut of Quick Search, light or dark colors, the number keys, the favorites, other names for effects, and the hidden ones.
+
+If `Ctrl+Space` does nothing, another program may use it. Press `Ctrl+Enter`, click **Settings** and choose another shortcut there. To turn off Quick Search, choose `Edit > Preferences > Previews...` and turn off **Built-in Quick Search**.
 
 ## Change an effect
 
 | What you want | How |
 | --- | --- |
-| Switch it off for a moment | Click the **fx** box beside its name |
+| Turn it off for a moment | Click the **fx** box beside its name |
 | Set it back | Click **Reset** beside its name |
 | Change the order | Drag its name up or down. Effects work from top to bottom, so the order matters |
 | Have it twice | Select it and press `Ctrl+D` |
@@ -69,29 +106,27 @@ Lights and cameras take no effects. A layer that has only sound takes only the e
 
 Keep settings that you want to use again as an [animation preset](animation-presets.md).
 
-`Effect > Manage Effects...` switches effects off for good, for example those you never use. It counts after a restart.
+`Effect > Manage Effects...` turns effects off for good, for example those you never use. This takes effect after a restart.
 
-Scripts call an effect by its match name. Right-click the name of the effect in Effect Controls and choose **About...** to see it.
-
-## Signs and messages
+## Icons and messages
 
 | What you see | What it means |
 | --- | --- |
 | A small cube beside the name | After Effects draws this effect on the graphics card. For BetterEffects it makes no difference |
-| A yellow triangle beside the name | Point at it, then you can read why. See below |
-| "Missing:" before the name | The effect is not on this computer. Its settings are kept. See [Missing effects](after-effects.md#missing-effects) |
+| A yellow triangle beside the name | Something is not as you may expect. Point at it to read why, and see below |
+| "Missing:" before the name | The effect is not on this computer. Its settings are kept: see [Missing effects](after-effects.md#missing-effects) |
 | A gray name in the Effects & Presets panel | "Not available in BAE yet" |
 
 The yellow triangle says one of these things:
 
-- **"This effect works in 8 bits per channel"**: your project is set to more bits than After Effects uses for this effect. You need not do anything.
+- **"This effect works in 8 bits per channel"**: your project is set to more bits than After Effects uses for this effect. You do not need to do anything.
 - **"This graphics driver cannot draw this effect: the layer is shown without it"**: the driver of your graphics card failed on this effect. A newer driver may help. On Linux: see [BetterEffects on Linux](linux.md#graphics-drivers).
 - **"More than the … it draws at once: the others are left out"**: the settings ask for too many particles or pieces. Lower the number.
 - **"GPU memory has no room for the pictures these settings ask for"**: the settings ask for too many frames at once, for example a long trail in Echo. Lower the number.
 
 ## Effects that do nothing here
 
-| Effect | Take instead |
+| Effect | Use instead |
 | --- | --- |
 | Cineware | A movie or pictures that were rendered in Cinema 4D |
 | Mocha AE | The tracker of BetterEffects: `Animation > Track Motion`, or `Animation > Track Mask` for a mask |
@@ -104,10 +139,10 @@ A project that uses them opens. The picture is drawn without them, their setting
 
 The settings are the same everywhere. The pictures were compared with those of After Effects 26.2.1, effect by effect. The tables below say what came out:
 
-- **same**: you see no difference. Nearly all pixels are at most 2 of 255 steps apart.
+- **same**: you see no difference.
 - **close**: small differences, mostly at edges. You hardly see them in a moving picture.
-- **random**: grains, drops or pieces lie in other places than in After Effects. Number, size and speed are the same. In BetterEffects itself they do not change from one export to the next. Some effects are random only with certain settings, for example Card Wipe.
-- **not compared**: the effect works, but nobody has put it beside After Effects yet.
+- **random**: grains, drops or pieces are in different places than in After Effects. Their number, size and speed are the same. In BetterEffects itself they do not change from one export to the next. Some effects are random only with certain settings, for example Card Wipe.
+- **not compared**: the effect works, but nobody has compared it with After Effects yet.
 
 The largest differences were found with Scribble, Vegas, Ellipse, Lumetri Color, Keylight (1.2), Shadow/Highlight and CC Jaws. If you go on with a project from After Effects that uses one of these, compare a frame first.
 
@@ -122,7 +157,7 @@ These effects read the extra pictures inside OpenEXR files (`.exr`, `.sxr`), whi
 | Effect | What it does | Like After Effects |
 | --- | --- | --- |
 | 3D Channel Extract | Shows one extra channel as a picture, for example the depth in gray | not compared |
-| Cryptomatte | Cuts out single objects. Turn on **Selection Mode** and click an object in the Composition panel. `Shift` and click adds another one, `Alt` and click takes one away | same |
+| Cryptomatte | Cuts out single objects. Turn on **Selection Mode** and click an object in the Composition panel. `Shift` and click adds another one, `Alt` and click removes one | same |
 | Depth Matte | Shows only what is farther away than a limit, or only what is nearer | not compared |
 | Depth of Field | Keeps one distance sharp and blurs the rest | not compared |
 | EXtractoR | Puts the channels you choose into red, green, blue and alpha | same |
@@ -132,23 +167,23 @@ These effects read the extra pictures inside OpenEXR files (`.exr`, `.sxr`), whi
 
 ### Audio
 
-These change the sound of a layer.
+These change the sound of a layer. None of them has been compared with After Effects yet.
 
-| Effect | What it does | Like After Effects |
-| --- | --- | --- |
-| Backwards | Plays the sound backwards. **Swap Channels** also swaps left and right | not compared |
-| Bass & Treble | Makes low and high tones louder or quieter | not compared |
-| Compressor | Makes loud parts quieter, so that the whole is more even | not compared |
-| Delay | Repeats the sound after a moment, like an echo | not compared |
-| Distortion | Makes the sound rough, or as poor as from an old computer | not compared |
-| Flange & Chorus | Adds copies that are a little late and a little out of tune: a swirl, or many voices out of one | not compared |
-| Gate | Silences whatever is quieter than a limit, for example the noise between two sentences | not compared |
-| High-Low Pass | Lets only high or only low tones through, for example for a voice on a telephone | not compared |
-| Modulator | Makes pitch and loudness tremble | not compared |
-| Parametric EQ | Raises or lowers three ranges of tones. A curve shows what it does | not compared |
-| Reverb | Puts the sound into a room or a hall | not compared |
-| Stereo Mixer | Loudness and place of the left and the right channel | not compared |
-| Tone | Makes a sound of its own out of up to five tones, for example a beep | not compared |
+| Effect | What it does |
+| --- | --- |
+| Backwards | Plays the sound backwards. **Swap Channels** also swaps left and right |
+| Bass & Treble | Makes low and high tones louder or quieter |
+| Compressor | Makes loud parts quieter, so that the whole is more even |
+| Delay | Repeats the sound after a moment, like an echo |
+| Distortion | Makes the sound rough, or as poor as from an old computer |
+| Flange & Chorus | Adds copies that are a little late and a little out of tune: a swirl, or many voices out of one |
+| Gate | Silences whatever is quieter than a limit, for example the noise between two sentences |
+| High-Low Pass | Lets only high or only low tones through, for example for a voice on a telephone |
+| Modulator | Makes pitch and loudness tremble |
+| Parametric EQ | Raises or lowers three ranges of tones. A curve shows what it does |
+| Reverb | Puts the sound into a room or a hall |
+| Stereo Mixer | Loudness and place of the left and the right channel |
+| Tone | Makes a sound of its own out of up to five tones, for example a beep |
 
 ### Blur & Sharpen
 
@@ -203,7 +238,7 @@ These change the sound of a layer.
 
 ### Color Correction
 
-Three of the OCIO effects need a project whose colors OCIO manages. You switch this on in `File > Project Settings...`, tab "Color". In other projects they change nothing.
+OCIO is a color system used in film studios. If you do not know it, you do not need the five OCIO effects. Three of them work only in a project whose colors OCIO manages: `File > Project Settings...`, tab **Color**.
 
 | Effect | What it does | Like After Effects |
 | --- | --- | --- |
@@ -338,22 +373,22 @@ These change nothing in the picture. They are knobs for [expressions](expression
 
 ### Immersive Video
 
-These are for 360-degree video. They leave no seam where the picture closes.
+These are for 360-degree video. They leave no seam where the picture closes. None of them has been compared with After Effects yet.
 
-| Effect | What it does | Like After Effects |
-| --- | --- | --- |
-| VR Blur | Blurs | not compared |
-| VR Chromatic Aberrations | Moves red, green and blue apart, like a poor lens | not compared |
-| VR Color Gradients | A gradient of up to eight colors | not compared |
-| VR Converter | Converts between the formats of 360-degree pictures | not compared |
-| VR De-Noise | Removes noise | not compared |
-| VR Digital Glitch | Faults like those of a bad digital picture | not compared |
-| VR Fractal Noise | Clouds and other patterns | not compared |
-| VR Glow | Lets bright parts glow | not compared |
-| VR Plane to Sphere | Puts a flat picture or a text into the 360-degree picture | not compared |
-| VR Rotate Sphere | Turns the picture, for example to straighten the horizon | not compared |
-| VR Sharpen | Sharpens | not compared |
-| VR Sphere To Plane | Cuts a normal, flat picture out of it | not compared |
+| Effect | What it does |
+| --- | --- |
+| VR Blur | Blurs |
+| VR Chromatic Aberrations | Moves red, green and blue apart, like a poor lens |
+| VR Color Gradients | A gradient of up to eight colors |
+| VR Converter | Converts between the formats of 360-degree pictures |
+| VR De-Noise | Removes noise |
+| VR Digital Glitch | Faults like those of a bad digital picture |
+| VR Fractal Noise | Clouds and other patterns |
+| VR Glow | Lets bright parts glow |
+| VR Plane to Sphere | Puts a flat picture or a text into the 360-degree picture |
+| VR Rotate Sphere | Turns the picture, for example to straighten the horizon |
+| VR Sharpen | Sharpens |
+| VR Sphere To Plane | Cuts a normal, flat picture out of it |
 
 ### Keying
 
@@ -532,10 +567,10 @@ Give **Transition Completion** (or **Completion**) keyframes from 0 to 100 perce
 
 | Effect | What it does | Like After Effects |
 | --- | --- | --- |
-| Apply Color LUT | Applies the LUT that an older project holds. You cannot choose a file here: take OCIO File Transform or Lumetri Color | same |
+| Apply Color LUT | Applies the LUT that an older project holds. You cannot choose a file here: use OCIO File Transform or Lumetri Color | same |
 | CC Overbrights | Shows, or cuts off, values brighter than white | close |
 | Cineon Converter | Converts scanned film from logarithmic to linear, and back | close |
 | Color Profile Converter | Converts from one color profile into another. The profiles of film stocks and of some old cameras are missing here | close |
 | Grow Bounds | Gives the effects below it more room around the layer | not compared |
-| HDR Compander | Squeezes very bright values together for effects that cannot take them. A second one after them opens it again | same |
+| HDR Compander | Squeezes very bright values together for effects that cannot handle them. A second one after them reverses this | same |
 | HDR Highlight Compression | Brings values brighter than white back into the picture | same |
