@@ -14,7 +14,8 @@ use bae_gpu::wgpu;
 use bae_model::cache_memory::{self, Kept};
 use bae_model::{AutoKern, BezierPath, EffectDef, ParamKind, PrimPath, TextDocument, Value};
 use bae_render::{
-    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, effect::MaskSelect,
+    Effect, EffectParams, EncodeContext, GpuImage, IRect, RenderError, anim::font_revision,
+    effect::MaskSelect,
 };
 use bae_text::{
     animator::CharacterStyle,
@@ -362,6 +363,8 @@ enum Place {
 }
 struct Entry {
     text: Text,
+    /// [`font_revision`] when it was laid out.
+    fonts: u64,
     source: Arc<TextSource>,
     kept: Kept,
 }
@@ -735,6 +738,8 @@ impl TextFx {
     }
     fn source(&self, text: Text) -> Result<Arc<TextSource>, RenderError> {
         let mut cache = self.cache.lock();
+        let fonts = font_revision();
+        cache.retain(|e| e.fonts == fonts);
         if let Some(entry) = cache.iter_mut().find(|e| e.text == text) {
             entry.kept.touch();
             return Ok(entry.source.clone());
@@ -751,6 +756,7 @@ impl TextFx {
         }
         cache.push_back(Entry {
             text,
+            fonts,
             source: source.clone(),
             kept: Kept::new(bytes),
         });
@@ -761,6 +767,10 @@ impl TextFx {
 impl Effect for TextFx {
     fn def(&self) -> &EffectDef {
         &self.def
+    }
+    /// The same text is another picture with other fonts.
+    fn variant(&self) -> u64 {
+        font_revision()
     }
     fn path_dependencies(&self, p: &EffectParams<'_>) -> Option<MaskSelect> {
         let before = matches!(p.value(1), Some(Value::String(_)));

@@ -51,7 +51,8 @@ fn instances_are_as_wide_and_as_large_as_in_after_effects() {
             "NotoSansSyriac" => "Noto Sans Syriac",
             _ => "STIX Two Text",
         };
-        if fonts.faces(family).is_empty() {
+        // (Or it has a file for each weight: Noto Sans Syriac on Linux.)
+        if fonts.faces(family).iter().all(|f| f.instance.is_none()) {
             continue;
         }
         let FontMatch::Found(face) = fonts.resolve(name) else {

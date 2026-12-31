@@ -71,13 +71,24 @@ fn document(case: &Value) -> TextDocument {
     doc
 }
 
+/// How far off a baseline may be, in pixels and as a part of the font size; `None`: there is no Arial.
+fn precision(fonts: &mut FontSystem) -> Option<[f64; 2]> {
+    let mut has = |name: &str| matches!(fonts.resolve(name), FontMatch::Found(_));
+    if has("ArialMT") {
+        return Some([0.1, 0.]);
+    }
+    // What stands in for it is as wide, letter for letter, and not quite as high: a text box starts a
+    // little higher or lower.
+    (cfg!(target_os = "linux") && has("LiberationSans")).then_some([0.1, 0.03])
+}
+
 #[test]
 fn lines_are_where_after_effects_puts_them() {
     let mut fonts = FontSystem::new();
-    if !matches!(fonts.resolve("ArialMT"), FontMatch::Found(_)) {
+    let Some([pixels, part]) = precision(&mut fonts) else {
         eprintln!("skipping: no Arial installed");
         return;
-    }
+    };
     let cases: Vec<Value> = serde_json::from_str(include_str!("ae/layouts.json")).unwrap();
     let mut wrong = vec![];
     for case in &cases {
@@ -105,9 +116,11 @@ fn lines_are_where_after_effects_puts_them() {
         // AE kerns an A with the return after it, which nobody sees on the left.
         let kerned = doc.text.starts_with("A\n") || doc.text == "A";
         let compared = if kerned { 2 } else { 3 };
+        let sizes = (0..doc.text.chars().count()).map(|i| doc.style_at(i).font_size);
+        let high = pixels + part * sizes.fold(0., f64::max);
         let same = |(a, b): (&[f64; 3], &[f64; 3])| {
-            let mut each = a.iter().zip(b).take(compared);
-            each.all(|(a, b)| (a - b).abs() < 0.1)
+            let mut each = a.iter().zip(b).zip([pixels, high, pixels]).take(compared);
+            each.all(|((a, b), by)| (a - b).abs() < by)
         };
         if ours.len() != theirs.len() || !ours.iter().zip(&theirs).all(same) {
             wrong.push(format!(
