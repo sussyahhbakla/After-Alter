@@ -121,7 +121,7 @@ impl Open {
         let on_desktop = |r: Rect, window: Rect| (r * scale).translate(window.min.to_vec2());
         let popup_in = ctx.input_for(self.viewport, |i| i.viewport().inner_rect);
         let mut beside = on_desktop(self.beside, popup_in.unwrap_or(Rect::ZERO));
-        let screen = crate::dock::screen_at(ctx, beside.left_bottom()).unwrap_or(Rect::EVERYTHING);
+        let screen = crate::dock::screen_at(ctx, beside.center()).unwrap_or(Rect::EVERYTHING);
         let margin = Frame::menu(ui.style()).total_margin();
         let before = std::mem::take(&mut self.windows);
         let mut drawn = Drawn {

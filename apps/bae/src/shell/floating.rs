@@ -138,6 +138,11 @@ pub(super) fn look_at(
             info.outer_rect = egui_winit::outer_rect_in_points(window, unit);
         }
     }
+    // One on another virtual desktop is nowhere, as one that is minimized.
+    #[cfg(target_os = "linux")]
+    if info.outer_rect.is_some() && super::x11::is_elsewhere(window) {
+        info.outer_rect = None;
+    }
     #[cfg(target_os = "linux")]
     if let (Some(_), Some(frame)) = (info.outer_rect, super::x11::frame(window)) {
         let unit = unit.unwrap_or_else(|| egui_winit::pixels_per_point(ctx, window));
@@ -180,7 +185,20 @@ struct Keyboard {
     /// The window that had it before the first of them.
     before_dialogs: Option<ViewportId>,
     /// One of the windows was given it since the last frame.
-    came: bool,
+    came: Came,
+    /// When the window that had it lost it.
+    left: Option<std::time::Instant>,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum Came {
+    #[default]
+    No,
+    /// From another window of BAE's, by a click.
+    Over,
+    /// From another program: they all come back from the task bar.
+    Back,
 }
 
 #[cfg(target_os = "linux")]
@@ -202,14 +220,19 @@ impl Keyboard {
             self.before_dialogs = has_it;
         }
         let opened = dialogs.iter().find(|window| !before.contains(window));
+        // A dialog of the main window is one for all of BAE. Under one of a panel the user may
+        // type into the other windows, as on Windows.
+        let taken = match dialogs.contains(&ViewportId::ROOT) {
+            true => came != Came::No,
+            false => came == Came::Back,
+        };
+        let closed = has_it.is_some_and(|window| before.contains(&window));
         let wanted = match dialogs.last() {
-            None => self.before_dialogs.take().or(typed_in),
+            None => (self.before_dialogs.take()).filter(|_| closed).or(typed_in),
             Some(_) if opened.is_some() => opened.copied(),
             // The user goes from one dialog to the other.
             Some(_) if has_it.is_some_and(|window| dialogs.contains(&window)) => None,
-            // Another window is given it under the open dialog, by a click or as they all come
-            // back from the task bar; or one of two dialogs is closed.
-            Some(window) => (came || before != *dialogs).then_some(*window),
+            Some(window) => (taken || closed).then_some(*window),
         };
         // (Not when the user went on to another program.)
         wanted.filter(|window| has_it.is_some_and(|has_it| has_it != *window))
@@ -312,13 +335,18 @@ impl Floats {
                 let name = builder.title.replace(String::new());
                 (builder, name)
             };
-            let input = match weak.upgrade() {
+            let mut input = match weak.upgrade() {
                 Some(floats) => floats.borrow_mut().input(ctx, ids.this, &builder),
                 None => egui::RawInput {
                     viewport_id: ids.this,
                     ..Default::default()
                 },
             };
+            // A window that is not there yet names no size of its card's textures. egui would take
+            // a small one and make all letters anew for it, in the middle of the main window's
+            // pass: that showed others in their places.
+            let largest = || ctx.input(|i| i.max_texture_side);
+            input.max_texture_side.get_or_insert_with(largest);
             // The dock's code runs here (no borrow held: it may open
             // another viewport). A project dropped where no panel of the
             // window took it opens, as on the main window (#866).
@@ -426,6 +454,11 @@ impl Floats {
         f.info.events.clear();
         let mut commands = window_commands(&mut f.builder, builder, &f.info);
         if let Some(unit) = self.unit {
+            #[cfg(target_os = "linux")]
+            commands.retain(|command| match command {
+                egui::ViewportCommand::OuterPosition(at) => !carried(&f.window, *at * unit),
+                _ => true,
+            });
             let own = egui_winit::pixels_per_point(ctx, &f.window);
             for command in &mut commands {
                 if let egui::ViewportCommand::OuterPosition(at) = command {
@@ -589,6 +622,8 @@ impl Floats {
     /// in front.
     pub fn at(&self, ctx: &egui::Context, pos: egui::Pos2) -> Option<(ViewportId, egui::Pos2)> {
         let there = self.windows.iter().filter_map(|(id, f)| {
+            // (It is minimized, or on another virtual desktop.)
+            f.info.outer_rect?;
             let own = egui_winit::pixels_per_point(ctx, &f.window);
             let unit = self.unit.unwrap_or(own);
             let inner = egui_winit::inner_rect_in_points(&f.window, unit)?;
@@ -612,10 +647,30 @@ impl Floats {
         self.windows.values().any(|f| f.window.has_focus())
     }
 
-    /// One of BAE's windows was given the keyboard.
+    /// Tells every floating window what only `heard` was told.
     #[cfg(target_os = "linux")]
-    pub fn keyboard_came(&mut self) {
-        self.keyboard.came = true;
+    pub fn tell_others(&mut self, heard: WindowId, event: &winit::event::WindowEvent) {
+        for f in self.windows.values_mut() {
+            if f.window.id() != heard {
+                let _ = f.state.on_window_event(&f.window, event);
+            }
+        }
+    }
+
+    /// One of BAE's windows was given the keyboard, or lost it.
+    #[cfg(target_os = "linux")]
+    pub fn keyboard_came(&mut self, came: bool) {
+        let keyboard = &mut self.keyboard;
+        if !came {
+            keyboard.left = Some(std::time::Instant::now());
+            return;
+        }
+        let away = keyboard.left.take().map(|since| since.elapsed());
+        let came = match away.is_some_and(|away| away > super::menu_windows::ON_ITS_WAY) {
+            true => Came::Back,
+            false => Came::Over,
+        };
+        keyboard.came = keyboard.came.max(came);
     }
 
     /// Hands the keyboard on ([`Keyboard`]): to the main window when a text field there asks for it,
@@ -686,6 +741,12 @@ impl Floats {
     }
 }
 
+/// Puts the corner of `window` at a pixel of the desktop ([`super::x11::carry`]).
+#[cfg(target_os = "linux")]
+fn carried(window: &Window, to: egui::Pos2) -> bool {
+    super::x11::carry(window, winit::dpi::PhysicalPosition::new(to.x, to.y).cast())
+}
+
 fn window_commands(
     previous: &mut ViewportBuilder,
     requested: ViewportBuilder,
@@ -694,9 +755,12 @@ fn window_commands(
     let (commands, _recreate) = previous.patch(requested);
     // The dock saves the observed client size and outer position in this
     // pass. The next builder echoes both, even during a native frame drag.
-    // (A menu goes on asking for what it asked for.)
+    // (A menu goes on asking for what it asked for, a maximized window for
+    // the size and place it goes back to.)
     #[cfg(any(windows, target_os = "linux"))]
-    if previous.override_redirect != Some(true) {
+    if previous.override_redirect != Some(true)
+        && !(cfg!(target_os = "linux") && _info.maximized == Some(true))
+    {
         if let Some(inner) = _info.inner_rect {
             previous.inner_size = Some(inner.size());
         }
@@ -719,6 +783,11 @@ fn make_window(
     // Its size is in points of the screen it comes to lie on: it is put there first.
     let mut placed = builder.clone();
     let corner = unit.and_then(|unit| Some(placed.position.take()? * unit));
+    #[cfg(target_os = "linux")]
+    if let Some(size) = &mut placed.inner_size {
+        let largest = super::window_state::largest(event_loop).map(|side| side as f32);
+        *size = size.min(egui::Vec2::from(largest) / ctx.zoom_factor());
+    }
     // Shown once its accesskit adapter exists (screen readers).
     let attributes =
         egui_winit::create_winit_window_attributes(ctx, placed.clone()).with_visible(false);
@@ -801,6 +870,11 @@ fn make_window(
     window.set_visible(true);
     let mut info = ViewportInfo::default();
     look_at(&mut info, ctx, &window, unit, true);
+    // The window manager knows it now: it may lie over the edge of the screen, too.
+    #[cfg(target_os = "linux")]
+    if let Some(corner) = corner.filter(|_| !is_menu) {
+        carried(&window, corner);
+    }
     Ok(Float {
         window,
         surface,
@@ -952,6 +1026,43 @@ mod tests {
         ));
     }
 
+    /// With every new floating window, and every menu that has one, the main window showed wrong
+    /// letters for a moment.
+    #[test]
+    fn a_new_window_leaves_the_letters_in_their_places() {
+        const PANEL: &str = "panel";
+        let ctx = egui::Context::default();
+        ctx.set_embed_viewports(false);
+        let floats = Shared::default();
+        Floats::install(&floats);
+        let made_anew = |mut changes: egui::TexturesDelta| {
+            let letters = changes.set.remove(&egui::TextureId::default());
+            changes.clear();
+            (letters.into_iter().flatten()).any(|change| change.is_whole())
+        };
+        let pass = |open: bool| {
+            let input = egui::RawInput {
+                max_texture_side: Some(16384),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                ui.label("Project");
+                if open {
+                    let (id, new) = (ViewportId::from_hash_of(PANEL), ViewportBuilder::default());
+                    let panel = |ui: &mut egui::Ui, _| drop(ui.label(PANEL));
+                    ui.ctx().show_viewport_immediate(id, new, panel);
+                }
+            });
+            let own = std::mem::take(&mut out.textures_delta);
+            made_anew(own) || made_anew(floats.borrow_mut().take_deltas())
+        };
+        assert!(pass(false), "the first letters");
+        assert!(!pass(false));
+        assert!(!pass(true), "the window opens");
+        assert!(!pass(true));
+        assert!(!pass(false), "and closes");
+    }
+
     /// The menus and dialogs of the main window were hidden under a floating panel.
     #[cfg(target_os = "linux")]
     #[test]
@@ -986,27 +1097,31 @@ mod tests {
         let (main, panel) = (ViewportId::ROOT, ViewportId::from_hash_of("panel"));
         for (asks, other) in [(main, panel), (panel, main)] {
             let mut keyboard = Keyboard::default();
-            let mut hand = |has_it: ViewportId, came: bool, open: bool| {
-                keyboard.came |= came;
+            let mut hand = |has_it: ViewportId, came: Came, open: bool| {
+                keyboard.came = came;
                 keyboard.goes_to(
                     Some(has_it),
                     None,
                     open.then_some(asks).into_iter().collect(),
                 )
             };
-            assert_eq!(hand(other, true, false), None, "no dialog");
-            assert_eq!(hand(other, false, true), Some(asks), "a dialog opens");
-            assert_eq!(hand(other, false, true), None, "asked for once");
-            assert_eq!(hand(asks, true, true), None);
-            let back = hand(other, true, true);
+            assert_eq!(hand(other, Came::Over, false), None, "no dialog");
+            assert_eq!(hand(other, Came::No, true), Some(asks), "a dialog opens");
+            assert_eq!(hand(other, Came::No, true), None, "asked for once");
+            assert_eq!(hand(asks, Came::Over, true), None);
+            let back = hand(other, Came::Back, true);
             assert_eq!(back, Some(asks), "both come back from the task bar");
-            assert_eq!(hand(asks, true, true), None);
-            assert_eq!(hand(asks, false, false), Some(other), "it is closed");
-            assert_eq!(hand(other, true, false), None);
+            assert_eq!(hand(asks, Came::Over, true), None);
+            assert_eq!(hand(asks, Came::No, false), Some(other), "it is closed");
+            assert_eq!(hand(other, Came::Over, false), None);
 
-            assert_eq!(hand(asks, true, true), None, "a dialog, its window had it");
-            assert_eq!(hand(other, true, true), Some(asks), "a click elsewhere");
-            assert_eq!(hand(asks, true, false), None, "and keeps it");
+            assert_eq!(hand(asks, Came::Over, true), None, "its window had it");
+            // A click elsewhere: only the main window's dialog is one for all of them.
+            let clicked = hand(other, Came::Over, true);
+            assert_eq!(clicked, (asks == main).then_some(main));
+            let has_it = clicked.unwrap_or(other);
+            assert_eq!(hand(has_it, Came::Over, true), None);
+            assert_eq!(hand(has_it, Came::No, false), None, "and keeps it");
         }
         // Another program has it: nothing is taken from that.
         let mut keyboard = Keyboard::default();
@@ -1026,32 +1141,32 @@ mod tests {
         let main = ViewportId::ROOT;
         let [panel, other] = ["panel", "other"].map(ViewportId::from_hash_of);
         let mut keyboard = Keyboard::default();
-        let mut hand = |has_it: ViewportId, came: bool, dialogs: &[ViewportId]| {
-            keyboard.came |= came;
+        let mut hand = |has_it: ViewportId, came: Came, dialogs: &[ViewportId]| {
+            keyboard.came = came;
             keyboard.goes_to(Some(has_it), None, dialogs.to_vec())
         };
-        assert_eq!(hand(other, true, &[main]), Some(main));
-        assert_eq!(hand(main, true, &[main]), None);
+        assert_eq!(hand(other, Came::Over, &[main]), Some(main));
+        assert_eq!(hand(main, Came::Over, &[main]), None);
         assert_eq!(
-            hand(main, false, &[main, panel]),
+            hand(main, Came::No, &[main, panel]),
             Some(panel),
             "the new one"
         );
-        assert_eq!(hand(panel, true, &[main, panel]), None);
+        assert_eq!(hand(panel, Came::Over, &[main, panel]), None);
         assert_eq!(
-            hand(main, true, &[main, panel]),
+            hand(main, Came::Over, &[main, panel]),
             None,
             "a click on the first"
         );
-        assert_eq!(hand(other, true, &[main, panel]), Some(panel));
-        assert_eq!(hand(panel, true, &[main, panel]), None);
+        assert_eq!(hand(other, Came::Over, &[main, panel]), Some(panel));
+        assert_eq!(hand(panel, Came::Over, &[main, panel]), None);
         assert_eq!(
-            hand(panel, false, &[main]),
+            hand(panel, Came::No, &[main]),
             Some(main),
             "the new one is closed"
         );
-        assert_eq!(hand(main, true, &[main]), None);
-        assert_eq!(hand(main, false, &[]), Some(other), "both are");
+        assert_eq!(hand(main, Came::Over, &[main]), None);
+        assert_eq!(hand(main, Came::No, &[]), Some(other), "both are");
     }
 
     /// On Plasma 6 a dragged panel came down a title bar lower than it was taken.
@@ -1096,5 +1211,28 @@ mod tests {
         assert_eq!(resize(grown, saved), Some(grown));
         assert_eq!(resize(saved, grown), None);
         assert_eq!(resize(grown, grown), None);
+    }
+
+    /// KWin has a button for it. The dock goes on with the size and the place from before.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_maximized_panel_is_left_as_it_is() {
+        let own = Rect::from_min_size(Pos2::new(900.0, 200.0), vec2(360.0, 420.0));
+        let whole = Rect::from_min_size(Pos2::ZERO, vec2(1920.0, 1040.0));
+        let asked = || {
+            let new = ViewportBuilder::default().with_position(own.min);
+            new.with_inner_size(own.size())
+        };
+        let mut previous = asked();
+        for (there, maximized) in [(own, false), (whole, true), (whole, true), (own, false)] {
+            let info = ViewportInfo {
+                inner_rect: Some(there),
+                outer_rect: Some(there),
+                maximized: Some(maximized),
+                ..Default::default()
+            };
+            let commands = window_commands(&mut previous, asked(), &info);
+            assert!(commands.is_empty(), "{commands:?}");
+        }
     }
 }
