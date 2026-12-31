@@ -58,6 +58,12 @@ impl StatusInfo {
         self.notice.is_empty() || self.notice_stays || self.notice_at.is_none_or(read)
     }
 
+    /// Whether a notice shows whose link runs `command`.
+    pub fn links_to(&self, command: &str) -> bool {
+        let link = self.notice_action.as_ref();
+        !self.is_free() && link.is_some_and(|link| link.invocation.id.as_str() == command)
+    }
+
     /// Shows `notice` for its few seconds. False: it is what shows already (a key that
     /// repeats), and only stays longer.
     pub fn say(&mut self, notice: String) -> bool {
@@ -1965,6 +1971,8 @@ mod notice_tests {
         ] {
             let status = status(Duration::from_secs(age), linked);
             assert_eq!(status.is_free(), free, "{age} s, link {linked}");
+            assert_eq!(status.links_to("opinion.move_up"), linked && !free);
+            assert!(!status.links_to("opinion.move_down"));
         }
         assert!(StatusInfo::default().is_free());
     }
