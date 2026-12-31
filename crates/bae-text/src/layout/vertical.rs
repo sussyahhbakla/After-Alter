@@ -373,6 +373,11 @@ fn cluster_metrics(
             }
             m.middle = middle * units;
             m.ascender = ascender * units;
+            // (WenQuanYi Zen Hei, the Chinese font of many a Linux, says of most characters that they
+            // take no room at all.)
+            let takes_room = gm.advance_width(id).is_some_and(|w| w > 0.);
+            let vmtx = vmtx.as_ref();
+            let vmtx = vmtx.filter(|v| !takes_room || v.advance(id) != Some(0));
             let em = f64::from(fm.units_per_em);
             let picture = picture::alone(&font, id, location, gm.bounds(id));
             let picture = picture.map(|b| b.map(|n| f64::from(n) * em));
@@ -382,12 +387,12 @@ fn cluster_metrics(
                 .or_else(|| {
                     let outline = || gm.bounds(id).map(|b| f64::from(b.y_max));
                     let top = picture.map(|[.., top]| top).or_else(outline)?;
-                    Some(top + f64::from(vmtx.as_ref()?.side_bearing(id)?))
+                    Some(top + f64::from(vmtx?.side_bearing(id)?))
                 })
                 // An emoji is no letter: its middle is that of its picture.
                 .or(picture.map(|[_, low, _, high]| (em + low + high) / 2.))
                 .map_or(m.em / 2. + m.middle, |y| y * units);
-            if let Some(advance) = vmtx.as_ref().and_then(|v| v.advance(id)) {
+            if let Some(advance) = vmtx.and_then(|v| v.advance(id)) {
                 m.advance = f64::from(advance) * units;
             }
             // Tsume takes that much of the space above and below it.
