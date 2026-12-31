@@ -1,7 +1,7 @@
 //! # bae-aex — After Effects effect plug-ins in BAE
 //!
 //! The effects installed for AE (`.plugin` / `.bundle` on macOS, `.aex` on
-//! Windows) are found in AE's plug-in folders, described once by
+//! Windows, and on Linux in Wine) are found in AE's plug-in folders, described once by
 //! `bae-aex-runner` (their parameters), and registered in BAE's effect
 //! registries like BAE's own effects: they appear in Effects & Presets and
 //! the Effects menu, their parameters in Effect Controls. Each frame renders
@@ -200,10 +200,15 @@ pub fn runner_exe() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os(RUNNER_ENV) {
         return Some(path.into());
     }
-    let name = format!("bae-aex-runner{}", std::env::consts::EXE_SUFFIX);
-    let path = std::env::current_exe().ok()?.parent()?.join(name);
+    let path = std::env::current_exe().ok()?.parent()?.join(RUNNER);
     path.is_file().then_some(path)
 }
+
+/// What the runner's file is called: on Linux it is Windows' and runs in Wine.
+const RUNNER: &str = match cfg!(any(windows, target_os = "linux")) {
+    true => "bae-aex-runner.exe",
+    false => "bae-aex-runner",
+};
 
 /// The plug-ins that were found and are not used, with the search `again` that found them;
 /// without, that none can be where the program that runs them is gone.
@@ -217,10 +222,9 @@ pub fn unused(again: Option<&Again>) -> Vec<catalog::Unused> {
 
 /// What is said where the program that runs plug-ins is not next to BAE.
 fn no_runner() -> catalog::Unused {
-    let name = format!("bae-aex-runner{}", std::env::consts::EXE_SUFFIX);
-    let path = std::env::current_exe().map(|bae| bae.with_file_name(&name));
+    let path = std::env::current_exe().map(|bae| bae.with_file_name(RUNNER));
     catalog::Unused {
-        path: path.unwrap_or_else(|_| name.into()),
+        path: path.unwrap_or_else(|_| RUNNER.into()),
         why: format!("{}: it is not there", bae_aex_host::ipc::NO_RUNNER),
         effects: Vec::new(),
     }

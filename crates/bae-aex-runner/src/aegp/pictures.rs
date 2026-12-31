@@ -229,7 +229,7 @@ pub(super) fn drawn(
         "(function () {{ var o = {of}; if (!o || !o.__frame) return ''; \
          return o.__frame({time}, {}, {bits}, {}{effects}).join(' '); }})()",
         every.max(1),
-        idle::quoted(&file.to_string_lossy())
+        idle::file(&file.to_string_lossy())
     );
     let said = idle::run(&source);
     let bytes = std::fs::read(&file);

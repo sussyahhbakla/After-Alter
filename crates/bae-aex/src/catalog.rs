@@ -10,7 +10,9 @@ use std::sync::{Arc, OnceLock, Weak};
 use std::time::UNIX_EPOCH;
 
 use bae_aex_host::general::{General, InstalledEffect};
-use bae_aex_host::ipc::{CLOSED, EffectInfo, NO_RUNNER, Runner, RunnerError, TOO_MUCH_MEMORY};
+use bae_aex_host::ipc::{
+    CLOSED, EffectInfo, NO_RUNNER, NO_WINE, Runner, RunnerError, TOO_MUCH_MEMORY,
+};
 pub use bae_aex_host::ipc::{NOT_HERE, NOT_PROVIDED};
 use bae_aex_host::model::effect_def;
 use bae_aex_host::pipl::{MatchName, PluginDescriptor};
@@ -180,6 +182,10 @@ pub enum NotLoaded<'a> {
     Lacks(&'a str),
     /// BAE's own program that runs plug-ins is not there or does not start.
     Runner,
+    /// On Linux: there is no Wine to run them.
+    NoWine,
+    /// On Linux: Wine does not run BAE's program, and says this.
+    Wine(&'a str),
     /// These libraries of Microsoft's, which it was made with, are not on this computer.
     Runtime(&'a str),
     /// These libraries are not there: files that belong to it, or of another program's.
@@ -232,6 +238,15 @@ impl<'a> NotLoaded<'a> {
                 false => NotLoaded::Files(files),
             });
         }
+        if let Some((_, why)) = detail.split_once(NO_RUNNER)
+            && cfg!(target_os = "linux")
+        {
+            let why = why.trim_start_matches(": ");
+            return Some(match why == NO_WINE {
+                true => NotLoaded::NoWine,
+                false => NotLoaded::Wine(why),
+            });
+        }
         let known = [
             (BLOCKED, NotLoaded::Blocked),
             (CRASHED, NotLoaded::Crashed),
@@ -267,7 +282,14 @@ impl<'a> NotLoaded<'a> {
         use NotLoaded as N;
         matches!(
             self,
-            N::Runner | N::Runtime(_) | N::Files(_) | N::Outdated | N::Forbidden | N::NoAccess
+            N::Runner
+                | N::NoWine
+                | N::Wine(_)
+                | N::Runtime(_)
+                | N::Files(_)
+                | N::Outdated
+                | N::Forbidden
+                | N::NoAccess
         )
     }
 
@@ -275,7 +297,8 @@ impl<'a> NotLoaded<'a> {
     fn of_the_system(detail: &str) -> Option<Self> {
         let (_, code) = detail.rsplit_once("(os error ")?;
         let code: u32 = code.split_once(')')?.0.parse().ok()?;
-        match (cfg!(windows), code) {
+        // (On Linux the plug-in is Windows' too.)
+        match (cfg!(any(windows, target_os = "linux")), code) {
             // Access denied; used by another program alone.
             (true, 5 | 32) | (false, 1 | 13) => Some(NotLoaded::NoAccess),
             // A function that a library it needs does not have (not one of its own).

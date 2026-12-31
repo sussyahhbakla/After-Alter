@@ -606,6 +606,7 @@ dependencies = [
  "bae-ipc",
  "bae-model",
  "bae-platform",
+ "bae-wine",
  "serde",
  "serde_json",
  "tempfile",
@@ -1500,6 +1501,15 @@ name = "bae-vision"
 version = "0.2.14"
 dependencies = [
  "bae-model",
+]
+
+[[package]]
+name = "bae-wine"
+version = "0.2.14"
+dependencies = [
+ "bae-platform",
+ "tempfile",
+ "tracing",
 ]
 
 [[package]]

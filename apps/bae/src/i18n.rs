@@ -716,6 +716,14 @@ const ZH: &[(&str, &str)] = &[
         "BAE 自己用来运行插件的程序（bae-aex-runner）没能启动，可能被杀毒软件删掉或拦住了。请在杀毒软件里允许它，重新解压一次 BAE，再打开。",
     ),
     (
+        crate::plugin_failures::NO_WINE,
+        "After Effects 的插件要用 Wine 运行，这台电脑还没装。请安装它（在终端里运行：sudo pacman -S wine），然后到“首选项 > 插件和脚本文件夹”里点“重新查找”，或者重新打开 BAE。",
+    ),
+    (
+        crate::plugin_failures::WINE,
+        "Wine 没能运行 BAE 自己用来运行插件的程序（bae-aex-runner.exe）：{says}。请更新或重新安装 Wine，然后到“首选项 > 插件和脚本文件夹”里点“重新查找”，或者重新打开 BAE。",
+    ),
+    (
         crate::plugin_failures::RUNTIME,
         "这台电脑上没有它要用的微软运行库：{files}。请到微软网站下载安装“Microsoft Visual C++ Redistributable”（x64），然后到“首选项 > 插件和脚本文件夹”里点“重新查找”，或者重新打开 BAE。",
     ),

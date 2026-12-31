@@ -1930,6 +1930,8 @@ pub const NOT_PROVIDED: &str = "it asked for suites BAE does not have: ";
 pub const NOT_HERE: &str = "it needs files that are not on this computer: ";
 /// How [`RunnerError::Start`] begins.
 pub const NO_RUNNER: &str = "cannot start the plug-in runner";
+/// Why it does not start on Linux where there is no Wine for it.
+pub const NO_WINE: &str = "Wine is not installed";
 /// In what is said of a plug-in that cancelled its start (`PF_Interrupt_CANCEL`), as it does
 /// when the user closes the window it asks something in.
 pub const CLOSED: &str = "failed (512)";
@@ -2108,6 +2110,10 @@ pub const SEEN_ENV: &str = "BAE_AEX_SEEN";
 /// (Windows): one that waits for an answer does not read that its input has ended.
 pub const ENDS_WITH_ENV: &str = "BAE_AEX_ENDS_WITH";
 
+/// What a runner in Wine says first, and which Wine it is after it: before that, what goes
+/// wrong is not the plug-in's fault.
+pub const RUNS: &str = "runs in ";
+
 /// What a runner's line begins with that is for the user, the text as JSON after it.
 pub const TELLS_THE_USER: &str = "tells the user: ";
 
@@ -2195,6 +2201,20 @@ pub struct Runner {
     /// When the user is to see a window it opens.
     shows: crate::windows::Shows,
     windows: crate::windows::Open,
+    /// What it says of itself, if it runs in Wine.
+    #[cfg(target_os = "linux")]
+    wine: Option<Arc<crate::wine::Said>>,
+}
+
+/// What starts `program`, for `plugin`.
+#[cfg(unix)]
+fn command(program: &Path, plugin: Option<&Path>) -> Result<Command, String> {
+    #[cfg(target_os = "linux")]
+    if crate::wine::runs(program) {
+        return crate::wine::command(program, plugin);
+    }
+    let _ = plugin;
+    Ok(Command::new(program))
 }
 
 /// [`Runner::serves`].
@@ -2228,6 +2248,11 @@ impl Runner {
         let without = WITHOUT_CUDA.lock().unwrap_or_else(PoisonError::into_inner);
         let cuda = plugin.filter(|p| !without.iter().any(|w| w == p));
         drop(without);
+        // (Wine has no graphics card for plug-ins to calculate on.)
+        #[cfg(target_os = "linux")]
+        let wine = crate::wine::runs(program).then(Arc::<crate::wine::Said>::default);
+        #[cfg(target_os = "linux")]
+        let cuda = cuda.filter(|_| wine.is_none());
         let mut set: Vec<(&str, &str)> = Vec::new();
         if plugin.is_some() && cuda.is_none() {
             set.push(("CUDA_VISIBLE_DEVICES", "-1"));
@@ -2254,7 +2279,8 @@ impl Runner {
             let _ = unseen;
             let (stdin, its) =
                 RunnerInput::pair().map_err(|e| RunnerError::Start(e.to_string()))?;
-            let mut child = Command::new(program)
+            let mut child = command(program, plugin)
+                .map_err(RunnerError::Start)?
                 .stdin(Stdio::from(OwnedFd::from(its)))
                 .stdout(Stdio::piped())
                 .stderr(Stdio::piped())
@@ -2279,6 +2305,8 @@ impl Runner {
         // full.
         let (said, cuda_crashed) = channel();
         let whose = plugin.unwrap_or(Path::new("")).to_owned();
+        #[cfg(target_os = "linux")]
+        let stderr = crate::wine::Heard::new(stderr, wine.clone());
         if let Err(e) = std::thread::Builder::new()
             .name("bae-aex-runner-log".into())
             .spawn(move || said.send(log_runner_output(stderr, pid, &whose)))
@@ -2333,7 +2361,34 @@ impl Runner {
             for_user: false,
             shows: Default::default(),
             windows: Default::default(),
+            #[cfg(target_os = "linux")]
+            wine,
         })
+    }
+
+    /// How the runner finds `shm`.
+    fn spec(&self, shm: &Shm) -> ShmSpec {
+        #[cfg(target_os = "linux")]
+        if self.wine.is_some() {
+            return shm.spec_for_wine();
+        }
+        shm.spec()
+    }
+
+    /// Until the runner runs in Wine: what goes wrong before that, or takes long, is no fault
+    /// of the plug-in's.
+    #[cfg(target_os = "linux")]
+    fn wait_for_wine(&mut self) -> Result<(), RunnerError> {
+        let Some(said) = self.wine.clone() else {
+            return Ok(());
+        };
+        let child = &mut self.child;
+        let Err(why) = said.wait(|| !matches!(child.try_wait(), Ok(None))) else {
+            return Ok(());
+        };
+        (self.restores, self.starting) = (None, None);
+        self.stop(why.clone());
+        Err(RunnerError::Start(why))
     }
 
     /// `context` as it is sent about `instance`.
@@ -2575,7 +2630,8 @@ impl Runner {
                         self.frame_memory(pixels.len())?;
                         let buf = self.shm.as_mut().unwrap();
                         buf.map[..pixels.len()].copy_from_slice(&pixels);
-                        (size, (!self.mapped).then(|| buf.spec()))
+                        let buf = self.shm.as_ref().unwrap();
+                        (size, (!self.mapped).then(|| self.spec(buf)))
                     } else {
                         ([0, 0], None)
                     };
@@ -2618,8 +2674,12 @@ impl Runner {
                 _ => break None,
             }
         };
-        let why = match status {
-            Some(status) => format!("the plug-in crashed ({})", ending(status)),
+        let ended = status.map(ending);
+        // (An exit status has eight bits here, Windows' errors thirty-two.)
+        #[cfg(target_os = "linux")]
+        let ended = self.wine.as_ref().and_then(|said| said.crash()).or(ended);
+        let why = match ended {
+            Some(ended) => format!("the plug-in crashed ({ended})"),
             None => "the plug-in crashed".into(),
         };
         if let Some((plugin, said)) = self.cuda_crashed.take()
@@ -2680,6 +2740,8 @@ impl Runner {
                 "the plug-in runner has stopped".into(),
             ));
         }
+        #[cfg(target_os = "linux")]
+        self.wait_for_wine()?;
         match request {
             Request::Bounds { .. } | Request::Answer(_) => {}
             Request::Render { instance, at, .. } => self.answers.drawn(*instance, *at),
@@ -2688,6 +2750,11 @@ impl Runner {
         let stdin = self.stdin.as_mut().expect("open until dropped");
         if let Err(e) = write_message(stdin, request) {
             return Err(self.stop(format!("the plug-in runner is gone: {e}")));
+        }
+        // (One in Wine opens the memory by its path.)
+        #[cfg(target_os = "linux")]
+        if self.wine.is_some() {
+            return Ok(());
         }
         #[cfg(unix)]
         if let (
@@ -3044,7 +3111,7 @@ impl Runner {
                 values: values.to_vec(),
                 frame,
                 others: others.to_vec(),
-                shm: (!self.mapped).then(|| shm.spec()),
+                shm: (!self.mapped).then(|| self.spec(shm)),
                 comp,
                 context,
             };
