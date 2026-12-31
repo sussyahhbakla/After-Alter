@@ -241,43 +241,74 @@ impl FileDialog {
         comes_within: Duration,
         is_there: impl Fn(u32) -> bool,
     ) -> Option<Vec<PathBuf>> {
-        let command = self.command(program, wanted, start);
-        let (ended, said, complained) = match run(command, comes_within, is_there) {
-            Ok(done) => done,
-            Err(error) => {
-                tracing::warn!("kdialog shows no dialog: {error}");
-                return None;
-            }
+        let show = |asks| {
+            let shown = run(self.command(program, asks), comes_within, &is_there);
+            let shown = shown.inspect_err(|error| tracing::warn!("kdialog shows nothing: {error}"));
+            shown.ok()
         };
-        let chosen = answer(ended, &said, |path| match wanted {
-            Wanted::NewFile => path.parent().is_some_and(Path::is_dir),
-            _ => path.exists(),
-        });
-        if chosen.is_none() {
+        // (More often than anybody chooses what is not here: BAE does not hang on a `kdialog` that
+        // gives nothing else.)
+        for _ in 0..20 {
+            let (ended, said, complained) = show(self.arguments(wanted, start))?;
+            let answer = answer(ended, &said, |path| match wanted {
+                Wanted::NewFile => path.parent().is_some_and(Path::is_dir),
+                _ => path.exists(),
+            });
+            if let Answer::Chosen(chosen) = answer {
+                return Some(chosen);
+            }
             let complained = String::from_utf8_lossy(&complained);
             let complained = complained.trim().lines().next_back().unwrap_or_default();
-            tracing::warn!("no answer from kdialog ({ended}): {complained}");
+            tracing::warn!("no file from kdialog ({ended}): {complained}");
+            if answer == Answer::NoDialog {
+                return None;
+            }
+            let (ended, ..) = show(self.not_here())?;
+            match ended.code() {
+                // Read. The dialog comes again.
+                Some(0) => {}
+                Some(_) => return None,
+                // Ended by somebody, like the dialog when the desktop does.
+                None => return Some(Vec::new()),
+            }
         }
-        chosen
+        None
     }
 
     /// `program`, to be a window of X11's if it is to belong to one.
-    fn command(&self, program: &OsStr, wanted: Wanted, start: &Path) -> Command {
+    fn command(&self, program: &OsStr, asks: Vec<OsString>) -> Command {
         let mut command = Command::new(program);
-        command.args(self.arguments(wanted, start));
+        command.args(asks);
         if self.owner.is_some() {
             command.env("QT_QPA_PLATFORM", "xcb");
         }
         command
     }
 
-    fn arguments(&self, wanted: Wanted, start: &Path) -> Vec<OsString> {
+    /// What every window of `kdialog`'s is told: whose it is, and what it is called.
+    fn beginning(&self) -> Vec<OsString> {
         let mut all: Vec<OsString> = Vec::new();
         if let Some(owner) = &self.owner {
             all.extend(["--attach".into(), owner.window.to_string().into()]);
         }
         all.push(format!("--title={}", self.title).into());
         all.push(format!("--icon={ICON}").into());
+        all
+    }
+
+    /// Says why there is no folder from the dialog, which looked as if it had taken one.
+    fn not_here(&self) -> Vec<OsString> {
+        let why = tr(
+            "BAE cannot use that: it is not on this computer. “Network”, “Trash” and “Recent” are \
+             lists of KDE's.\n\nChoose one of your folders, or one of a server that is mounted.",
+        );
+        let mut all = self.beginning();
+        all.extend(["--sorry".into(), why.into()]);
+        all
+    }
+
+    fn arguments(&self, wanted: Wanted, start: &Path) -> Vec<OsString> {
+        let mut all = self.beginning();
         let asks: &[&str] = match wanted {
             Wanted::File => &["--getopenfilename"],
             Wanted::Files => &["--multiple", "--separate-output", "--getopenfilename"],
@@ -465,18 +496,30 @@ fn note() -> io::Result<File> {
     }
 }
 
-/// What was chosen, going by how the dialog's program `ended` and what it `said`: nothing if the
-/// dialog was closed, or its program was ended by somebody. `None`: there was no dialog, or it gave
-/// something that is no file here (a folder of a server that is not mounted).
-fn answer(ended: ExitStatus, said: &[u8], is_one: impl Fn(&Path) -> bool) -> Option<Vec<PathBuf>> {
+/// What `kdialog`'s dialog gave.
+#[derive(Debug, PartialEq, Eq)]
+enum Answer {
+    /// Nothing if the dialog was closed, or its program was ended by somebody.
+    Chosen(Vec<PathBuf>),
+    /// Something that is no file here: "Network", "Trash", a server that is not mounted.
+    NotHere,
+    NoDialog,
+}
+
+/// Going by how the dialog's program `ended` and what it `said`.
+fn answer(ended: ExitStatus, said: &[u8], is_one: impl Fn(&Path) -> bool) -> Answer {
     match (ended.code(), ended.signal()) {
         (Some(0), _) => {
             let mut chosen = paths(said);
             chosen.retain(|path| is_one(path));
-            Some(chosen).filter(|chosen| !chosen.is_empty())
+            match chosen.is_empty() {
+                false => Answer::Chosen(chosen),
+                true if said.trim_ascii().is_empty() => Answer::NoDialog,
+                true => Answer::NotHere,
+            }
         }
-        (Some(1), _) | (_, Some(libc::SIGTERM | libc::SIGKILL)) => Some(Vec::new()),
-        _ => None,
+        (Some(1), _) | (_, Some(libc::SIGTERM | libc::SIGKILL)) => Answer::Chosen(Vec::new()),
+        _ => Answer::NoDialog,
     }
 }
 
@@ -1001,6 +1044,7 @@ mod tests {
         assert_eq!(shown(&new, Wanted::File, folder), None);
         let chosen = shown(&says(&format!("{here}/\n")), Wanted::Folder, folder).unwrap();
         assert_eq!(chosen[0].as_os_str(), folder.as_os_str());
+        // (One that never gives anything else is none.)
         let nowhere = says("smb://server/films\n");
         assert_eq!(shown(&nowhere, Wanted::Folder, folder), None);
 
@@ -1016,6 +1060,43 @@ mod tests {
             assert_eq!(shown(&failed, Wanted::File, folder), None, "{script}");
         }
         assert_eq!(shown(&folder.join("none"), Wanted::File, folder), None);
+    }
+
+    /// KDE's dialog for folders lists "Network", "Trash" and "Recent", too, which are none for BAE.
+    /// It took the portal's then, and that fell behind BAE.
+    #[test]
+    fn what_is_no_folder_here_is_said_and_the_dialog_comes_again() {
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path();
+        let notes = folder.join("notes");
+        let here = folder.display();
+        let kdialog = |the_box: &str| {
+            let script = format!(
+                "for last; do :; done\n\
+                 case \"$*\" in\n\
+                 *--sorry*) echo \"$last\" >> '{here}/notes'; {the_box};;\n\
+                 *) echo dialog >> '{here}/notes'\n\
+                 case $(grep -c dialog '{here}/notes') in\n\
+                 1) echo remote:/;; 2) echo trash:/;; *) echo '{here}/';; esac;;\n\
+                 esac"
+            );
+            stand_in(folder, &script)
+        };
+        let read = kdialog("exit 0");
+        let chosen = shown(&read, Wanted::Folder, folder);
+        assert_eq!(chosen, Some(vec![folder.to_owned()]));
+        let said = std::fs::read_to_string(&notes).unwrap();
+        assert_eq!(said.matches("dialog").count(), 3, "{said}");
+        assert_eq!(said.matches("not on this computer").count(), 2, "{said}");
+        // Ended with the desktop, while the box was open: nothing chosen, and nothing comes after.
+        std::fs::remove_file(&notes).unwrap();
+        let ended = kdialog("kill -TERM $$");
+        assert_eq!(shown(&ended, Wanted::Folder, folder), Some(Vec::new()));
+        let said = std::fs::read_to_string(&notes).unwrap();
+        assert_eq!(said.matches("dialog").count(), 1, "{said}");
+        // One without such a box: the desktop's own dialog is next.
+        let has_none = kdialog("exit 1");
+        assert_eq!(shown(&has_none, Wanted::Folder, folder), None);
     }
 
     /// Nothing keeps BAE from coming back: not a dialog that never comes, nor a program that the
@@ -1072,7 +1153,8 @@ mod tests {
             libc::pthread_sigmask(libc::SIG_BLOCK, &all, std::ptr::null_mut());
         }
         let says = |dialog: FileDialog| {
-            let command = dialog.command(program.as_os_str(), Wanted::File, folder.path());
+            let asks = dialog.arguments(Wanted::File, folder.path());
+            let command = dialog.command(program.as_os_str(), asks);
             let (_, said, _) = run(command, COMES_WITHIN, |_| true).unwrap();
             String::from_utf8(said).unwrap()
         };
