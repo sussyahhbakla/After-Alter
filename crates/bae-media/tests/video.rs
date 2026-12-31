@@ -97,6 +97,27 @@ fn ntsc_rate_scrubbing_is_frame_accurate() {
     }
 }
 
+/// Of a camera's tape FFmpeg says the unit of its times where the rate belongs.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_tape_has_its_frame_rate() {
+    let dir = tempfile::tempdir().unwrap();
+    for (lines, rate) in [(576, FrameRate::FPS_25), (480, FrameRate::FPS_29_97)] {
+        let path = dir.path().join(format!("{lines}.dv"));
+        write_movie(&path, Codec::Dv, 720, lines, rate, 20);
+        let mut source = open(&path);
+        let video = source.info().video.clone().unwrap();
+        assert_eq!((video.width, video.height), (720, lines));
+        assert_eq!(video.frame_rate, Some(rate));
+        assert_eq!(video.frame_count, Some(20));
+        for index in [0, 7, 19, 3] {
+            let frame = source.decode_cpu(&FrameRequest::new(index)).unwrap();
+            let shown = frame_of(720, |x| frame.pixel_f32(x, 10));
+            assert_eq!(shown, index as u32, "{lines} lines");
+        }
+    }
+}
+
 #[test]
 fn h264_decodes_to_gpu_frames() {
     let Some(ctx) = common::gpu() else { return };
