@@ -19,6 +19,11 @@ pub type Fact = (&'static str, String);
 const PATIENCE: Duration = Duration::from_secs(10);
 /// How long one program has for its answer.
 const ONE: Duration = Duration::from_secs(3);
+/// How long the graphics driver has to start. (The first time it reads its files from the disk.)
+const DRIVER: Duration = Duration::from_secs(20);
+/// How long there is for the fonts, which are asked for five times: one after the other they
+/// would be late together.
+const FONTS: Duration = Duration::from_secs(6);
 
 /// (What was found out is in English everywhere: it is for whoever mends BAE.)
 pub const ZH: &[(&str, &str)] = &[
@@ -38,58 +43,74 @@ pub const ZH: &[(&str, &str)] = &[
     ("Disk of the cache: ", "缓存所在的磁盘："),
     ("Program: ", "程序："),
     ("Set by hand: ", "手动设置的变量："),
+    (LATE, "没有及时回答的："),
 ];
 
-/// Asks for everything, one after the other on a thread of its own: some of it is drivers' and other
-/// programs' to say.
+const LATE: &str = "Did not answer in time: ";
+
+/// What finds a line out.
+type Question = (&'static str, Box<dyn FnOnce() -> String + Send>);
+
 pub fn facts(gpu: Option<Arc<GpuContext>>, cache: PathBuf) -> Vec<Fact> {
-    within(PATIENCE, gpu, cache)
+    within(PATIENCE, questions(gpu, cache))
 }
 
-fn within(time: Duration, gpu: Option<Arc<GpuContext>>, cache: PathBuf) -> Vec<Fact> {
-    let look = move |say: &mpsc::Sender<Fact>| {
-        let sys = Path::new("/sys/class/drm");
-        let facts: [(&'static str, &dyn Fn() -> String); 16] = [
-            ("Memory: ", &memory),
-            ("Screens: ", &|| screens(sys)),
-            ("Graphics cards in it: ", &|| cards(sys)),
-            ("Vulkan drivers: ", &vulkan_drivers),
-            ("Graphics memory: ", &|| {
-                gpu.as_deref().and_then(heaps).unwrap_or_default()
-            }),
-            ("Performance level: ", &level),
-            ("Movies are read with: ", &reads_movies),
-            ("Movies are written with: ", &writes_movies),
-            ("Sound: ", &sound),
-            ("Fonts: ", &fonts),
-            ("Programs for dialogs and links: ", &programs),
-            ("Files that may be open: ", &|| {
-                system::open_files().map_or_else(String::new, |n| n.to_string())
-            }),
-            ("Extension panels: ", &web_view),
-            ("Disk of the cache: ", &|| disk(&cache)),
-            ("Program: ", &|| {
-                std::env::current_exe().map_or_else(|e| e.to_string(), |p| p.display().to_string())
-            }),
-            ("Set by hand: ", &variables),
-        ];
-        for (what, found) in facts {
-            if say.send((what, found())).is_err() {
-                return;
-            }
-        }
-    };
+fn questions(gpu: Option<Arc<GpuContext>>, cache: PathBuf) -> Vec<Question> {
+    let sys = Path::new("/sys/class/drm");
+    vec![
+        ("Memory: ", Box::new(memory)),
+        ("Screens: ", Box::new(|| screens(sys))),
+        ("Graphics cards in it: ", Box::new(|| cards(sys))),
+        ("Vulkan drivers: ", Box::new(vulkan_drivers)),
+        (
+            "Graphics memory: ",
+            Box::new(move || gpu.as_deref().and_then(heaps).unwrap_or_default()),
+        ),
+        ("Performance level: ", Box::new(level)),
+        ("Movies are read with: ", Box::new(reads_movies)),
+        ("Movies are written with: ", Box::new(writes_movies)),
+        ("Sound: ", Box::new(sound)),
+        ("Fonts: ", Box::new(fonts)),
+        ("Programs for dialogs and links: ", Box::new(programs)),
+        ("Files that may be open: ", Box::new(open_files)),
+        ("Extension panels: ", Box::new(web_view)),
+        ("Disk of the cache: ", Box::new(move || disk(&cache))),
+        ("Program: ", Box::new(program)),
+        ("Set by hand: ", Box::new(variables)),
+    ]
+}
+
+/// Asks for everything at once, each on a thread of its own: some of it is drivers' and other
+/// programs' to say, and one that hangs takes nothing else with it. The answers come in the order
+/// of the questions, and what is missing after `time` is named in the end.
+fn within(time: Duration, questions: Vec<Question>) -> Vec<Fact> {
     let (say, hear) = mpsc::channel();
-    let thread = std::thread::Builder::new().name("bae-report-facts".into());
-    if let Err(error) = thread.spawn(move || look(&say)) {
-        tracing::warn!("nothing is found out for the report: {error}");
+    let mut answers: Vec<(&str, Option<String>)> = Vec::new();
+    for (n, (what, find)) in questions.into_iter().enumerate() {
+        answers.push((what, None));
+        let say = say.clone();
+        let thread = std::thread::Builder::new().name("bae-report-facts".into());
+        let asked = thread.spawn(move || {
+            let _ = say.send((n, find()));
+        });
+        if let Err(error) = asked {
+            tracing::warn!("{what}not found out for the report: {error}");
+        }
     }
+    drop(say);
     let until = Instant::now() + time;
     let next = || {
         let left = until.saturating_duration_since(Instant::now());
         hear.recv_timeout(left).ok()
     };
-    std::iter::from_fn(next).collect()
+    for (n, answer) in std::iter::from_fn(next) {
+        answers[n].1 = Some(answer);
+    }
+    let late = answers.iter().filter(|(_, answer)| answer.is_none());
+    let late: Vec<_> = late.map(|(what, _)| what.trim_end_matches(": ")).collect();
+    let late = (!late.is_empty()).then(|| (LATE, late.join(", ")));
+    let known = answers.into_iter().filter_map(|(what, a)| Some((what, a?)));
+    known.chain(late).collect()
 }
 
 fn gb(bytes: u64) -> String {
@@ -224,6 +245,24 @@ fn level() -> String {
     }
 }
 
+/// What is wrong with a graphics driver that crashes, or never answers. `other`, a BAE that asks
+/// the driver, goes first: whoever opens such a one says nothing any more.
+fn driver_fails(other: &mut Command, time: Duration) -> Option<String> {
+    use std::os::unix::process::ExitStatusExt as _;
+    match system::output_within(other, time) {
+        Ok((ended, _)) => {
+            let signal = ended.signal()?;
+            Some(format!("the graphics driver crashes (signal {signal})"))
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::TimedOut => {
+            let time = time.as_secs();
+            Some(format!("the graphics driver does not answer ({time} s)"))
+        }
+        // (Then it is asked here.)
+        Err(_) => None,
+    }
+}
+
 /// The file of a library that BAE has opened, by the beginning of its name.
 fn opened(library: &str) -> Option<String> {
     let maps = std::fs::read_to_string("/proc/self/maps").ok()?;
@@ -253,7 +292,7 @@ fn writes_movies() -> String {
         false => program,
     };
     // (`ffmpeg version n8.1.2 Copyright (c) …`)
-    match says(&program, &["-version"]) {
+    match says_within(ONE, &program, &["-version"]) {
         Some(text) => {
             let words = text.split_whitespace().take(3);
             words
@@ -290,13 +329,18 @@ fn sound() -> String {
 
 /// What is there for the fonts most projects have, and for what no Latin font has.
 fn fonts() -> String {
+    let until = Instant::now() + FONTS;
+    let says = |program: &str, arguments: &[&str]| {
+        let left = until.saturating_duration_since(Instant::now());
+        says_within(left.min(ONE), Path::new(program), arguments)
+    };
     let mut found = Vec::new();
     for name in ["Arial", "Times New Roman", "Courier New"] {
-        let family = says(Path::new("fc-match"), &["-f", "%{family[0]}", name]);
+        let family = says("fc-match", &["-f", "%{family[0]}", name]);
         found.push(format!("{name}: {}", family.unwrap_or_else(|| "?".into())));
     }
     for (what, script) in [("emoji", ":lang=und-zsye"), ("Chinese", ":lang=zh-cn")] {
-        let families = says(Path::new("fc-list"), &["-f", "%{family[0]}\n", script]);
+        let families = says("fc-list", &["-f", "%{family[0]}\n", script]);
         let families = families.unwrap_or_else(|| "?".into());
         let mut families: Vec<_> = families.lines().filter(|f| !f.is_empty()).collect();
         families.sort_unstable();
@@ -322,6 +366,14 @@ fn programs() -> String {
         true => found + "; no portal",
         false => format!("{found}; portals: {portals}"),
     }
+}
+
+fn open_files() -> String {
+    system::open_files().map_or_else(String::new, |n| n.to_string())
+}
+
+fn program() -> String {
+    std::env::current_exe().map_or_else(|e| e.to_string(), |p| p.display().to_string())
 }
 
 /// Whether WebKitGTK is there, which draws panels that are web pages.
@@ -362,8 +414,8 @@ fn variables() -> String {
 }
 
 /// What `program` prints; `None`: nothing, or it is not there, or it does not end in time.
-fn says(program: &Path, arguments: &[&str]) -> Option<String> {
-    let answer = system::output_within(Command::new(program).args(arguments), ONE);
+fn says_within(time: Duration, program: &Path, arguments: &[&str]) -> Option<String> {
+    let answer = system::output_within(Command::new(program).args(arguments), time);
     let text = String::from_utf8_lossy(&answer.ok()?.1).trim().to_owned();
     (!text.is_empty()).then_some(text)
 }
@@ -384,13 +436,21 @@ impl AppModule for ReportCliModule {
         )
         .with_run(|cx| {
             let desc = cx.app.resource::<GpuContextDescriptor>().cloned();
+            let other = std::env::current_exe().map(Command::new).ok();
+            let fails = other.and_then(|mut bae| driver_fails(bae.arg("gpu-info"), DRIVER));
             // (The sentence says what is missing where there is no card.)
-            let gpu = GpuContext::new_headless(desc.unwrap_or_default());
-            let gpu = gpu.map_err(|error| error.to_string());
+            let gpu = match fails {
+                Some(why) => Err(why),
+                None => GpuContext::new_headless(desc.unwrap_or_default())
+                    .map_err(|error| error.to_string()),
+            };
             let dirs = cx.app.resource::<bae_platform::AppDirs>().cloned();
             let text = crate::ui::report::printed(gpu, dirs);
             // (Not `println`, which panics where nobody reads any more.)
             let _ = std::io::Write::write_all(&mut std::io::stdout(), text.as_bytes());
+            // (Beside it: it is for who copies the text, not for who gets it.)
+            let hint = "\nThe names of your files are left out; names of compositions and layers can still be in it.\n";
+            let _ = std::io::Write::write_all(&mut std::io::stderr(), hint.as_bytes());
             Ok(ExitCode::SUCCESS)
         });
         let registry = app.registry::<CliSubcommand>();
@@ -478,11 +538,55 @@ mod tests {
         assert_eq!(opened("libnobody.so"), None);
     }
 
+    #[test]
+    fn a_driver_that_does_not_start_is_told() {
+        let fails = |bae: &str| {
+            let mut other = Command::new("/bin/sh");
+            driver_fails(other.args(["-c", bae]), Duration::from_secs(1))
+        };
+        let crashes = "the graphics driver crashes (signal 11)";
+        assert_eq!(fails("kill -SEGV $$").as_deref(), Some(crashes));
+        let hangs = "the graphics driver does not answer (1 s)";
+        assert_eq!(fails("exec sleep 30").as_deref(), Some(hangs));
+        // That there is no driver at all is for BAE itself to say.
+        assert_eq!(fails("echo none; exit 1"), None);
+        assert_eq!(driver_fails(&mut Command::new("/nobody/bae"), DRIVER), None);
+    }
+
+    /// One program that hangs is named, and the rest is there all the same.
+    #[test]
+    fn what_does_not_answer_is_named() {
+        let (end, hangs) = mpsc::channel::<()>();
+        let questions: Vec<Question> = vec![
+            ("Sound: ", Box::new(|| "1 output".into())),
+            (
+                "Fonts: ",
+                Box::new(move || {
+                    let _ = hangs.recv();
+                    "Arial".into()
+                }),
+            ),
+            ("Program: ", Box::new(|| "/usr/lib/bae/bae".into())),
+        ];
+        let facts = within(Duration::from_secs(1), questions);
+        let said = |what, answer: &str| (what, answer.to_owned());
+        assert_eq!(
+            facts,
+            [
+                said("Sound: ", "1 output"),
+                said("Program: ", "/usr/lib/bae/bae"),
+                said(LATE, "Fonts"),
+            ]
+        );
+        drop(end);
+    }
+
     /// What there is to say is said on every computer, and in Chinese.
     #[test]
     fn the_facts_come_in_their_order() {
-        let facts = within(Duration::from_secs(120), None, std::env::temp_dir());
-        let what: Vec<_> = facts.iter().map(|f| f.0).collect();
+        let questions = questions(None, std::env::temp_dir());
+        let facts = within(Duration::from_secs(120), questions);
+        let what: Vec<_> = facts.iter().map(|f| f.0).chain([LATE]).collect();
         let all: Vec<_> = ZH.iter().map(|f| f.0).collect();
         assert_eq!(what, all);
         let said = |what: &str| &facts.iter().find(|f| f.0 == what).unwrap().1;

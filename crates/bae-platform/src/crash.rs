@@ -131,9 +131,9 @@ pub fn install(config: CrashConfig) {
     let previous = panic::take_hook();
     panic::set_hook(Box::new(move |info| {
         #[cfg(target_os = "linux")]
-        if nobody_reads(payload_str(info.payload())) {
-            // SAFETY: nothing but the end of the process, as by the signal.
-            unsafe { libc::_exit(128 + libc::SIGPIPE) };
+        if let Some(code) = cannot_print(payload_str(info.payload())) {
+            // SAFETY: nothing but the end of the process.
+            unsafe { libc::_exit(code) };
         }
         wait_for_whoever_ends();
         look_for_the_real_cause();
@@ -358,14 +358,23 @@ pub fn set_farewell(farewell: Option<Farewell>) {
     *FAREWELL.lock().unwrap_or_else(|p| p.into_inner()) = farewell;
 }
 
-/// `bae gpu-info | head -1`: who read what BAE prints is gone. Other programs are ended by a signal
-/// then, without a word. Rust turns that off, and printing panics: no crash to tell of, unless
-/// there is something to save.
+/// What cannot be printed panics in Rust, and is no crash to tell of, unless there is something to
+/// save. What the process ends with instead.
+///
+/// Where whoever read it is gone (`bae gpu-info | head -1`), a signal ends other programs without a
+/// word. Else they say why, as on a full disk (`bae gpu-info > file`).
 #[cfg(target_os = "linux")]
-fn nobody_reads(message: &str) -> bool {
-    message.starts_with("failed printing to std")
-        && message.ends_with(&format!("(os error {})", libc::EPIPE))
-        && try_state().is_some_and(|state| state.saves.is_empty())
+fn cannot_print(message: &str) -> Option<i32> {
+    let nothing_to_save = || try_state().is_some_and(|state| state.saves.is_empty());
+    if !message.starts_with("failed printing to std") || !nothing_to_save() {
+        return None;
+    }
+    if message.ends_with(&format!("(os error {})", libc::EPIPE)) {
+        return Some(128 + libc::SIGPIPE);
+    }
+    let (out, name) = (&mut std::io::stderr(), crate::BINARY_NAME);
+    let _ = std::io::Write::write_fmt(out, format_args!("{name}: {message}\n"));
+    Some(1)
 }
 
 fn handle_panic(info: &PanicHookInfo<'_>) {
@@ -750,12 +759,18 @@ mod tests {
     /// What the next test starts, in a process of its own.
     #[test]
     #[cfg(target_os = "linux")]
-    #[ignore = "waits for its output to be closed"]
+    #[ignore = "ends when it cannot print"]
     fn prints_until_nobody_reads() {
         let reports = std::env::var_os("BAE_TEST_REPORTS").expect("set by the next test");
         install(CrashConfig::new(PathBuf::from(reports)));
         let _open = std::env::var_os("BAE_TEST_UNSAVED")
             .map(|_| register_emergency_save("open", || Ok("a copy".into())));
+        if std::env::var_os("BAE_TEST_FULL").is_some() {
+            use std::os::fd::AsRawFd as _;
+            let full = std::fs::File::options().write(true).open("/dev/full");
+            // SAFETY: from here on that is where this process prints.
+            unsafe { libc::dup2(full.unwrap().as_raw_fd(), libc::STDOUT_FILENO) };
+        }
         loop {
             println!("a line");
         }
@@ -786,6 +801,29 @@ mod tests {
             let status = program.wait().unwrap();
             // Nobody hears of it, unless there was something to save.
             assert_eq!(status.code() == Some(141), !unsaved, "{status}");
+            assert_eq!(take_previous_crash(dir.path()).is_some(), unsaved);
+        }
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_full_disk_is_no_crash() {
+        for unsaved in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut program = std::process::Command::new(std::env::current_exe().unwrap());
+            program
+                .args(["--ignored", "--nocapture", "--exact"])
+                .arg("crash::tests::prints_until_nobody_reads")
+                .env("BAE_TEST_REPORTS", dir.path())
+                .env("BAE_TEST_FULL", "1");
+            if unsaved {
+                program.env("BAE_TEST_UNSAVED", "1");
+            }
+            let ended = program.output().unwrap();
+            let said = String::from_utf8(ended.stderr).unwrap();
+            let why = "bae: failed printing to stdout: No space left on device";
+            let short = ended.status.code() == Some(1) && said.contains(why);
+            assert_eq!(short, !unsaved, "{}: {said}", ended.status);
             assert_eq!(take_previous_crash(dir.path()).is_some(), unsaved);
         }
     }
