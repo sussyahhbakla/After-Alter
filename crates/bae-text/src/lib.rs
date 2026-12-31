@@ -28,6 +28,9 @@ pub mod fonts;
 pub mod layout;
 #[cfg(feature = "render")]
 mod look;
+#[cfg(all(test, target_os = "linux"))]
+#[path = "../tests/fonts/made.rs"]
+mod made;
 mod named;
 pub mod outline;
 pub mod path;
