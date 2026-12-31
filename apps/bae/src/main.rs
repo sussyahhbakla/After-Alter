@@ -77,6 +77,14 @@ pub fn main() -> ExitCode {
     {
         return expr_corpus::run(std::path::Path::new(directory));
     }
+    // (For a BAE that is gone: `message::watch`.)
+    #[cfg(target_os = "linux")]
+    if let [flag, text] = std::env::args_os().skip(1).collect::<Vec<_>>().as_slice()
+        && flag == bae_platform::message::SAY
+    {
+        bae_platform::message::say(bae_platform::APP_NAME, &text.to_string_lossy());
+        return ExitCode::SUCCESS;
+    }
     // Older versions display the install step's error text verbatim.
     #[cfg(windows)]
     if std::env::args_os().nth(1).as_deref()
