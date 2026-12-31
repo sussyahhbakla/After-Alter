@@ -193,17 +193,23 @@ fn starts(file: &str, text: &str) -> Vec<Starts> {
     found
 }
 
-/// [`starts`] of every program there is, the user's own first. Reads the disk.
-fn programs() -> Vec<Starts> {
+/// Where programs leave what is for others, the user's own first.
+pub(super) fn data_folders() -> Vec<PathBuf> {
     let own = std::env::var_os("XDG_DATA_HOME").map(PathBuf::from);
     let own = own.or_else(|| Some(PathBuf::from(std::env::var_os("HOME")?).join(".local/share")));
     let all = std::env::var("XDG_DATA_DIRS")
         .ok()
         .filter(|v| !v.is_empty());
     let all = all.unwrap_or_else(|| "/usr/local/share:/usr/share".to_owned());
+    let all = all.split(':').map(PathBuf::from);
+    own.into_iter().chain(all).collect()
+}
+
+/// [`starts`] of every program there is, the user's own first. Reads the disk.
+fn programs() -> Vec<Starts> {
     let mut seen = std::collections::HashSet::new();
     let mut found = Vec::new();
-    for folder in own.into_iter().chain(all.split(':').map(PathBuf::from)) {
+    for folder in data_folders() {
         for folder in ["applications", "kglobalaccel"].map(|f| folder.join(f)) {
             for file in std::fs::read_dir(folder).into_iter().flatten().flatten() {
                 let name = file.file_name().to_string_lossy().into_owned();
@@ -220,7 +226,7 @@ fn programs() -> Vec<Starts> {
 }
 
 /// Whether this is KDE's desktop.
-fn is_kde() -> bool {
+pub(super) fn is_kde() -> bool {
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
     desktop.split(':').any(|d| d.eq_ignore_ascii_case("KDE"))
 }
