@@ -1691,18 +1691,23 @@ fn footage_is_found_on_another_computers_disk() {
     let footage = dir.join("disk/footage");
     std::fs::create_dir_all(&footage).unwrap();
     let doc_path = dir.join("Film/demo.bae-interchange.json");
-    for (name, length) in [("clip.mov", 16), ("another.mov", 15)] {
+    // The second one was changed since. That this is the disk is known by the first one only.
+    for (name, length, found) in [
+        ("changed.mov", 15, false),
+        ("clip.mov", 16, true),
+        ("changed.mov", 15, true),
+    ] {
         let file = footage.join(name);
         std::fs::write(&file, vec![1u8; length]).unwrap();
         let recorded = format!(r"Q:\footage\{name}");
         clip_recorded_at(&doc_path, &recorded, None);
         let mut r = Run::new();
         r.import(&doc_path);
-        let found = match length {
-            16 => bae_model::asset::to_slash(&file),
-            _ => recorded,
+        let place = match found {
+            true => bae_model::asset::to_slash(&file),
+            false => recorded,
         };
-        assert_eq!(imported_original(&r), Some(found), "{length}");
+        assert_eq!(imported_original(&r), Some(place), "{length}");
     }
     std::fs::remove_dir_all(&dir).ok();
 }

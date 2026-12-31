@@ -70,6 +70,10 @@ pub fn elsewhere(original: &str, size: u64) -> Option<PathBuf> {
     found
 }
 
+pub fn found_at(_: &str) -> Option<PathBuf> {
+    None
+}
+
 /// Whether the file at `now` is the one another computer has at `original`, in the place it has
 /// here: it was not moved. Blocks on the disks.
 pub fn is_same_elsewhere(original: &str, now: &Path) -> bool {
@@ -254,7 +258,11 @@ mod tests {
     /// Found where the user found others, if it is as long as it was; the last place first.
     #[test]
     fn where_the_user_found_footage_is_looked_first() {
-        let dir = disks(&[("one/a/x.mov", "1234"), ("two/a/x.mov", "12345678")]);
+        let dir = disks(&[
+            ("one/a/x.mov", "1234"),
+            ("two/a/x.mov", "12345678"),
+            ("one/a/only.mov", "1"),
+        ]);
         let search = search(vec![
             mapping("D:/film/", &dir.path().join("two")),
             mapping("D:/film/", &dir.path().join("one")),
@@ -270,6 +278,8 @@ mod tests {
             assert_eq!(find(original, 0), Some("two/a/x.mov".into()));
             assert_eq!(find(original, 5), None);
         }
+        // Changed since.
+        assert_eq!(find(r"D:\film\a\only.mov", 9), Some("one/a/only.mov".into()));
         assert_eq!(find(r"D:\films\a\x.mov", 4), None);
         assert_eq!(find(r"E:\film\a\x.mov", 4), None);
         assert_eq!(find(r"D:\film", 4), None);
@@ -316,6 +326,44 @@ mod tests {
         assert_eq!(find("Bilder/Cafe\u{301}.png", 1), cafe);
         assert_eq!(find("gone/x.mov", 0), None);
         assert_eq!(find("film", 0), None);
+    }
+
+    /// A file that was rendered again since the project was saved is not as long as it says. Where
+    /// others from that disk have their length it is the one all the same.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_changed_file_is_known_by_others_from_its_disk() {
+        static DISKS: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+        let files = [
+            ("A/film/same.mov", "1234"),
+            ("A/film/changed.mov", "12345678"),
+            ("A/film/twice.mov", "1"),
+            ("B/film/twice.mov", "12"),
+            ("B/film/other.mov", "1"),
+        ];
+        let dir = DISKS.get_or_init(|| disks(&files)).path();
+        look_also(|original| {
+            let rest = original.strip_prefix(r"W:\").map(|rest| rest.replace('\\', "/"));
+            let on = |disk| Some(DISKS.get()?.path().join(disk).join(rest.as_ref()?));
+            ["A", "B"].into_iter().filter_map(on).collect()
+        });
+        let find = |name: &str, size| {
+            let found = elsewhere(&format!(r"W:\film\{name}"), size)?;
+            Some(found.strip_prefix(dir).unwrap().to_owned())
+        };
+        // Any disk could have a file of that name.
+        assert_eq!(find("changed.mov", 4), None);
+        assert_eq!(find("same.mov", 4), Some("A/film/same.mov".into()));
+        assert_eq!(find("changed.mov", 4), Some("A/film/changed.mov".into()));
+        assert_eq!(find("twice.mov", 4), Some("A/film/twice.mov".into()));
+        // The length goes before that.
+        assert_eq!(find("twice.mov", 2), Some("B/film/twice.mov".into()));
+        assert_eq!(find("other.mov", 4), None);
+        assert_eq!(find("gone.mov", 4), None);
+        // Where they were is known without a look at the disks.
+        let at = |name: &str| found_at(&format!(r"W:\film\{name}"));
+        assert_eq!(at("changed.mov"), Some(dir.join("A/film/changed.mov")));
+        assert_eq!(at("other.mov"), None);
     }
 
     /// Kept for the next start, the last found first, and once for each folder.

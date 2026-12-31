@@ -29,7 +29,7 @@ mod elsewhere;
 mod look;
 mod places;
 mod spelling;
-pub use elsewhere::{elsewhere, is_same_elsewhere, look_also, remember, remember_in};
+pub use elsewhere::{elsewhere, found_at, is_same_elsewhere, look_also, remember, remember_in};
 pub use look::FolderLook;
 pub use places::{Place, keep_in, known, named, project_is_at, shown};
 pub use spelling::{Names, is_of_windows, on_disk};
