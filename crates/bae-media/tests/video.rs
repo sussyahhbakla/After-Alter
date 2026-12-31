@@ -97,14 +97,15 @@ fn ntsc_rate_scrubbing_is_frame_accurate() {
     }
 }
 
-/// Of a camera's tape FFmpeg says the unit of its times where the rate belongs.
+/// Of a camera's tape FFmpeg says the unit of its times where the rate belongs, and other pixels
+/// than AE.
 #[cfg(target_os = "linux")]
 #[test]
-fn a_tape_has_its_frame_rate() {
+fn a_tape_has_its_frame_rate_and_its_pixels() {
     let dir = tempfile::tempdir().unwrap();
-    let pal = (576, FrameRate::FPS_25, 144_000);
-    let ntsc = (480, FrameRate::FPS_29_97, 120_000);
-    for (lines, rate, bytes) in [pal, ntsc] {
+    let pal = (576, FrameRate::FPS_25, 144_000, 1.0940);
+    let ntsc = (480, FrameRate::FPS_29_97, 120_000, 0.9091);
+    for (lines, rate, bytes, pixels) in [pal, ntsc] {
         let path = dir.path().join(format!("{lines}.dv"));
         write_movie(&path, Codec::Dv, 720, lines, rate, 20);
         // (The last picture is not written while a part of its sound is missing.)
@@ -116,6 +117,9 @@ fn a_tape_has_its_frame_rate() {
         assert_eq!((video.width, video.height), (720, lines));
         assert_eq!(video.frame_rate, Some(rate));
         assert_eq!(video.frame_count, Some(pictures));
+        let aspect = video.pixel_aspect;
+        let is = f64::from(aspect.num) / f64::from(aspect.den);
+        assert!((is - pixels).abs() < 1e-4, "{aspect:?}");
         for index in [0, 7, last, 3] {
             let frame = source.decode_cpu(&FrameRequest::new(index)).unwrap();
             let shown = frame_of(720, |x| frame.pixel_f32(x, 10));

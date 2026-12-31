@@ -61,9 +61,18 @@ struct Monitor {
     audible: AtomicBool,
     /// How often the device has asked for sound: all the time, also where it gets silence.
     asks: AtomicU64,
+    /// When that is heard which it is given next, by the clock of [`Sink::pull`].
+    next: AtomicU64,
 }
 
 impl Monitor {
+    /// The device was given `frames`, the first of which is heard at `nanos`.
+    fn given(&self, nanos: u64, frames: usize, rate: u32) {
+        let length = frames as u64 * 1_000_000_000 / u64::from(rate.max(1));
+        self.next
+            .store(nanos.saturating_add(length), Ordering::Relaxed);
+    }
+
     /// There is sound to play, or to get ready for that.
     #[cfg(target_os = "linux")]
     fn plays(&self) -> bool {
@@ -317,6 +326,8 @@ pub struct AudioOutput {
     device_name: String,
     channels: u16,
     buffer_frames: Option<u32>,
+    /// The sound goes along when another device becomes the system's default.
+    follows: bool,
     by_name: Option<cpal::DeviceId>,
     asked: Mutex<Asked>,
 }
@@ -339,7 +350,8 @@ impl AudioOutput {
         // (Past a server that has the devices they could not be opened, or it would lose them.)
         #[cfg(target_os = "linux")]
         if let Some(server) = server::connect() {
-            return Self::open_on(&server?, request);
+            server?;
+            return Self::open_on(&server::connect_output()?, request);
         }
         let host = cpal::default_host();
         // A saved device that is gone (unplugged, renamed) plays on the
@@ -358,9 +370,14 @@ impl AudioOutput {
         // long as one of those is a COM single-threaded apartment (`RPC_E_CHANGED_MODE`,
         // #2820), which cpal makes of the thread it is told on that a device went. By its
         // name the same device is opened without that thread.
-        let error = match Self::open_device(&device, request.latency_ms) {
+        let opened = Self::open_device(&device, request.latency_ms);
+        let error = match opened {
             Err(error) if cfg!(windows) => error,
-            opened => return opened,
+            Ok(mut output) => {
+                output.follows = true;
+                return Ok(output);
+            }
+            Err(error) => return Err(error),
         };
         let id = device.id().ok();
         let named = id.and_then(|id| Some((host.device_by_id(&id)?, id)));
@@ -371,6 +388,12 @@ impl AudioOutput {
         let mut output = Self::open_device(&device, request.latency_ms)?;
         output.by_name = Some(id);
         Ok(output)
+    }
+
+    /// The sound goes to the system's default device, whichever that is now: [`Self::device_info`]
+    /// has the name of the one it was when it was opened.
+    pub fn follows_default(&self) -> bool {
+        self.follows
     }
 
     /// The default device that had to be opened by its name: the sound stays there when
@@ -428,6 +451,7 @@ impl AudioOutput {
             device_name,
             channels,
             buffer_frames,
+            follows: false,
             by_name: None,
             asked: Mutex::new(Asked(0, Instant::now())),
         })
@@ -448,6 +472,7 @@ impl AudioOutput {
             commands: producer(writer, &monitor, rate)?,
             monitor,
             rate,
+            follows: output.follows(),
             device_name: output.name,
             channels: 2,
             by_name: None,
@@ -518,6 +543,12 @@ impl AudioOutput {
     /// Samples heard since the latest seek, measured against DAC presentation time.
     pub fn elapsed(&self) -> Time {
         sample_to_time(self.heard() as i64, self.rate)
+    }
+    /// How long sound that is played now is on its way to the ear: through the device's buffer,
+    /// and through the air to a headset or a loudspeaker in the network.
+    pub fn later(&self) -> Duration {
+        let next = self.monitor.next.load(Ordering::Relaxed);
+        Duration::from_nanos(next.saturating_sub(self.stream.now()))
     }
     /// The negotiated device sample rate, in Hz.
     pub fn sample_rate(&self) -> u32 {
@@ -664,7 +695,10 @@ fn stream<T: SizedSample + FromSample<f32>>(
     device.build_output_stream(
         config,
         move |data: &mut [T], info| {
-            sink.pull(data, channels, info.timestamp().playback.as_nanos() as u64)
+            let nanos = info.timestamp().playback.as_nanos() as u64;
+            sink.pull(data, channels, nanos);
+            let frames = data.len() / channels.max(1);
+            sink.monitor.given(nanos, frames, config.sample_rate);
         },
         move |error| {
             tracing::warn!(%error, "Audio device callback");

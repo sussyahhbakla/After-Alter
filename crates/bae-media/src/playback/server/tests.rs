@@ -2,6 +2,7 @@
 
 use std::io::{BufReader, Read as _, Write as _};
 use std::net::Shutdown;
+use std::os::unix::net::UnixListener;
 use std::process::Command as Program;
 use std::time::SystemTime;
 
@@ -26,10 +27,14 @@ struct Server {
     state: Arc<Mutex<Played>>,
 }
 
+/// One connection.
 struct Played {
     socket: UnixStream,
     /// How it was asked for a stream.
     asked: Option<PlaybackStreamParams>,
+    /// It has not ended. (One at a time has the number 0: PipeWire, too, gives the number of one
+    /// that ended to the next.)
+    there: bool,
     /// All that came, the left side of it.
     samples: Vec<f32>,
     /// The last step. `None`: it sleeps.
@@ -41,46 +46,14 @@ struct Played {
     latency: Duration,
     /// It has a third output, whose card another program holds.
     taken: bool,
+    /// The second one is not there.
+    unplugged: Arc<AtomicBool>,
 }
 
 impl Server {
     fn start() -> Self {
         let (socket, theirs) = UnixStream::pair().unwrap();
-        let mut input = BufReader::new(socket.try_clone().unwrap());
-        let state = Arc::new(Mutex::new(Played {
-            socket,
-            asked: None,
-            samples: Vec::new(),
-            step: None,
-            read: 0,
-            wanted: 0,
-            latency: Duration::from_millis(20),
-            taken: false,
-        }));
-        let playing = Arc::downgrade(&state);
-        thread::spawn(move || {
-            while let Some(state) = playing.upgrade() {
-                locked(&state).go_on();
-                drop(state);
-                thread::sleep(Duration::from_millis(2));
-            }
-        });
-        let answering = state.clone();
-        thread::spawn(move || {
-            while let Ok(head) = protocol::read_descriptor(&mut input) {
-                let mut body = vec![0; head.length as usize];
-                input.read_exact(&mut body).unwrap();
-                let mut state = locked(&answering);
-                if head.channel == u32::MAX {
-                    let (seq, command) =
-                        Command::read_tag_prefixed(&mut &body[..], MAX_VERSION).unwrap();
-                    state.answer(seq, command);
-                } else {
-                    let samples = bytemuck::pod_collect_to_vec::<u8, f32>(&body);
-                    state.samples.extend(samples.iter().step_by(2));
-                }
-            }
-        });
+        let state = Played::serve(socket, Arc::default());
         let client = greeted(theirs, None).unwrap();
         Self { client, state }
     }
@@ -109,8 +82,62 @@ impl Server {
 }
 
 impl Played {
+    fn serve(socket: UnixStream, unplugged: Arc<AtomicBool>) -> Arc<Mutex<Self>> {
+        let mut input = BufReader::new(socket.try_clone().unwrap());
+        let state = Arc::new(Mutex::new(Self {
+            socket,
+            asked: None,
+            there: false,
+            samples: Vec::new(),
+            step: None,
+            read: 0,
+            wanted: 0,
+            latency: Duration::from_millis(20),
+            taken: false,
+            unplugged,
+        }));
+        let playing = Arc::downgrade(&state);
+        thread::spawn(move || {
+            while let Some(state) = playing.upgrade() {
+                locked(&state).go_on();
+                drop(state);
+                thread::sleep(Duration::from_millis(2));
+            }
+        });
+        let answering = state.clone();
+        thread::spawn(move || {
+            while let Ok(head) = protocol::read_descriptor(&mut input) {
+                let mut body = vec![0; head.length as usize];
+                input.read_exact(&mut body).unwrap();
+                let mut state = locked(&answering);
+                if head.channel == u32::MAX {
+                    let (seq, command) =
+                        Command::read_tag_prefixed(&mut &body[..], MAX_VERSION).unwrap();
+                    state.answer(seq, command);
+                } else {
+                    let samples = bytemuck::pod_collect_to_vec::<u8, f32>(&body);
+                    state.samples.extend(samples.iter().step_by(2));
+                }
+            }
+        });
+        state
+    }
+
+    fn unplugged(&self) -> bool {
+        self.unplugged.load(Ordering::Relaxed)
+    }
+
+    fn end(&mut self) {
+        self.there = false;
+        self.step = None;
+    }
+
     fn answer(&mut self, seq: u32, command: Command) {
         self.go_on();
+        // (It ends the sound that may not go elsewhere.)
+        if self.unplugged() && self.asked.as_ref().is_some_and(|asked| asked.flags.no_move) {
+            self.end();
+        }
         match command {
             // (Both servers want it to be that long, whatever is in it.)
             Command::Auth(auth) if auth.cookie.len() != 256 => {
@@ -135,6 +162,7 @@ impl Played {
             ),
             Command::GetSinkInfoList => {
                 let mut all = vec![sink(c"left", c"Left"), sink(c"right", c"Right")];
+                all.truncate(if self.unplugged() { 1 } else { 2 });
                 if self.taken {
                     all.push(sink(c"taken", c"Taken"));
                 }
@@ -142,11 +170,11 @@ impl Played {
             }
             Command::GetSinkInfo(asked) => match asked.name.as_deref() {
                 Some(name) if name == c"left" => self.describe(seq, &sink(name, c"Left")),
-                Some(name) if name == c"right" => self.describe(seq, &sink(name, c"Right")),
-                Some(name) if self.taken => self.describe(seq, &sink(name, c"Taken")),
-                _ => {
-                    let _ = protocol::write_error(&mut self.socket, seq, &PulseError::NoEntity);
+                Some(name) if name == c"right" && !self.unplugged() => {
+                    self.describe(seq, &sink(name, c"Right"));
                 }
+                Some(name) if self.taken => self.describe(seq, &sink(name, c"Taken")),
+                _ => self.unknown(seq),
             },
             Command::CreatePlaybackStream(params) => {
                 let reply = CreatePlaybackStreamReply {
@@ -159,6 +187,18 @@ impl Played {
                 self.reply(seq, &reply);
                 self.wanted = u64::from(reply.requested_bytes) / FRAME as u64;
                 self.asked = Some(params);
+                self.there = true;
+            }
+            Command::CorkPlaybackStream(_)
+            | Command::GetPlaybackLatency(_)
+            | Command::DeletePlaybackStream(_)
+                if !self.there =>
+            {
+                self.unknown(seq);
+            }
+            Command::DeletePlaybackStream(_) => {
+                self.end();
+                self.done(seq);
             }
             Command::CorkPlaybackStream(params) => {
                 self.step = (!params.cork).then(Instant::now);
@@ -184,6 +224,10 @@ impl Played {
 
     fn reply(&mut self, seq: u32, reply: &impl CommandReply) {
         let _ = protocol::write_reply_message(&mut self.socket, seq, reply, MAX_VERSION);
+    }
+
+    fn unknown(&mut self, seq: u32) {
+        let _ = protocol::write_error(&mut self.socket, seq, &PulseError::NoEntity);
     }
 
     /// The state of an output that is taken is one that the protocol does not know.
@@ -289,6 +333,26 @@ fn the_clock_is_where_the_sound_is() {
     soon("the clock did not follow", || right(server.off(&output, 0)));
 }
 
+/// A wireless headset, and a loudspeaker in the network.
+#[test]
+fn an_output_says_how_much_later_it_is_heard() {
+    for latency in [20, 400, 2000] {
+        let server = Server::start();
+        locked(&server.state).latency = Duration::from_millis(latency);
+        let output = server.open("system_default");
+        let _file = prepare(&output);
+        play(&output);
+        soon("it does not wake up", || output.ready());
+        // (On top of what waits in the server.)
+        let least = Duration::from_millis(latency + u64::from(LATENCY_MS) / 2);
+        let most = Duration::from_millis(latency + u64::from(LATENCY_MS) + 30);
+        soon("it does not say so", || output.later() > least);
+        assert!(output.later() < most, "{latency}: {:?}", output.later());
+        let right = |off: Option<f64>| off.is_some_and(|off| off.abs() < 0.008);
+        soon("the clock is off", || right(server.off(&output, 0)));
+    }
+}
+
 #[test]
 fn an_output_sleeps_while_there_is_nothing_to_hear() {
     let server = Server::start();
@@ -362,10 +426,99 @@ fn a_chosen_output_is_taken_if_it_is_there() {
         assert_eq!(output.sample_rate(), RATE);
         let asked = locked(&server.state).asked.take().unwrap();
         assert_eq!((asked.sink_index, asked.sink_name.as_deref()), (None, sink));
+        // (Its default output may become another one.)
+        let follows = sink.is_none();
+        assert_eq!(
+            (output.follows_default(), asked.flags.no_move),
+            (follows, !follows)
+        );
         assert!(asked.flags.start_corked && asked.flags.early_requests);
         let buffer = asked.buffer_attr.target_length / FRAME as u32;
         assert_eq!(buffer, RATE * LATENCY_MS / 1000);
     }
+}
+
+/// The sound does not stop, and the one that was chosen gets it back.
+#[test]
+fn a_chosen_output_may_go_and_come_back() {
+    let server = Server::start();
+    let play_on = |name: &str| {
+        let output = server.open("pulseaudio:right");
+        assert_eq!(output.device_info().0, name);
+        play(&output);
+        (output, Instant::now())
+    };
+    let stays = |output: &AudioOutput| {
+        thread::sleep(LOOK_FOR.max(LOST_AT_ONCE) * 2);
+        assert!(!output.device_lost());
+    };
+    let (chosen, _) = play_on("Right");
+    stays(&chosen);
+    let (chosen, opened) = play_on("Right");
+    let unplug = |gone| {
+        let state = locked(&server.state);
+        state.unplugged.store(gone, Ordering::Relaxed);
+    };
+    unplug(true);
+    soon("nobody noticed", || chosen.device_lost());
+    // (It would be opened many times a second if it went each time.)
+    assert!(opened.elapsed() >= LOST_AT_ONCE);
+    let (other, _) = play_on("Left");
+    stays(&other);
+    unplug(false);
+    soon("it is not looked for", || other.device_lost());
+    let (chosen, _) = play_on("Right");
+    stays(&chosen);
+}
+
+/// The program opens an output before it lets go of the one that went.
+#[test]
+fn an_output_that_went_does_not_take_the_next_one_along() {
+    const FOLDER: &str = "BAE_TEST_SOUND_SERVER";
+    let Some(folder) = std::env::var_os(FOLDER).map(PathBuf::from) else {
+        let folder = tempfile::tempdir().unwrap();
+        let socket = folder.path().join("native");
+        let name = "an_output_that_went_does_not_take_the_next_one_along";
+        let out = Program::new(std::env::current_exe().unwrap())
+            .args([&format!("playback::server::tests::{name}"), "--exact"])
+            .env("PULSE_SERVER", format!("unix:{}", socket.display()))
+            .env(FOLDER, folder.path())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&out.stdout);
+        assert!(
+            out.status.success() && said.contains("1 passed"),
+            "{said}{}",
+            String::from_utf8_lossy(&out.stderr)
+        );
+        return;
+    };
+    let unplugged = Arc::new(AtomicBool::new(false));
+    let listener = UnixListener::bind(folder.join("native")).unwrap();
+    let there = unplugged.clone();
+    thread::spawn(move || {
+        for socket in listener.incoming() {
+            Played::serve(socket.unwrap(), there.clone());
+        }
+    });
+    let open = |name: &str| {
+        let request = OutputConfig {
+            device_id: "pulseaudio:right".into(),
+            latency_ms: 200,
+        };
+        let output = AudioOutput::open_with(&request).unwrap();
+        assert_eq!(output.device_info().0, name);
+        output
+    };
+    let gone = open("Right");
+    unplugged.store(true, Ordering::Relaxed);
+    let next = open("Left");
+    drop(gone);
+    let _file = prepare(&next);
+    play(&next);
+    soon("silence", || next.elapsed().as_seconds() > LOUD);
+    thread::sleep(LOST_AT_ONCE * 2);
+    assert!(!next.device_lost());
 }
 
 #[test]
@@ -517,6 +670,45 @@ fn the_sound_server_plays() {
     soon("it is as loud as before", volume);
     drop(output);
     soon("it stays", || !pactl("list sink-inputs").contains("BAE"));
-    let _output = AudioOutput::open().unwrap();
+    let output = AudioOutput::open().unwrap();
     soon("it is loud again", volume);
+    drop(output);
+
+    // One that was chosen keeps it when another becomes the default. When it goes the sound
+    // goes on elsewhere, and comes back with it.
+    let plug = || pactl("load-module module-null-sink sink_name=right rate=48000");
+    let play_on = |name: &str| {
+        let request = OutputConfig {
+            device_id: "pulseaudio:right".into(),
+            ..OutputConfig::default()
+        };
+        let output = AudioOutput::open_with(&request).unwrap();
+        let file = prepare(&output);
+        play(&output);
+        soon("silence", || output.elapsed().as_seconds() > LOUD);
+        soon(name, || plays_on(name));
+        (output, file)
+    };
+    plug();
+    pactl("set-default-sink right");
+    let (chosen, _file) = play_on("right");
+    pactl("set-default-sink left");
+    thread::sleep(Duration::from_secs(1));
+    assert!(plays_on("right") && !chosen.device_lost());
+    pactl(&format!(
+        "unload-module {}",
+        number("modules", "sink_name=right")
+    ));
+    soon("nobody noticed", || chosen.device_lost());
+    // (The program opens the next one before it lets go of the last.)
+    let (other, _file) = play_on("left");
+    drop(chosen);
+    thread::sleep(Duration::from_secs(3));
+    assert!(plays_on("left") && !other.device_lost());
+    plug();
+    soon("it is not looked for", || other.device_lost());
+    let (chosen, _file) = play_on("right");
+    drop(other);
+    thread::sleep(Duration::from_secs(1));
+    assert!(plays_on("right") && !chosen.device_lost());
 }

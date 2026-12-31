@@ -672,6 +672,62 @@ fn sound_begins_where_the_movie_has_it() {
     tone_begins("pieces.mp4", 1.0, 1.6);
 }
 
+/// When its sound begins, what is cut away of it and who reads it is said in the movie, not in
+/// its name.
+#[test]
+fn a_movie_has_its_sound_under_any_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut movies = vec!["late-sound.mp4", "clicks-cut.mp4", "pieces.mp4"];
+    if cfg!(all(target_os = "linux", feature = "movie-tests")) {
+        movies.extend(["ac3.mp4", "late-sound-he.mp4", "sound/surround.m4a"]);
+    }
+    for file in movies {
+        let mut movie = FileAudio::open(&fixture(file)).unwrap();
+        let sound = movie.read(0, u64::from(RATE) * 3).unwrap();
+        for name in ["clip", "clip.dat", "clip.mp3"] {
+            let path = dir.path().join(name);
+            std::fs::copy(fixture(file), &path).unwrap();
+            let mut renamed = FileAudio::open(&path).unwrap_or_else(|e| panic!("{file}: {e}"));
+            assert_eq!(renamed.info(), movie.info(), "{file} as {name}");
+            let same = renamed.read(0, u64::from(RATE) * 3).unwrap() == sound;
+            assert!(same, "{file} as {name}");
+        }
+    }
+}
+
+/// Places that no file has: the audio parser would end the program there. And more samples than
+/// can be counted while somebody waits.
+#[test]
+fn a_damaged_movie_does_not_end_the_program() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("damaged.mp4");
+    let whole = std::fs::read(fixture("pieces.mp4")).unwrap();
+    // Where the sound of the first fragment is (the picture comes before it): from here, and so
+    // far from there. Both are behind the version, the flags and one more number.
+    let second = |kind: &[u8; 4]| {
+        let mut found = whole
+            .windows(4)
+            .enumerate()
+            .filter(|(_, four)| *four == kind);
+        found.nth(1).unwrap().0 + 12
+    };
+    for (at, damage) in [
+        (second(b"tfhd"), [0xff, 0xff, 0xff, 0x7f]),
+        (second(b"trun"), i32::MIN.to_be_bytes()),
+        (second(b"trun") - 4, 0xff00_0001_u32.to_be_bytes()),
+    ] {
+        let mut bytes = whole.clone();
+        bytes[at..at + 4].copy_from_slice(&damage);
+        std::fs::write(&path, bytes).unwrap();
+        // (What there is of it may be heard, or nothing.)
+        if let Ok(mut sound) = FileAudio::open(&path) {
+            for start in [0, 30_000, 60_000, 30_000] {
+                let _ = sound.read(start, 4000);
+            }
+        }
+    }
+}
+
 /// An MP3 file with a varying bit rate that does not say its length: 3 s of silence, 3 of noise.
 #[test]
 fn an_mp3_without_a_length_is_counted() {

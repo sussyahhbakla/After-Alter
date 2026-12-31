@@ -116,6 +116,19 @@ fn dimensions(path: &Path, w: i32, h: i32) -> Result<(u32, u32), MediaError> {
     }
     Ok((w as u32, h as u32))
 }
+/// The pixels of a camera's tape (DV). It says 4:3 or 16:9, which FFmpeg takes for the shape of
+/// all 720 columns. By the standard some of them are the edges, and AE's pixels are those: footage
+/// and the composition presets for it fit.
+fn of_a_tape(aspect: PixelAspect) -> PixelAspect {
+    let (num, den) = match (aspect.num, aspect.den) {
+        (8, 9) => (10, 11),
+        (32, 27) => (40, 33),
+        (16, 15) => (128, 117),
+        (64, 45) => (512, 351),
+        other => other,
+    };
+    PixelAspect::new(num, den)
+}
 fn metadata(reader: &Reader, fragments: Option<Fragments>) -> Result<MediaInfo, MediaError> {
     let s = reader.stream();
     let p = reader.params();
@@ -146,6 +159,8 @@ fn metadata(reader: &Reader, fragments: Option<Fragments>) -> Result<MediaInfo, 
     } else {
         PixelAspect::new(1, 1)
     };
+    let codec = reader.name(p);
+    let tape = codec == "dvvideo";
     let pixel = pixels::descriptor(reader.api, p.format)?;
     let depth = pixel.planes[0].bits as u8;
     let rgb = pixel.flags & 32 != 0;
@@ -154,7 +169,7 @@ fn metadata(reader: &Reader, fragments: Option<Fragments>) -> Result<MediaInfo, 
         height,
         frame_rate: Some(rate),
         frame_count: count,
-        pixel_aspect: aspect,
+        pixel_aspect: if tape { of_a_tape(aspect) } else { aspect },
         bit_depth: depth,
         sample_type: SampleType::UInt,
         alpha: if pixel.flags & 128 != 0 {
@@ -170,7 +185,7 @@ fn metadata(reader: &Reader, fragments: Option<Fragments>) -> Result<MediaInfo, 
             if rgb { 0 } else { p.matrix as u8 },
             rgb || p.range == 2,
         ),
-        codec: reader.name(p),
+        codec,
     };
     Ok(MediaInfo {
         path: reader.path.clone(),
@@ -203,6 +218,17 @@ impl MediaFormat for Movies {
         false
     }
     fn open(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
+        self.open_as(path, false)
+    }
+}
+impl Movies {
+    /// `photo`: where it does not say what its colours are they are those of photos, not of a
+    /// movie of that size.
+    pub(crate) fn open_as(
+        &self,
+        path: &Path,
+        photo: bool,
+    ) -> Result<Box<dyn MediaSource>, MediaError> {
         let cancel = Arc::new(AtomicBool::new(false));
         #[cfg(windows)]
         let try_hw = crate::media_foundation::hardware_enabled();
@@ -212,7 +238,10 @@ impl MediaFormat for Movies {
         let moov = crate::mp4::read_moov(path);
         let moov = moov.as_deref();
         let fragments = moov.and_then(|moov| crate::mp4::fragments(path, moov));
-        let info = metadata(&reader, fragments)?;
+        let mut info = metadata(&reader, fragments)?;
+        if let Some(video) = info.video.as_mut().filter(|_| photo) {
+            video.color.as_a_photo();
+        }
         let orientation = moov.and_then(crate::mp4::orientation).unwrap_or_default();
         let display = crate::orientation::Display::new(&info, orientation);
         let video = info.video.as_ref().unwrap();
