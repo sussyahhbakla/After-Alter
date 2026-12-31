@@ -1,0 +1,193 @@
+//! Menus in windows of their own, on X11 ([`bae_ui::menu_bar::windows`]): what closes them, and
+//! the keys, which go to the window of the panel all the while.
+
+use std::time::{Duration, Instant};
+
+use bae_ui::action::Invocation;
+use bae_ui::menu_bar::windows::MenuWindows;
+use winit::event::{ElementState, MouseButton, WindowEvent};
+use winit::window::WindowId;
+
+use super::menu::shell_chord;
+
+/// On its way from one window of BAE to another the keyboard is in none.
+const ON_ITS_WAY: Duration = Duration::from_millis(200);
+
+#[derive(Default)]
+pub(super) struct Menus {
+    pub windows: MenuWindows,
+    /// The window in which the left button closed it: the click does nothing else.
+    clicked_away: Option<WindowId>,
+    /// Since when no window of BAE has the keyboard.
+    left: Option<Instant>,
+}
+
+/// What an event of a window that is not the menu's own means for it.
+#[derive(Debug, PartialEq)]
+enum Means {
+    Nothing,
+    /// It closes, and the window hears the event.
+    Closes,
+    /// It closes, and that was all the click was for: the button of a drop-down list would open
+    /// it again.
+    ClosesOnly,
+    /// A key, or a text typed with several.
+    Keys,
+    /// Nobody hears it: under an open menu nothing scrolls.
+    Lost,
+}
+
+/// `owner`: it is the window with the menu's popup.
+fn means(event: &WindowEvent, owner: bool) -> Means {
+    match event {
+        WindowEvent::MouseInput {
+            state: ElementState::Pressed,
+            button: MouseButton::Left,
+            ..
+        } if owner => Means::ClosesOnly,
+        WindowEvent::MouseInput {
+            state: ElementState::Pressed,
+            ..
+        } => Means::Closes,
+        WindowEvent::Moved(_)
+        | WindowEvent::Resized(_)
+        | WindowEvent::ScaleFactorChanged { .. }
+        | WindowEvent::CloseRequested
+            if owner =>
+        {
+            Means::Closes
+        }
+        WindowEvent::KeyboardInput { .. } | WindowEvent::Ime(_) => Means::Keys,
+        WindowEvent::MouseWheel { .. } => Means::Lost,
+        _ => Means::Nothing,
+    }
+}
+
+impl super::Shell {
+    /// Opens the menu a popup asked for.
+    pub(super) fn open_menu(&mut self, request: bae_ui::native_menu::Request) {
+        let Some(view) = &self.view else { return };
+        let keymap = self.workspace.keymap();
+        let keys = |command: &Invocation| Some(shell_chord(keymap, command)?.display());
+        self.menus.left = None;
+        self.menus.windows.open(&view.egui_ctx, request, &keys);
+    }
+
+    /// `event` of the window `id`, before that has it: whether it was for the open menu alone.
+    pub(super) fn menu_hears(&mut self, id: WindowId, event: &WindowEvent) -> bool {
+        let released = matches!(
+            event,
+            WindowEvent::MouseInput {
+                state: ElementState::Released,
+                button: MouseButton::Left,
+                ..
+            }
+        );
+        if released && self.menus.clicked_away.take() == Some(id) {
+            return true;
+        }
+        let (Some(view), Some(owner)) = (&mut self.view, self.menus.windows.opened_from()) else {
+            return false;
+        };
+        let mut floats = self.floats.borrow_mut();
+        let viewport = match view.window.id() == id {
+            true => Some(egui::ViewportId::ROOT),
+            false => floats.viewport_of(id),
+        };
+        let Some(viewport) = viewport.filter(|v| !self.menus.windows.has(*v)) else {
+            return false;
+        };
+        match means(event, viewport == owner) {
+            Means::Nothing => {
+                if let WindowEvent::Focused(focused) = event {
+                    self.menus.left = (!focused).then(Instant::now);
+                }
+                false
+            }
+            Means::Closes => {
+                self.menus.windows.close(&view.egui_ctx);
+                false
+            }
+            Means::ClosesOnly => {
+                self.menus.windows.close(&view.egui_ctx);
+                self.menus.clicked_away = Some(id);
+                true
+            }
+            Means::Lost => true,
+            Means::Keys => {
+                let (state, window, held) = match floats.get_mut(viewport) {
+                    Some(f) => (&mut f.state, &f.window, &mut f.held),
+                    None => (&mut view.egui_state, &view.window, &mut view.held),
+                };
+                let (_, before) = super::feed_event(state, window, event, held);
+                let events = &mut state.egui_input_mut().events;
+                for event in events.split_off(before.min(events.len())) {
+                    match event {
+                        egui::Event::Key {
+                            key,
+                            pressed: true,
+                            modifiers,
+                            ..
+                        } => {
+                            if !modifiers.alt && !modifiers.command {
+                                self.menus.windows.key(&view.egui_ctx, key);
+                            }
+                        }
+                        // (Of a key that went down before.)
+                        egui::Event::Key { .. } => events.push(event),
+                        _ => {}
+                    }
+                }
+                true
+            }
+        }
+    }
+
+    /// Closes the open menu when the keyboard went to another program; when to look again.
+    pub(super) fn leave_menu(&mut self) -> Option<Instant> {
+        let view = self.view.as_ref()?;
+        self.menus.windows.opened_from()?;
+        let until = self.menus.left? + ON_ITS_WAY;
+        if view.window.has_focus() || self.floats.borrow().any_focused() {
+            self.menus.left = None;
+            return None;
+        }
+        if Instant::now() < until {
+            return Some(until);
+        }
+        self.menus.windows.close(&view.egui_ctx);
+        None
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use winit::dpi::PhysicalSize;
+    use winit::event::DeviceId;
+
+    use super::*;
+
+    #[test]
+    fn a_click_beside_a_menu_closes_it() {
+        let click = |state, button| WindowEvent::MouseInput {
+            device_id: DeviceId::dummy(),
+            state,
+            button,
+        };
+        use ElementState::{Pressed, Released};
+        let left = click(Pressed, MouseButton::Left);
+        assert_eq!(means(&left, true), Means::ClosesOnly);
+        // In another window it does what it does without a menu, as the other buttons do.
+        assert_eq!(means(&left, false), Means::Closes);
+        let right = click(Pressed, MouseButton::Right);
+        assert_eq!(means(&right, true), Means::Closes);
+        // The one that opened it is let go.
+        let let_go = click(Released, MouseButton::Right);
+        assert_eq!(means(&let_go, true), Means::Nothing);
+        // Its panel is made larger; another one is not its business.
+        let resized = WindowEvent::Resized(PhysicalSize::new(300, 200));
+        assert_eq!(means(&resized, true), Means::Closes);
+        assert_eq!(means(&resized, false), Means::Nothing);
+        assert_eq!(means(&WindowEvent::RedrawRequested, true), Means::Nothing);
+    }
+}
