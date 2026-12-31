@@ -79,6 +79,7 @@ More about all this: see [Preview](preview.md).
 | What is wrong | What to do |
 | --- | --- |
 | You cannot find it | If you chose no place, it is in your Videos folder, in a folder with the name of the composition. Or open the item in the Render Queue with its small arrow, and click the path after **Output To:**. The folder opens |
+| Its name ends in "(rendering)" | The render did not get to the end. The red text under the item in the Render Queue says why. Click **Render Again** there, then **Render** |
 | It has no sound | Check that there is a layer with sound and that its loudspeaker is on. Then click the blue name after **Output Module:**. At the bottom of the window, choose **Audio Output Auto** |
 | The background is black, not transparent | H.264 and H.265 cannot be transparent: see [Transparent background](formats.md#transparent-background) |
 | It is too large, or too blurred | See [H.264 and H.265](formats.md#h264-and-h265) |

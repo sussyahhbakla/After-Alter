@@ -38,7 +38,8 @@ If you skip step 3, you get H.264 with 15 Mbps. If you skip step 4, the file goe
 Good to know:
 
 - You can go on working while it renders. The movie shows the composition as it was when you clicked **Render**.
-- **Stop** or `Esc` ends the render.
+- **Stop** or `Esc` ends the render. The frames up to there are kept. To render everything again, right-click the item and choose **Render Again**, then click **Render**.
+- While a movie is being written, its name ends in "(rendering)". It gets the name you chose when it is complete. If something goes wrong, it keeps "(rendering)": it is not the whole movie, but what is in it plays.
 - If the file is there already, BetterEffects asks before it overwrites it.
 - `Ctrl+M` adds the composition that is open. For several movies, open one after the other and add each. **Render** then works through the whole list.
 - The `+` in the row of **Output Module:** adds a second output. One render then makes two files, for example H.264 for the web and ProRes for the archive.
