@@ -56,3 +56,8 @@ for rate, bits in [(44100, "48k"), (22050, "32k"), (96000, "96k")]:
     # (ffmpeg's own encoder begins the low rates twice as loud; the system's has no 96 kHz.)
     encoder = "aac_at" if rate <= 48000 else "aac"
     ffmpeg(*sine, "-c:a", encoder, "-b:a", bits, f"sine-{rate}.m4a")
+
+# A tone of its own in each of six channels: which is which shows.
+tones = "|".join(f"0.25*sin(2*PI*{f}*t)" for f in [400, 600, 800, 100, 1000, 1200])
+surround = ["-f", "lavfi", "-i", f"aevalsrc='{tones}':s=48000:c=5.1:d=0.3"]
+ffmpeg(*surround, "-c:a", "aac", "-b:a", "192k", "surround.m4a")
