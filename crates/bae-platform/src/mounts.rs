@@ -6,10 +6,9 @@
 //! disk is mounted under its label here, a share wherever the user wanted it.
 //! [`seen_from_here`] says where that is; whoever asks looks whether the file is there.
 
-use std::collections::HashMap;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::mpsc::channel;
-use std::sync::{Arc, Mutex, MutexGuard};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 /// How long the list of what is mounted is believed.
@@ -60,7 +59,20 @@ pub fn mounted() -> Arc<[Mount]> {
 }
 
 fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
-    what.lock().unwrap_or_else(|e| e.into_inner())
+    what.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Waits while a question that was asked `then` is `open`, but not longer than it has for its
+/// answer: several threads look for files at once, and all want to know.
+fn wait<'a, T>(
+    told: &Condvar,
+    known: MutexGuard<'a, T>,
+    then: Instant,
+    open: impl FnMut(&mut T) -> bool,
+) -> MutexGuard<'a, T> {
+    let left = ANSWER_IN.saturating_sub(then.elapsed());
+    let waited = told.wait_timeout_while(known, left, open);
+    waited.unwrap_or_else(PoisonError::into_inner).0
 }
 
 /// The user's disks and shares in a `/proc/self/mountinfo` (`man 5 proc_pid_mountinfo`).
@@ -161,27 +173,38 @@ fn server_and_way(source: &str) -> Option<(String, String)> {
 /// The shares that file managers have open without mounting them for everybody: GNOME's under
 /// `gvfs`, KDE's under `kio-fuse`.
 fn desktops_shares() -> Vec<Mount> {
-    /// What they were when they last said so, and whether they are being asked.
-    static SEEN: Mutex<(Vec<Mount>, bool)> = Mutex::new((Vec::new(), false));
-    let Some(run) = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty()) else {
-        return Vec::new();
-    };
-    // (They are programs of the desktop, which can hang: no second thread waits for them.)
-    if !std::mem::replace(&mut lock(&SEEN).1, true) {
-        let (tell, told) = channel::<()>();
-        let spawned = std::thread::Builder::new()
-            .name("bae-shares".into())
-            .spawn(move || {
-                let found = shares_under(Path::new(&run));
-                *lock(&SEEN) = (found, false);
-                drop(tell);
-            });
-        match spawned {
-            Ok(_) => _ = told.recv_timeout(ANSWER_IN),
-            Err(_) => lock(&SEEN).1 = false,
-        }
+    static SHARES: Shares = (Mutex::new((Vec::new(), None)), Condvar::new());
+    let run = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty());
+    run.map_or_else(Vec::new, |run| {
+        shares_now(&SHARES, move || shares_under(Path::new(&run)))
+    })
+}
+
+/// What they were when the desktop last said so, and since when it is being asked again.
+type Shares = (Mutex<(Vec<Mount>, Option<Instant>)>, Condvar);
+
+/// What `ask` says on a thread, or said the last time: the programs of the desktop can hang. It
+/// is not asked again before it answered.
+fn shares_now(
+    (known, told): &'static Shares,
+    ask: impl FnOnce() -> Vec<Mount> + Send + 'static,
+) -> Vec<Mount> {
+    let mut now = lock(known);
+    let own = now.1.is_none(); // RED
+    if now.1.is_none() {
+        let thread = std::thread::Builder::new().name("bae-shares".into());
+        let asked = thread.spawn(move || {
+            let found = ask();
+            *lock(known) = (found, None);
+            told.notify_all();
+        });
+        now.1 = asked.is_ok().then(Instant::now);
     }
-    lock(&SEEN).0.clone()
+    if std::env::var_os("BAE_RED").is_some() && !own { return now.0.clone(); } // RED
+    if let Some(then) = now.1 {
+        now = wait(told, now, then, |now| now.1 == Some(then));
+    }
+    now.0.clone()
 }
 
 fn shares_under(run: &Path) -> Vec<Mount> {
@@ -235,68 +258,55 @@ fn percent(text: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Those of `shares` that do not answer. Each is asked on a thread of its own, all at once: one
+/// Those of `shares` that are not `there`. Each is asked on a thread of its own, all at once: one
 /// whose server is gone lets everybody wait who asks, some for good.
-fn away<'a>(shares: impl Iterator<Item = &'a Path>) -> Vec<&'a Path> {
-    /// When it was asked, and what it said (`None`: nothing yet).
-    type Asked = HashMap<PathBuf, (Instant, Option<bool>)>;
-    static ASKED: Mutex<Option<Asked>> = Mutex::new(None);
-    let (tell, told) = channel();
-    let (mut away, mut asked) = (Vec::new(), Vec::new());
+fn away<'a>(
+    shares: impl Iterator<Item = &'a Path>,
+    there: fn(&Path) -> bool,
+) -> Vec<&'a Path> {
+    /// When it was asked, or answered, and what it said (`None`: nothing yet).
+    type Asked = BTreeMap<PathBuf, (Instant, Option<bool>)>;
+    static ASKED: Mutex<Asked> = Mutex::new(BTreeMap::new());
+    static TOLD: Condvar = Condvar::new();
+    let (shares, mut own) = (shares.collect::<Vec<_>>(), Vec::new());
+    let mut asked = lock(&ASKED);
+    for &share in &shares {
+        let known = asked.get(share);
+        // (Still being asked: no second one.)
+        if known.is_some_and(|(at, said)| said.is_none() || at.elapsed() < AWAY_FOR) {
+            continue;
+        }
+        let path = share.to_owned();
+        let thread = std::thread::Builder::new().name("bae-share".into());
+        let spawned = thread.spawn(move || {
+            let there = there(&path);
+            lock(&ASKED).insert(path, (Instant::now(), Some(there)));
+            TOLD.notify_all();
+        });
+        let said = spawned.is_err().then_some(false);
+        asked.insert(share.to_owned(), (Instant::now(), said));
+        own.push(share);
+    }
+    let mut away = Vec::new();
     for share in shares {
-        let known = lock(&ASKED).get_or_insert_default().get(share).copied();
-        match known {
-            Some((at, Some(there))) if at.elapsed() < AWAY_FOR => {
-                away.extend((!there).then_some(share));
-                continue;
-            }
-            // (Still being asked: no second one.)
-            Some((_, None)) => {
-                away.push(share);
-                continue;
-            }
-            _ => {}
+        let said = |asked: &Asked| asked.get(share).and_then(|(_, said)| *said);
+        if std::env::var_os("BAE_RED").is_some() && said(&asked).is_none() && !own.contains(&share) { away.push(share); continue; } // RED
+        if let Some((then, None)) = asked.get(share).copied() {
+            asked = wait(&TOLD, asked, then, |asked| said(asked).is_none());
         }
-        let note = |path: &Path, said| {
-            let mut asked = lock(&ASKED);
-            asked
-                .get_or_insert_default()
-                .insert(path.to_owned(), (Instant::now(), said));
-        };
-        note(share, None);
-        let (tell, path) = (tell.clone(), share.to_owned());
-        let spawned = std::thread::Builder::new()
-            .name("bae-share".into())
-            .spawn(move || {
-                let first = std::fs::read_dir(&path).map(|mut all| all.next().transpose());
-                let there = matches!(first, Ok(Ok(_)));
-                note(&path, Some(there));
-                _ = tell.send((path, there));
-            });
-        match spawned {
-            Ok(_) => asked.push(share),
-            Err(_) => {
-                note(share, Some(false));
-                away.push(share);
-            }
+        let said = said(&asked);
+        if said.is_none() && own.contains(&share) {
+            tracing::warn!("{} does not answer: not looked at", share.display());
         }
+        away.extend((said != Some(true)).then_some(share));
     }
-    let until = Instant::now() + ANSWER_IN;
-    while !asked.is_empty() {
-        let left = until.saturating_duration_since(Instant::now());
-        let Ok((path, there)) = told.recv_timeout(left) else {
-            break;
-        };
-        if let Some(at) = asked.iter().position(|p| *p == path) {
-            let share = asked.swap_remove(at);
-            away.extend((!there).then_some(share));
-        }
-    }
-    for share in &asked {
-        tracing::warn!("{} does not answer: not looked at", share.display());
-    }
-    away.extend(asked);
     away
+}
+
+/// Whether a share answers. Can take for good.
+fn answers(share: &Path) -> bool {
+    let first = std::fs::read_dir(share).map(|mut all| all.next().transpose());
+    matches!(first, Ok(Ok(_)))
 }
 
 /// What a path of another computer is compared with.
@@ -324,7 +334,12 @@ pub fn seen_from_here(recorded: &str) -> Vec<PathBuf> {
     let drive = |letter: char| {
         let prefix = std::env::var_os("WINEPREFIX").filter(|v| !v.is_empty());
         let prefix = prefix.map_or_else(|| home.join(".wine"), PathBuf::from);
-        std::fs::canonicalize(prefix.join(format!("dosdevices/{letter}:"))).ok()
+        let link = prefix.join(format!("dosdevices/{letter}:"));
+        // (`../drive_c`. Where another leads to is not asked for: it may be a share that is away.)
+        match std::fs::read_link(&link).ok()? {
+            to if to.is_absolute() => Some(to),
+            _ => std::fs::canonicalize(link).ok(),
+        }
     };
     let here = Here {
         home: home.clone(),
@@ -334,7 +349,7 @@ pub fn seen_from_here(recorded: &str) -> Vec<PathBuf> {
     };
     let places = here.places(recorded);
     let shares = places.iter().filter_map(|(_, on)| *on);
-    let away = away(shares.filter(|m| m.remote).map(|m| &*m.path));
+    let away = away(shares.filter(|m| m.remote).map(|m| &*m.path), answers);
     let there = places.into_iter();
     let there = there.filter(|(_, on)| on.is_none_or(|m| !away.contains(&&*m.path)));
     there.map(|(path, _)| path).collect()
@@ -391,6 +406,12 @@ fn parts(path: &str) -> Vec<&str> {
 }
 
 impl Here<'_> {
+    /// The disk or share `folder` is on: a drive in Wine and the user's Videos can be, too.
+    fn mount_of(&self, folder: &Path) -> Option<&Mount> {
+        let around = self.mounts.iter().filter(|m| folder.starts_with(&m.path));
+        around.max_by_key(|m| m.path.as_os_str().len())
+    }
+
     /// [`seen_from_here`], and which disk or share each is on.
     fn places(&self, recorded: &str) -> Vec<(PathBuf, Option<&Mount>)> {
         let Some((from, rest)) = Origin::of(recorded).filter(|(_, rest)| !rest.is_empty()) else {
@@ -400,7 +421,8 @@ impl Here<'_> {
         let mut add = |folder: &Path, rest: &[&str], on| {
             let path = rest.iter().fold(folder.to_owned(), |p, part| p.join(part));
             if path.as_os_str() != recorded && found.iter().all(|(p, _)| *p != path) {
-                found.push((path, on));
+                let on: Option<&Mount> = on;
+                found.push((path, on.or_else(|| self.mount_of(folder))));
             }
         };
         let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
@@ -594,9 +616,14 @@ broken line
         let folders = |name: &str| match &*name.to_lowercase() {
             "videos" | "movies" => Some(PathBuf::from("/home/me/Filme")),
             "desktop" => Some(PathBuf::from("/home/me/Schreibtisch")),
+            "music" => Some(PathBuf::from("/mnt/nas/Musik")),
             _ => None,
         };
-        let drive = |letter: char| (letter == 'e').then(|| PathBuf::from("/srv/e"));
+        let drive = |letter: char| match letter {
+            'e' => Some(PathBuf::from("/srv/e")),
+            'n' => Some(PathBuf::from("/mnt/nas/film")),
+            _ => None,
+        };
         let here = Here {
             home: "/home/me".into(),
             folders: &folders,
@@ -686,6 +713,17 @@ broken line
             assert!(places(own).is_empty(), "{own}");
         }
         assert!(places(r"D:\x\..\..\etc\a.mov").is_empty());
+        // What Wine or the user has on a share is there only while that answers.
+        let on = |recorded: &str, path: &str| {
+            let mut places = here.places(recorded).into_iter();
+            let place = places.find(|(p, _)| p == Path::new(path)).unwrap();
+            place.1.map(Mount::name)
+        };
+        let nas = Some("nas".to_owned());
+        assert_eq!(on(r"N:\a.mov", "/mnt/nas/film/a.mov"), nas);
+        assert_eq!(on("/Users/joe/Music/a.wav", "/mnt/nas/Musik/a.wav"), nas);
+        assert_eq!(on(r"E:\a.mov", "/srv/e/a.mov"), None);
+        assert_eq!(on("/Users/joe/Movies/a.mov", "/home/me/Filme/a.mov"), None);
     }
 
     /// Whoever asks does not wait for a share that is away.
@@ -694,11 +732,65 @@ broken line
         let dir = tempfile::tempdir().unwrap();
         let (there, gone) = (dir.path().join("there"), dir.path().join("gone"));
         std::fs::create_dir(&there).unwrap();
-        let ask = || away([&*there, &*gone].into_iter());
+        let ask = || away([&*there, &*gone].into_iter(), answers);
         assert_eq!(ask(), [&*gone]);
         // That is believed for a while.
         std::fs::create_dir(&gone).unwrap();
         std::fs::remove_dir(&there).unwrap();
         assert_eq!(ask(), [&*gone]);
+    }
+
+    /// What several threads get that ask at once.
+    fn at_once<T: Send>(ask: impl Fn() -> T + Sync) -> Vec<T> {
+        std::thread::scope(|threads| {
+            let asking = [(); 4].map(|()| threads.spawn(&ask));
+            asking.map(|thread| thread.join().unwrap()).into()
+        })
+    }
+
+    /// Several threads look for footage at once: a share that takes a moment is there for all of
+    /// them, not only for the first.
+    #[test]
+    fn everybody_waits_for_the_answer() {
+        const MOMENT: Duration = Duration::from_millis(300);
+        let dir = tempfile::tempdir().unwrap();
+        let slow = |_: &Path| {
+            std::thread::sleep(MOMENT);
+            true
+        };
+        let gone = at_once(|| away([dir.path()].into_iter(), slow).len());
+        assert_eq!(gone, [0; 4]);
+        static SHARES: Shares = (Mutex::new((Vec::new(), None)), Condvar::new());
+        let shares = || {
+            std::thread::sleep(MOMENT);
+            mounts()
+        };
+        let seen = at_once(|| shares_now(&SHARES, shares).len());
+        assert_eq!(seen, [6; 4]);
+    }
+
+    /// One that never answers is waited for once.
+    #[test]
+    fn nobody_waits_for_long() {
+        let dir = tempfile::tempdir().unwrap();
+        let never = |_: &Path| {
+            std::thread::sleep(Duration::from_secs(600));
+            true
+        };
+        static SHARES: Shares = (Mutex::new((Vec::new(), None)), Condvar::new());
+        let ask = || {
+            let shares = shares_now(&SHARES, || {
+                std::thread::sleep(Duration::from_secs(600));
+                Vec::new()
+            });
+            (away([dir.path()].into_iter(), never).len(), shares.len())
+        };
+        let start = Instant::now();
+        assert_eq!(at_once(ask), [(1, 0); 4]);
+        let waited = start.elapsed();
+        assert!(waited >= ANSWER_IN && waited < 8 * ANSWER_IN, "{waited:?}");
+        let again = Instant::now();
+        assert_eq!(at_once(ask), [(1, 0); 4]);
+        assert!(again.elapsed() < ANSWER_IN);
     }
 }

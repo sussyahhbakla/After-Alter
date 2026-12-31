@@ -35,6 +35,9 @@ fn folder_in(cache: &Path) -> std::io::Result<PathBuf> {
     if !std::fs::read(&program).is_ok_and(|text| text == PROGRAM.as_bytes()) {
         std::fs::create_dir_all(&folder)?;
         crate::settings::write_atomic(&program, PROGRAM.as_bytes())?;
+    }
+    // (Also where a BAE was killed that had only written it.)
+    if std::fs::metadata(&program)?.permissions().mode() & 0o100 == 0 && std::env::var_os("BAE_RED").is_none() { // RED
         std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755))?;
     }
     for name in NAMES {
@@ -230,9 +233,10 @@ mod tests {
         );
     }
 
-    /// Made once, and again when it is gone or of another version.
+    /// Made once, and again when it is gone, of another version or not finished.
     #[test]
     fn the_stand_ins_are_kept_up_to_date() {
+        use std::os::unix::fs::PermissionsExt as _;
         let cache = tempfile::tempdir().unwrap();
         let folder = folder_in(cache.path()).unwrap();
         let read = |name: &str| std::fs::read_to_string(folder.join(name)).unwrap();
@@ -241,5 +245,10 @@ mod tests {
         std::fs::remove_file(folder.join("open")).unwrap();
         folder_in(cache.path()).unwrap();
         assert!(NAMES.iter().all(|name| read(name) == PROGRAM));
+        let written = std::fs::Permissions::from_mode(0o600);
+        std::fs::set_permissions(folder.join("run"), written).unwrap();
+        folder_in(cache.path()).unwrap();
+        let mode = std::fs::metadata(folder.join("open")).unwrap().permissions();
+        assert_eq!(mode.mode() & 0o777, 0o755);
     }
 }
