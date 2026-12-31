@@ -2411,12 +2411,13 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
             Ok(offered.into_iter().filter(|n| !n.is_empty()).collect())
         }
         "fonts" => crate::fonts::installed(args),
+        "fontsVersion" => Ok(json!(crate::fonts::version())),
         "usedFonts" => Ok(crate::fonts::used(s.stage())),
         "replaceFont" => crate::fonts::replace(s, &string(args, "from")?, &string(args, "to")?),
         // What TextDocument.resetCharStyle and resetParagraphStyle bring.
         "textDefaults" => Ok(crate::convert::text_to_js(&bae_model::TextDocument::new(
             "",
-            bae_motion::text::DEFAULT_FONT,
+            bae_motion::text::default_font(),
             bae_motion::text::DEFAULT_SIZE,
         ))),
         // A TextDocument's characterRange, paragraphRange and composedLineRange.

@@ -6,14 +6,35 @@
   function wrong(member, v) {
     throw new Error("After Effects error: Unable to " + member + " " + v + " is not of the correct type.");
   }
+  // Fonts come and go while a panel is open: the first run or edit after that asks for them again.
+  var asked, version, old = new Set();
+  function sync() {
+    var now = __generation();
+    if (asked === now) return;
+    asked = now;
+    var is = H("fontsVersion");
+    if (version === is) return;
+    version = is;
+    all = null;
+    byName.forEach(function (f) { old.add(f); });
+  }
+  function face(f) {
+    sync();
+    if (old.delete(f)) f._face = H("fonts", { name: f._face.postScriptName });
+    return f._face;
+  }
   // A face: the same object every time a script asks for it.
   function Font() {}
   function font(face) {
     var known = byName.get(face.postScriptName);
-    if (known) return known;
+    if (known) {
+      known._face = face;
+      old.delete(known);
+      return known;
+    }
     known = new Font();
     byId.push(known);
-    Object.defineProperty(known, "_face", { value: face });
+    Object.defineProperty(known, "_face", { value: face, writable: true });
     ids.set(known, byId.length);
     byName.set(face.postScriptName, known);
     return known;
@@ -24,7 +45,7 @@
     designAxesData: axes(function (a) { return { name: a.name, tag: a.tag, min: a.min, max: a.max, default: a.default }; }),
     designVector: axes(function (a) { return a.value; }),
     designVectorIsDefault: function () {
-      return this.hasDesignAxes ? !this._face.axes.some(function (a) { return a.value !== a.default; }) : undefined;
+      return this.hasDesignAxes ? !face(this).axes.some(function (a) { return a.value !== a.default; }) : undefined;
     },
     otherFontsWithSameDict: function () {
       if (!this.hasDesignAxes) return undefined;
@@ -32,10 +53,10 @@
       return H("fonts", { family: this.familyName }).map(font).filter(function (f) { return f !== self && self.hasSameDict(f); });
     }
   };
-  function axes(of) { return function () { return this.hasDesignAxes ? this._face.axes.map(of) : undefined; }; }
+  function axes(of) { return function () { return this.hasDesignAxes ? face(this).axes.map(of) : undefined; }; }
   ["postScriptName", "familyName", "styleName", "fullName", "nativeFamilyName", "nativeStyleName", "nativeFullName",
     "location", "version", "technology", "type", "hasDesignAxes", "isSubstitute", "isFromAdobeFonts", "familyPrefix"
-  ].forEach(function (name) { MEMBERS[name] = function () { return this._face[name]; }; });
+  ].forEach(function (name) { MEMBERS[name] = function () { return face(this)[name]; }; });
   function getters(o, members) {
     Object.keys(members).forEach(function (name) {
       Object.defineProperty(o, name, { configurable: true, enumerable: true, get: members[name] });
@@ -45,14 +66,14 @@
   // The same file, elsewhere on its axes.
   Font.prototype.hasSameDict = function (other) {
     return other === this || (this.hasDesignAxes && other.hasDesignAxes && other.location === this.location &&
-      other._face.prefix === this._face.prefix);
+      face(other).prefix === face(this).prefix);
   };
   Font.prototype.postScriptNameForDesignVector = function (vector) {
     if (!this.hasDesignAxes) throw new Error("After Effects error: The font has no design axes.");
     var there = this.otherFontsWithSameDict.concat([this]).filter(function (f) {
-      return !f._face.axes.some(function (a, i) { return !(Math.abs(a.value - vector[i]) < 0.0005); });
+      return !face(f).axes.some(function (a, i) { return !(Math.abs(a.value - vector[i]) < 0.0005); });
     })[0];
-    return there ? there.postScriptName : this._face.prefix + this._face.axes.map(function (a, i) {
+    return there ? there.postScriptName : face(this).prefix + face(this).axes.map(function (a, i) {
       return "_" + Number(vector[i]).toFixed(3) + a.tag;
     }).join("");
   };
@@ -62,6 +83,7 @@
   function Fonts() {}
   getters(Fonts.prototype, {
     allFonts: function () {
+      sync();
       all = all || H("fonts", {}).map(function (family) { return family.map(font); });
       return all.map(function (family) { return family.slice(); });
     },
@@ -74,7 +96,7 @@
     fontsDuplicateByPostScriptName: function () { return []; },
     favoriteFontFamilyList: function () { return []; },
     mruFontFamilyList: function () { return []; },
-    fontServerRevision: function () { return 1; }
+    fontServerRevision: function () { sync(); return version; }
   });
   Fonts.prototype.getFontsByPostScriptName = function (name) {
     var f = named(String(name));

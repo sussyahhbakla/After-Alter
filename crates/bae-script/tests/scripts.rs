@@ -2023,6 +2023,32 @@ fn sessions_keep_their_globals_between_runs() {
     assert_eq!(bae_script::target_engine("foo()"), None);
 }
 
+/// A panel is open for hours, and fonts come meanwhile: its scripts see them, in the objects they have.
+#[test]
+fn a_session_sees_fonts_that_come_later() {
+    let mut fx = Fx::new();
+    let mut run = |source: &str| {
+        let r = fx.script(source, json!({ "session": "fonts" }));
+        assert_eq!(r.error, None, "{source}: {:?}", r.log);
+        r.result
+    };
+    let before = run(r#"
+        var name = "BAEFixtureOutlines", c = app.project.items.addComp("C", 100, 100, 1, 4, 24);
+        var t = c.layers.addText("A"), d = t.sourceText.value;
+        d.font = name; t.sourceText.setValue(d);
+        function listed() { var all = app.fonts.allFonts; for (var i = 0; i < all.length; i++) if (all[i][0].postScriptName === name) return true; return false; }
+        var revision = app.fonts.fontServerRevision, font = app.project.usedFonts[0].font;
+        [font.isSubstitute, app.fonts.missingOrSubstitutedFonts.length, app.fonts.getFontsByPostScriptName(name).length, listed(), app.fonts.fontServerRevision === revision].join(" / ")
+    "#);
+    assert_eq!(before, "true / 1 / 0 / false / true");
+    let data = include_bytes!("../../bae-text/tests/fonts/outlines.ttf");
+    bae_text::add_project_fonts([data.to_vec()]);
+    let after = run(r#"
+        [font.isSubstitute, app.fonts.missingOrSubstitutedFonts.length, app.fonts.getFontsByPostScriptName(name)[0] === font, listed(), app.fonts.fontServerRevision > revision].join(" / ")
+    "#);
+    assert_eq!(after, "false / 0 / true / true / true");
+}
+
 /// This thread's CPU time (µs): timings that other load on the machine
 /// does not change much.
 #[cfg(target_os = "macos")]

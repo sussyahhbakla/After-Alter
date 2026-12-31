@@ -698,7 +698,7 @@ pub(super) fn marker_body(ui: &mut Ui, d: &mut MarkerDialog, prefs: &bae_prefs::
             dialog::row(ui, column, labels[2], |_| {});
         });
         ui.add(
-            egui::TextEdit::multiline(&mut d.comment)
+            egui::TextEdit::multiline(&mut bae_ui::Characters(&mut d.comment))
                 .desired_rows(6)
                 .margin(vec2(8.0, 5.0))
                 .desired_width(ui.available_width()),
