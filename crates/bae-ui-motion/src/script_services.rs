@@ -1613,6 +1613,9 @@ mod file_tests {
         said.push(new File(sub + "none.txt").exists, new Folder("@@/other").create());
         said.join(" ");
         "#;
+        // (Windows' disks do not know the letter in two parts.)
+        let letter = if cfg!(windows) { r"\u00e9" } else { r"e\u0301" };
+        let source = source.replace(r"e\u0301", letter);
         let named = dir.path().to_string_lossy().replace('\\', "/");
         let (d, _prefs) = desktop(true);
         assert_eq!(
