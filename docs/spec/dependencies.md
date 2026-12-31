@@ -203,7 +203,9 @@ wgpu v30.0.2
 | directories | 6.0.0 | 默认 | bae-platform | 最新 |
 | libloading | 0.9.1 | 默认 | 19、20 | 最新 |
 | libc | 0.2.191 | 默认 | 10（bae-hub 在 Unix 上处理 SIGTERM / SIGINT，`docker stop` 和 systemd 用） | `Cargo.lock` 里已有的版本（parking_lot、getrandom 等都依赖它），直接依赖不增加体积 |
-| notify | 8.2.2 | 关默认，只开 `macos_fsevent` | 09（`bae-sync` 的可选 feature `watch`，共享目录模式的文件监听） | 8.x 最新稳定版（9.0 还是 rc）；macOS 走 FSEvents（objc2-core-services，和已 pin 的 objc2 0.3 同一套），Windows 走 ReadDirectoryChangesW |
+| notify | 8.2.2 | 关默认，只开 `macos_fsevent` | 09（`bae-sync` 的可选 feature `watch`，共享目录模式的文件监听）；bae（Linux：盯着字体文件夹，装了新字体不用重启） | 8.x 最新稳定版（9.0 还是 rc）；macOS 走 FSEvents（objc2-core-services，和已 pin 的 objc2 0.3 同一套），Windows 走 ReadDirectoryChangesW |
+| x11rb | 0.13.2 | 无默认 | bae（Linux：winit 不问 X 服务器的那些事：窗口归谁、菜单和对话框的次序、注销前的会话） | winit 0.30 已经依赖它，不新增 crate |
+| fontconfig_sys（`yeslogic-fontconfig-sys`） | 6.0.1 | 无默认 | bae-text（Linux：缺的字体用什么代替，照用户自己的 fontconfig 设置） | fontique 在 Linux 上已经依赖它，不新增 crate |
 | tungstenite | 0.30.0 | 关默认，只开 `handshake`（不带 TLS） | 09（`bae-sync` 的可选 feature `hub`，连协作服务的 WebSocket 客户端）；10（bae-hub 经 `bae-sync` 的 `HubTransport::accept` 用它做服务端） | 最新；同步 API，放在 `ThreadedTransport` 的后台线程里跑；axum 的 WebSocket 底层也是它。局域网 Hub 暂不需要 TLS |
 
 08 在 Windows 上按需加载系统的 Media Foundation。渲染队列通过 `media_foundation::encoder_available` 查询 H.264 和硬件 HEVC 编码器。读不出来而解码组件（`bae_media::component`）能读的文件，`MediaError::needs_component` 说得出来：导入时，还有工程里已经有的素材（`footage_status`），界面都会提示下载这个组件。
@@ -214,6 +216,7 @@ wgpu v30.0.2
 |---|---|---|---|---|
 | cbindgen | 0.29.4 | 无默认 | 19（生成 `bae_plugin.h`） | 最新 |
 | zip | 9.8.0 | `deflate-flate2-zlib-rs` | xtask（`dist`）；19（`.baeplugin`）、21（`.baez`） | 9.8 系列；补丁版本由 `Cargo.lock` 决定（核对时最新 9.8.1） |
+| pulldown-cmark | 0.13.6 | 无默认，只开 `html` | 只有 xtask（`cargo xtask manual`：把 `docs/user/en` 做成随包安装的英文手册） | 最新；不进入程序，多带 pulldown-cmark-escape 和 unicase 两个小 crate |
 | blake3 | 1.8.7 | 默认 | 04（缓存键）、09、21（素材哈希） | 最新 |
 
 ### 异步与服务

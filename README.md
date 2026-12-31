@@ -22,6 +22,9 @@ After Effects is a trademark of Adobe.
 
 3. Start **BetterEffects** from the application menu, or double-click an `.aep` file.
 
+The first time, go through [the first ten minutes](docs/linux/first-look.md): it is a list of what to try, because yours is the first computer with a
+real graphics card that the program runs on.
+
 A newer version is installed the same way, over the old one. If older packages are still in `Downloads`, move or delete them first: the `*` matches all of them.
 Your settings, plug-ins and projects are not touched.
 To remove the program:
