@@ -59,13 +59,16 @@ pub(super) struct Row {
 
 /// The rows of `projects`, with what is known of them by now.
 pub(super) fn rows(projects: &Projects) -> Vec<Row> {
-    let text = |part: Option<&std::ffi::OsStr>| part.unwrap_or_default().to_string_lossy();
-    let rows = projects.there().map(|(project, size)| Row {
-        path: project.path.clone(),
-        name: text(project.path.file_name()).into_owned(),
-        opened: project.opened,
-        size,
-        kind: text(project.path.extension()).to_uppercase(),
+    let rows = projects.there().map(|(project, size)| {
+        let [name, kind] = [project.path.file_name(), project.path.extension()]
+            .map(|part| part.unwrap_or_default().to_string_lossy());
+        Row {
+            path: project.path.clone(),
+            name: name.into_owned(),
+            opened: project.opened,
+            size,
+            kind: kind.to_uppercase(),
+        }
     });
     rows.collect()
 }
