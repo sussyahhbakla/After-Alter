@@ -316,6 +316,8 @@ pub(crate) struct CellPictures {
     frame: u64,
     /// [`crate::session::Session::project`]
     project: u64,
+    /// [`bae_render::anim::font_revision`]: texts are drawn anew with other fonts.
+    fonts: u64,
     /// Whether the cells are so large that they need all pixels.
     large: bool,
     missing: Vec<Missing>,
@@ -359,12 +361,14 @@ impl CellPictures {
             cells.cache.get_or_init(|| dirs.cache.clone());
         }
         let project = crate::common::session(cx.resources).lock().project;
-        if self.loaded.another(ctx) || project != self.project {
+        let fonts = bae_render::anim::font_revision();
+        if self.loaded.another(ctx) || project != self.project || fonts != self.fonts {
             cells.under.forget();
             cells.forget();
             let (frame, large) = (self.frame, self.large);
             *self = Self {
                 project,
+                fonts,
                 loaded: std::mem::take(&mut self.loaded),
                 frame,
                 large,

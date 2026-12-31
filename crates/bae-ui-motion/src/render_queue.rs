@@ -10,7 +10,7 @@
 //! state of the app ([`SharedRenderQueue`] resource), not project data.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
 
@@ -1827,6 +1827,30 @@ pub(crate) fn preview_of(resources: &Resources, comp: &PrimPath) -> Option<Rende
         .preview_of(comp)
 }
 
+/// How many renders have other fonts for ones that are missing.
+static STAND_INS: AtomicUsize = AtomicUsize::new(0);
+
+/// Whether something renders with other fonts for ones that are missing. A movie ends in the fonts
+/// it began with, also when they are installed meanwhile.
+pub fn draws_stand_ins() -> bool {
+    STAND_INS.load(Ordering::Acquire) > 0
+}
+
+struct StandIns;
+
+impl StandIns {
+    fn draw() -> Self {
+        STAND_INS.fetch_add(1, Ordering::AcqRel);
+        StandIns
+    }
+}
+
+impl Drop for StandIns {
+    fn drop(&mut self) {
+        STAND_INS.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
 /// The window draws with `gpu` from now on: a graphics card that was lost is there again, or
 /// another one. What is still to be rendered goes on with it.
 pub fn use_gpu(resources: &Resources, gpu: &Arc<GpuContext>) {
@@ -2326,7 +2350,9 @@ pub(crate) fn render_job(
     let mut first = None;
     let mut done = 0;
     let mut files = 0;
-    let mut warnings: Vec<String> = crate::fonts_used::missing_fonts(stage, &job.comp)
+    let missing = crate::fonts_used::missing_fonts(stage, &job.comp);
+    let _stand_ins = (!missing.is_empty()).then(StandIns::draw);
+    let mut warnings: Vec<String> = missing
         .iter()
         .map(|font| missing_font(stage, font))
         .collect();

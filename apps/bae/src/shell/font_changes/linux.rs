@@ -24,7 +24,7 @@ pub(in crate::shell) fn watch() {
                 tracing::info!("the installed fonts changed");
                 bae_ui_motion::installed_fonts_changed();
             };
-            let waits = bae_gpu::level::exports;
+            let waits = bae_ui_motion::render_queue::draws_stand_ins;
             if let Err(error) = follow(&folders, QUIET, waits, changed) {
                 tracing::warn!(%error, "fonts installed from now on are seen after a restart");
             }
@@ -58,7 +58,7 @@ fn follow(
         watch_all(&mut watcher, folders);
         let now = fonts_in(folders);
         if std::mem::replace(&mut known, now) != now {
-            // (A movie ends in the fonts it began with.)
+            // (A movie may end in the fonts it began with.)
             while waits() {
                 std::thread::sleep(quiet);
             }
