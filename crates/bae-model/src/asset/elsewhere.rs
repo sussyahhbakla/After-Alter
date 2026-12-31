@@ -33,8 +33,8 @@ static SEARCH: RwLock<Search> = RwLock::new(Search {
     list: None,
     found: Vec::new(),
 });
-/// Where the files of a project were that are as long as it says: others of it from the same
-/// folders of the other computer are there as well.
+/// Where files of a project were for sure: others of it from the same folders of the other
+/// computer are there as well.
 static SEEN: Mutex<BTreeMap<Option<PathBuf>, Vec<PathMapping>>> = Mutex::new(BTreeMap::new());
 static ASKED: Mutex<Asked> = Mutex::new(Asked(None));
 /// Goes up when more is known of where footage is: what was answered before is asked again.
@@ -103,8 +103,8 @@ pub fn elsewhere(original: &str, size: u64, project: Option<&Path>) -> Option<Pa
     found
 }
 
-/// The file of `project` from `original` is at `path`, with its length: others from there are
-/// here as well.
+/// The file of `project` from `original` is at `path` for sure: others from there are here as
+/// well.
 fn saw(project: Option<PathBuf>, original: &str, path: &Path) {
     let original = match is_of_windows(Path::new(original)) {
         true => original.replace('\\', "/"),
@@ -175,8 +175,9 @@ impl Search {
         )
     }
 
-    /// The file, and whether its length says that it is the one. `seen`: where others of the
-    /// project were.
+    /// The file, and whether it is sure that it is the one: it is as long as it was, or no length
+    /// is known (as of every sequence) and there is no other. `seen`: where others of the project
+    /// were.
     fn find(
         &self,
         original: &str,
@@ -198,8 +199,9 @@ impl Search {
             None
         };
         let (user, system) = self.of(original);
+        let sure = size > 0 || !is_on_a_card(original);
         if let Some(path) = user.iter().find_map(&mut there) {
-            return Some((path, size > 0));
+            return Some((path, sure));
         }
         // One that is spelled as the project says before one that is not.
         let (mut exact, mut similar) = (Vec::new(), Vec::new());
@@ -223,7 +225,7 @@ impl Search {
         // Without a length to go by nothing tells which of several it is.
         let one = size > 0 || paths.len() == 1;
         if let Some(path) = paths.into_iter().next().filter(|_| one) {
-            return Some((path, size > 0));
+            return Some((path, sure));
         }
         // Rendered again or edited since: it is where others of the project are.
         if is_on_a_card(original) {
@@ -434,6 +436,7 @@ mod tests {
             ("A/DCIM/100CANON/MVI_0001.MP4", "1234"),
             ("A/DCIM/100CANON/MVI_0002.MP4", "1234"),
             ("C/film/moved.mov", "1234"),
+            ("A/film/seq/a_0001.png", "1"),
         ];
         let disks = disks(&files);
         let dir = disks.path();
@@ -482,6 +485,12 @@ mod tests {
         // The length goes before that. From then on it can be either disk.
         assert_eq!(find("twice.mov", 2), Some("B/film/twice.mov".into()));
         assert_eq!(find("twice.mov", 5), None);
+        // A sequence, of which no length is known, if there is one only. (Every card has these.)
+        assert!(find_in("/four.aep", r"film\twice.mov", 0).is_none());
+        assert!(find_in("/four.aep", r"DCIM\100CANON\MVI_0001.MP4", 0).is_some());
+        assert_eq!(find_in("/four.aep", r"film\changed.mov", 4), None);
+        assert!(find_in("/four.aep", r"film\seq\a_0001.png", 0).is_some());
+        assert!(find_in("/four.aep", r"film\changed.mov", 4).is_some());
         // What was found while this one was looked for counts from the next question on.
         let late = || find_in("/three.aep", r"film\late.mov", 4);
         assert_eq!((late(), late()), (None, Some("A/film/late.mov".into())));
