@@ -1,6 +1,7 @@
 //! What keeps BAE from starting, in a box of the desktop's. Whoever starts it from the menu would
 //! see an icon that bounces for a while, and nothing else.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use bae_platform::crash::{self, EmergencyOutcome};
@@ -41,7 +42,14 @@ pub(super) fn opens_driver() {
         Ok(watch) => *WATCH.lock().unwrap_or_else(PoisonError::into_inner) = Some(watch),
         Err(error) => tracing::warn!("nobody tells of a graphics driver that crashes: {error}"),
     }
+    if IS_TOLD.load(Ordering::Acquire) {
+        drop((WATCH.lock().unwrap_or_else(PoisonError::into_inner)).take());
+    }
 }
+
+/// Another thread has crashed and tells of that ([`crashed`]). BAE ends in a moment, and one box is
+/// enough.
+static IS_TOLD: AtomicBool = AtomicBool::new(false);
 
 /// The window shows a picture, or BAE ends as it should.
 pub(super) fn is_up() {
@@ -50,6 +58,7 @@ pub(super) fn is_up() {
 }
 
 fn crashed(why: &str, _: &[EmergencyOutcome]) {
+    IS_TOLD.store(true, Ordering::Release);
     // (It is told here.)
     drop(WATCH.try_lock().ok().and_then(|mut watch| watch.take()));
     let report = crash::last_report().map(|file| file.display().to_string());

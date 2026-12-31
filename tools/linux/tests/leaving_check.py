@@ -348,7 +348,9 @@ def library(desk):
     waits = [t for t in pathlib.Path(f"/proc/{program.pid}/task").iterdir() if (t / "comm").read_text().startswith("bae-single")]
     ctypes.CDLL(None).tgkill(program.pid, int(waits[0].name), int(signal.SIGSEGV))
     ends("one while it starts", program, [-signal.SIGSEGV], 10)
-    step("a box says so", "stopped while it was starting" in desk.boxes() and "SIGSEGV" in desk.boxes(), desk.boxes())
+    # (The program that watches over the start of the driver says something only once BAE is gone.)
+    time.sleep(1.5)
+    step("one box says so", desk.boxes().count("BAE stopped while") == 1 and "SIGSEGV" in desk.boxes(), desk.boxes())
 
 
 def share_stands_still(desk):
@@ -397,7 +399,7 @@ def share_comes_later(desk):
     step("the share comes after the next start, and the project is opened", until(lambda: "Eyes 1" in desk.comps(), 60))
     time.sleep(2)
     desk.shot("asks")
-    # (The start said that the disk is not connected. That would take the key if it were still there.)
+    # (The start said that the folder is not there. That message would take the key if it still stood.)
     desk.key("Return")
     step("it offers the copy, Enter opens it", until(lambda: "Not Saved" in desk.comps(), 30))
 
