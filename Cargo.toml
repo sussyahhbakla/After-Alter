@@ -143,6 +143,8 @@ egui_dock = "0.21.1"
 egui_kittest = { version = "0.36.2", default-features = false }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
 raw-window-handle = "0.6.2"
+# Linux: what winit does not ask of the X server (`shell::x11`); winit has it already.
+x11rb = { version = "0.13.2", default-features = false }
 muda = { version = "0.21.2", default-features = false }
 # Native open / save / message dialogs (NSOpenPanel / NSSavePanel / NSAlert,
 # IFileDialog / MessageBoxW). No default features: the Linux GTK / portal backends

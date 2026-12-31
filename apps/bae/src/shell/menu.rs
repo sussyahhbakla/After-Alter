@@ -511,9 +511,9 @@ fn theme_popups(theme: muda::MenuTheme) {
     }
 }
 
-/// Keeps a macOS/Linux window's appearance on the workbench's, including the
+/// Keeps a macOS window's appearance on the workbench's, including the
 /// Appearance dialog's live preview.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(target_os = "macos")]
 pub(super) fn sync_title_theme(window: &winit::window::Window) {
     let theme = title_theme(bae_ui::theme::is_light());
     if window.theme() != Some(theme) {
@@ -1385,7 +1385,7 @@ fn append_entries(
 /// keys never: the menu would take them from text fields; nor a plain Esc: the
 /// menu would take it before an open menu or popup, a text field or a drag
 /// sees it; the keymap still runs the command when nothing else wants Esc).
-fn shell_chord(keymap: &Keymap, invocation: &Invocation) -> Option<Chord> {
+pub(super) fn shell_chord(keymap: &Keymap, invocation: &Invocation) -> Option<Chord> {
     keymap
         .chord_for_invocation(invocation)
         .filter(|ch| !ch.is_typing_key() && **ch != Chord::key(egui::Key::Escape))
