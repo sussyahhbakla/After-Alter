@@ -1349,9 +1349,19 @@ impl Shell {
             let (title, _) = menu::native_themes(bae_ui::theme::is_light());
             with_exe_icon(attributes.with_theme(Some(title)))
         };
+        #[cfg(target_os = "linux")]
+        let attributes = window_system::named(attributes);
         let window = event_loop
             .create_window(attributes)
             .context("cannot create the main window")?;
+        #[cfg(target_os = "linux")]
+        {
+            x11::set_icon(&window);
+            // winit asks for it before there is a window to be seen, when nobody listens.
+            if self.window_state.maximized {
+                x11::maximize(&window);
+            }
+        }
         Ok(Arc::new(window))
     }
 
