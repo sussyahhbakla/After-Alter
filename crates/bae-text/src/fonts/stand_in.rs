@@ -101,6 +101,12 @@ impl FontSystem {
         found
     }
 
+    /// The PostScript name of the font that is drawn for `name`, and whether its letters are as wide:
+    /// Liberation Sans for Arial. `None`: it is installed, or nothing stands in for it.
+    pub fn drawn_for(&mut self, name: &str) -> Option<(String, bool)> {
+        self.stand_in(name).map(|other| (other.font, other.as_wide))
+    }
+
     fn find_stand_in(&mut self, name: &str) -> Option<StandIn> {
         let mut wanted = Wanted::new(name);
         if wanted.kind == Some(Kind::Emoji) {
@@ -296,11 +302,13 @@ impl FontSystem {
             let face = FontMatch::Found(face.clone());
             self.resolved.insert(name.to_lowercase(), face);
         }
+        let faux = [thin, italic && !is.italic];
         let found = StandIn {
             font: face.postscript_name,
-            faux: [thin, italic && !is.italic],
+            faux,
             capitals,
             size,
+            as_wide: matches!(fit, Fit::Ruled | Fit::Same) && size == [1.; 2] && faux == [false; 2],
         };
         Some((found, as_bold))
     }
@@ -471,10 +479,20 @@ mod tests {
             assert_eq!(stand_in.faux, [false; 2], "{missing}");
             assert_eq!(stand_in.size, [1.; 2], "{missing}");
             assert_eq!(fonts.resolve(missing), FontMatch::Missing, "{missing}");
+            assert_eq!(fonts.drawn_for(missing), Some((there.to_owned(), true)));
         }
         // A slanted face for want of it.
         let oblique = found(&mut fonts, "Helvetica-BoldOblique");
         assert_eq!(oblique, ("NimbusSans-700".to_owned(), [false, true]));
+        // Another weight, and one that only looks alike.
+        for other in ["Helvetica-BoldOblique", "Helvetica-Light", "SegoeUI"] {
+            fonts.set(GenericFamily::SansSerif, "Noto Sans");
+            let drawn = fonts.drawn_for(other);
+            assert!(
+                drawn.as_ref().is_some_and(|(_, as_wide)| !as_wide),
+                "{other}: {drawn:?}"
+            );
+        }
         assert_eq!(fonts.stand_in("LiberationSans-400"), None, "it is there");
         assert_eq!(fonts.stand_in(""), None);
     }
