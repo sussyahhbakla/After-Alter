@@ -112,7 +112,7 @@ unsafe extern "C" fn add_comp(comp: ae::AEGP_CompH, path: *const c_char) -> E {
     let path = (!path.is_null()).then(|| unsafe { CStr::from_ptr(path) });
     let path = path.map(|p| crate::host::from_platform_text(p.to_bytes()));
     let file = path.filter(|p| !p.is_empty()).map_or(String::new(), |p| {
-        format!("q.outputModule(1).file = new File({});", idle::quoted(&p))
+        format!("q.outputModule(1).file = new File({});", idle::file(&p))
     });
     done(run(&format!(
         "var q = all.items.add({}); {file} return 'true';",
@@ -543,7 +543,7 @@ unsafe extern "C" fn set_sound(
 unsafe extern "C" fn path(item: Item, module: Module, out: *mut ae::AEGP_MemHandle) -> E {
     let text = of::<String>(item, module, "return j(m.file ? m.file.fsName : '');");
     // SAFETY: the plug-in's out value.
-    unsafe { put(text, out, |t| utf16_handle(&t)) }
+    unsafe { put(text, out, |t| utf16_handle(&crate::wine::here(t))) }
 }
 
 unsafe extern "C" fn set_path(item: Item, module: Module, to: *const ae::A_UTF16Char) -> E {
@@ -551,7 +551,7 @@ unsafe extern "C" fn set_path(item: Item, module: Module, to: *const ae::A_UTF16
     let Some(to) = (unsafe { idle::name(to.cast(), true) }) else {
         return bad();
     };
-    let body = format!("m.file = new File({}); return 'true';", idle::quoted(&to));
+    let body = format!("m.file = new File({}); return 'true';", idle::file(&to));
     done(of(item, module, &body))
 }
 

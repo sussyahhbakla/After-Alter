@@ -79,6 +79,7 @@ mod suite_table;
 mod trace;
 #[cfg(debug_assertions)]
 pub mod using;
+pub mod wine;
 
 pub use aegp::{
     Script, discover, discovered, has_idle_hooks, idle, over, script, set_idle_stamp,
