@@ -182,10 +182,12 @@ class StillCtx final : public Ctx {
       if (i < 1 || size_t(i) >= values_.size()) throw std::runtime_error(d.name + " has no parameter " + std::to_string(i));
       values_[size_t(i)] = v;
     }
+    if (o.valueAt)
+      for (size_t i = 1; i < values_.size(); ++i) values_[i] = o.valueAt(int(i), time);
     instance = 1;
     if (!o.inputAt) still_ = share(in.clone());
   }
-  Value valueAt(int i, double) override { return value(i); }
+  Value valueAt(int i, double t) override { return o_.valueAt ? o_.valueAt(i, t) : value(i); }
   ImagePtr layerAt(int i, double) override {
     for (auto& [k, im] : o_.layers)
       if (k == i) return im;

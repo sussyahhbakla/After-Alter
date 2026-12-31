@@ -248,6 +248,7 @@ struct ApplyOptions {
   std::vector<std::pair<int, ImagePtr>> layers;     // pictures for layer parameters
   std::vector<PathPtr> masks;                       // buffer pixels
   std::function<ImagePtr(double)> inputAt;          // default: the same image at every time
+  std::function<Value(int, double)> valueAt;        // animated parameters: (position, time); overrides `params`
   std::function<AudioBuffer(double, double, int)> audio;  // (start, duration, rate)
   std::shared_ptr<const Footage> footage;
 };

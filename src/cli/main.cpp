@@ -4,6 +4,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <map>
+#include <sstream>
 #include <stdexcept>
 
 #include "aep/aep.h"
@@ -29,6 +30,7 @@ const char* kUsage = R"(After Alter command line renderer
   aalter effects [--json]                               list every effect and how complete it is
   aalter params EFFECT                                  list an effect's parameters
   aalter fx EFFECT IN.png OUT.png [--set PARAM=VALUE]... [--layer PARAM=FILE.png]... [--time S] [--scale K] [--bpc N]
+                              [--mask "X,Y X,Y ..."]... [--open-mask ...]   straight-edged masks, in pixels
   aalter info FILE                                      describe a media file
   aalter formats                                        list the export formats
   aalter plugins [FOLDER]...                            list After Effects plug-ins and whether they load
@@ -187,6 +189,14 @@ int cmdFx(const Args& a) {
     o.layers.push_back({paramNamed(d, k), share(readPng(v))});
     o.params.push_back({o.layers.back().first, 1.0});
   }
+  for (const char* kind : {"mask", "open-mask"})
+    for (auto [i, e] = a.opt.equal_range(kind); i != e; ++i) {
+      auto path = std::make_shared<PathData>();
+      path->closed = std::strcmp(kind, "mask") == 0;
+      std::istringstream points(i->second);
+      for (std::string s; points >> s;) path->add(parseValue(s).vec2());
+      o.masks.push_back(path);
+    }
   RectI canvas = in.rect();
   Image out = fx::apply(d.matchName, std::move(in), o);
   if (!a.has("full")) out = out.recanvas(canvas);  // what the layer's own area shows
