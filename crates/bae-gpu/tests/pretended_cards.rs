@@ -387,16 +387,98 @@ fn what_has_no_room_goes_elsewhere_or_fails() {
 /// fails. wgpu ended the program for the first question how far the work is.
 #[test]
 fn a_card_that_goes_ends_nothing() {
-    let file = format!(
-        "{}/lose-{}",
-        env!("CARGO_TARGET_TMPDIR"),
-        std::process::id()
-    );
+    let file = file_that_takes_it_away("asked");
     let lose = [("PRETEND_LOSE", &*file)];
     on(
         &[("nvidia", &lose), ("amd-rebar", &lose)],
         "another_device_comes_after_the_lost_one",
     );
+}
+
+fn file_that_takes_it_away(from: &str) -> String {
+    let process = std::process::id();
+    format!("{}/lose-{from}-{process}", env!("CARGO_TARGET_TMPDIR"))
+}
+
+/// The card goes while threads write pictures, as those that read movies do beside the window:
+/// all of them get out. (In wgpu two waited for each other, and the window stood still.)
+#[test]
+fn threads_that_write_get_out_of_a_lost_device() {
+    let file = file_that_takes_it_away("written");
+    let lose = [("PRETEND_LOSE", &*file)];
+    on(&[("nvidia", &lose)], "several_threads_write_when_it_goes");
+}
+
+#[test]
+#[ignore = "another test starts it with a card that goes"]
+fn several_threads_write_when_it_goes() {
+    use std::time::Duration;
+    if std::env::var_os(HERE).is_none() {
+        return;
+    }
+    let go = std::env::var_os("PRETEND_LOSE").expect("the file that takes it away");
+    let Some(mut gpu) = shared_context() else {
+        return;
+    };
+    // (Who waits for threads that wait for each other never says that they do.)
+    std::thread::spawn(|| {
+        std::thread::sleep(Duration::from_secs(60));
+        eprintln!("the threads wait for each other");
+        std::process::exit(9);
+    });
+    let size = wgpu::Extent3d {
+        width: 1024,
+        height: 1024,
+        depth_or_array_layers: 1,
+    };
+    let pixels = vec![7; 4 << 20];
+    for _ in 0..4 {
+        // The thread that lets go of all there is on the device takes a while for so many.
+        let small = wgpu::BufferDescriptor {
+            label: Some("small"),
+            size: 256,
+            usage: wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        };
+        let _kept: Vec<_> = (0..2000)
+            .map(|_| gpu.device().create_buffer(&small))
+            .collect();
+        std::thread::scope(|threads| {
+            // One of them writes at any time, and the others wait for it.
+            for _ in 0..3 {
+                threads.spawn(|| {
+                    let picture = gpu.device().create_texture(&wgpu::TextureDescriptor {
+                        label: Some("picture"),
+                        size,
+                        mip_level_count: 1,
+                        sample_count: 1,
+                        dimension: wgpu::TextureDimension::D2,
+                        format: wgpu::TextureFormat::Rgba8Unorm,
+                        usage: wgpu::TextureUsages::COPY_DST,
+                        view_formats: &[],
+                    });
+                    let layout = wgpu::TexelCopyBufferLayout {
+                        bytes_per_row: Some(4 * size.width),
+                        ..Default::default()
+                    };
+                    while !gpu.is_lost() {
+                        let to = picture.as_image_copy();
+                        gpu.queue().write_texture(to, &pixels, layout, size);
+                    }
+                });
+            }
+            threads.spawn(|| {
+                while !gpu.is_lost() {
+                    gpu.queue().submit([]);
+                    _ = gpu.wait_idle();
+                }
+            });
+            std::thread::sleep(Duration::from_millis(50));
+            std::fs::write(&go, "").unwrap();
+        });
+        gpu = gpu.recreate().expect("the card is there again");
+    }
+    assert_eq!(gpu.uncaptured_error_count(), 0);
 }
 
 #[test]
