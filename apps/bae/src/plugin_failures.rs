@@ -48,6 +48,8 @@ pub struct PluginFailures {
     failed: Vec<Notice>,
     /// Their line was not shown since the last of them.
     untold: bool,
+    /// A dialog came over it ([`Self::is_covered`]).
+    was_covered: bool,
 }
 
 impl PluginFailures {
@@ -65,7 +67,17 @@ impl PluginFailures {
         });
         let any = notices.len() < before;
         self.untold |= any;
+        self.was_covered &= !any;
         any
+    }
+
+    /// A dialog has come over their line while that showed: the box about a project's missing
+    /// fonts does a second after it. Nobody can reach the link then, so the line is said once
+    /// more when the dialog is closed.
+    pub fn is_covered(&mut self) {
+        if !std::mem::replace(&mut self.was_covered, true) {
+            self.untold = !self.failed.is_empty();
+        }
     }
 
     /// Whether their line is to be shown now, where the user can see it: it is said once.
@@ -192,6 +204,30 @@ mod tests {
         // Seen: the next failure is counted from one again.
         assert!(failures.collect(&mut vec![failed("Late.plugin", "late")]));
         assert_eq!(failures.notice().0, "1 plug-in could not be loaded");
+    }
+
+    /// The line is said once, but once more when a dialog kept everybody from its link.
+    #[test]
+    fn a_line_that_a_dialog_covers_is_said_once_more() {
+        let mut failures = PluginFailures::default();
+        failures.collect(&mut vec![failed("Glow.aex", "no entry point")]);
+        assert!(failures.take_news() && !failures.take_news());
+        // (Asked in every picture, for as long as the dialog is open.)
+        failures.is_covered();
+        failures.is_covered();
+        assert!(failures.take_news() && !failures.take_news());
+        // Not after each dialog that the user opens.
+        failures.is_covered();
+        assert!(!failures.take_news());
+        // Of others that failed since nobody knows yet.
+        failures.collect(&mut vec![failed("Warp.aex", "no entry point")]);
+        assert!(failures.take_news());
+        failures.is_covered();
+        assert!(failures.take_news());
+        // The dialog may be the box behind the link: they were looked at.
+        assert!(failures.take_alert().is_some());
+        failures.is_covered();
+        assert!(!failures.take_news());
     }
 
     /// A plug-in that asked for what BAE does not have: the box names it.
