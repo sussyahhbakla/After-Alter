@@ -73,6 +73,7 @@ use bae_host::file_error;
 static HEAP: bae_platform::session_end::heap::Heap = bae_platform::session_end::heap::Heap;
 
 pub fn main() -> ExitCode {
+    bae_platform::set_package(env!("BAE_PACKAGE"));
     // (It is noted now: an update may take its place at any time.)
     let _ = bae_platform::own_program::own_program();
     #[cfg(windows)]

@@ -172,7 +172,7 @@ pub(super) fn about_version() -> String {
     format!(
         "{} {} ({}-{}, {build})",
         bae_platform::APP_NAME,
-        bae_platform::VERSION,
+        bae_platform::full_version(),
         std::env::consts::ARCH,
         std::env::consts::OS
     )

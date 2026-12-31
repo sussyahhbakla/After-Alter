@@ -359,7 +359,7 @@ impl Invocation {
 pub fn command<'a>(subcommands: impl IntoIterator<Item = &'a CliSubcommand>) -> Command {
     let mut cmd = Command::new(crate::BINARY_NAME)
         .about("BAE — GPU-first motion graphics and compositing")
-        .version(crate::VERSION)
+        .version(crate::full_version())
         .long_version(crate::version_details())
         .arg(
             Arg::new("headless")

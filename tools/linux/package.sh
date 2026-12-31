@@ -58,6 +58,8 @@ if [[ -n $from ]]; then
   base="$(basename "$from")" && base="${base#BAE-}" && base="${base%-x86_64-linux.tar.gz}"
 fi
 version="$base.r$(date -u -d "@$when" +%Y%m%d.%H%M)"
+# (The PKGBUILD that builds and packs asks for it first, and says it when it builds.)
+[[ -n $from ]] || version="${BAE_PACKAGE:-$version}"
 [[ $version =~ ^[0-9]+(\.[0-9]+)+\.r[0-9.]+$ ]] || fail "$version is no version"
 if [[ $only == version ]]; then
   echo "$version"
@@ -72,6 +74,8 @@ if [[ -z $from ]]; then
   # (makepkg.conf and rust.conf set these: for this computer's processor, and against the sizes that
   # Cargo.toml chooses.)
   unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
+  # The program says it as its version.
+  export BAE_PACKAGE="$version"
   # A BAE that brings itself up to date, from elsewhere.
   unset BAE_UPDATE_KEY BAE_UPDATE_RELEASES
   if [[ -z $fat ]]; then
@@ -89,11 +93,19 @@ if [[ -z $from ]]; then
 fi
 has makepkg fakeroot bsdtar zstd
 
-say "packs bettereffects-cachyos $version"
 work="$(mktemp -d "${TMPDIR:-/tmp}/bae-package.XXXXXX")"
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/out" "$work/inside"
 cp "$from" "$work/"
+# What the program in it says it is: the number of a package, or nothing but BAE's version.
+program="BAE-$base-x86_64-linux/bae"
+bsdtar -xf "$from" -C "$work" "$program"
+says="$(BAE_HOME="$work/home" "$work/$program" --version 2>/dev/null | cut -d' ' -f2 || true)"
+rm -r "${work:?}/${program%/*}"
+[[ $says == "$base" ]] || version="$says"
+[[ $version == "$base".r+([0-9.]) ]] || fail "the program says it is $says"
+
+say "packs bettereffects-cachyos $version"
 sum="$(sha256sum "$from" | cut -d' ' -f1)"
 sed -e "s/^pkgver=.*/pkgver=$version/" -e "s/^sha256sums=.*/sha256sums=('$sum')/" \
   "$tree/packaging/arch/ready/PKGBUILD" >"$work/PKGBUILD"
@@ -139,6 +151,7 @@ for file in usr/bin/bae usr/lib/bae/market/catalog.signed \
   usr/share/icons/hicolor/{16x16,48x48,256x256}/apps/io.github.felixdad.bae.png \
   usr/share/icons/hicolor/scalable/apps/io.github.felixdad.bae.svg \
   usr/share/licenses/bettereffects-cachyos/{LICENSE,ThirdPartyNotices/FFmpeg.txt} \
+  usr/share/doc/bettereffects-cachyos/index.html \
   usr/share/licenses/bettereffects-cachyos/FFmpeg-{LICENSE,GPL-3.0}.txt; do
   [[ -f $inside/$file ]] || fail "$file is missing"
 done
@@ -146,7 +159,7 @@ done
 ! LD_LIBRARY_PATH="$bae/ffmpeg/lib" ldd "$bae"/ffmpeg/lib/*.so.? | grep 'not found' ||
   fail "FFmpeg's libraries need more than there is"
 said="$(BAE_HOME="$work/home" "$inside/usr/bin/bae" --version 2>/dev/null)"
-[[ $said == "bae $base "* ]] || fail "it says it is: $said"
+[[ $said == "bae $says "* ]] || fail "it says it is: $said"
 plugins="$(BAE_HOME="$work/home" "$inside/usr/bin/bae" plugin list 2>/dev/null)"
 grep -q org.bae. <<<"$plugins" || fail "it does not find the plug-ins that come with it"
 # (Of the folders that a build can leave in it, not "$HOME/": "/root/" is in it by chance.)

@@ -15,8 +15,8 @@
 - macOS 12 及以上：安装 Xcode 命令行工具（`xcode-select --install`）。
 - Windows 10 21H2 及以上 / Windows 11（x64）：安装 Visual Studio Build Tools 的「使用 C++ 的桌面开发」（MSVC 和 Windows SDK）。
 - Linux（x86_64，带 Vulkan 的显卡驱动；X11 和 Wayland 都行）：Debian、Ubuntu 上 `sudo apt install libasound2-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev pkg-config`。
-  - 文件窗口走 xdg-desktop-portal，各家桌面都自带，不用 GTK。
-  - 读视频的 FFmpeg 库（8 或 9）按这个顺序找，用第一套完整的：`BAE_FFMPEG` 指定的、按需下载的解码组件（和 Windows 是同一批 FFmpeg 8.1）、程序旁边的 `ffmpeg/lib`（安装包自带）、系统里的。要支持新的大版本，先跑 `BAE_FFMPEG_INCLUDE=<它的头文件夹> cargo test -p bae-media --lib -- --ignored the_structures_are`，通过了再加进 `component/ffi.rs` 的 `MAJORS`。导出 H.264、HEVC、ProRes、M4A、MP3 用系统的 `ffmpeg`，没装时开始渲染就会说明怎么装（`BAE_FFMPEG` 可以指定别的）。
+  - 文件窗口：在 KDE 的 Wayland 桌面上、BAE 的窗口走 XWayland 时（默认）用系统的 `kdialog`；其他情况走 xdg-desktop-portal，打不开时再用 `kdialog`。都不用 GTK。
+  - 读视频的 FFmpeg 库（8 或 9）按这个顺序找，用第一套完整的：`BAE_FFMPEG` 指定的、按需下载的解码组件（和 Windows 是同一批 FFmpeg 8.1）、程序旁边的 `ffmpeg/lib`（安装包自带）、系统里的。要支持新的大版本，先跑 `BAE_FFMPEG_INCLUDE=<它的头文件夹> cargo test -p bae-media --lib -- --ignored the_structures_are`，通过了再加进 `component/ffi.rs` 的 `MAJORS`。导出 H.264、HEVC、M4A、MP3 用系统的 `ffmpeg`，没装时开始渲染就会说明怎么装（`BAE_FFMPEG` 可以指定别的）；ProRes、Animation 和 AVI 由 BAE 自己写，不需要它。
   - HEIC、AVIF 照片用系统的 libheif，第一次打开这种照片时才加载，编译时不需要。声音走 PipeWire 或 PulseAudio，两个都没有时才用 ALSA。
 
 ## 常用命令
@@ -43,7 +43,7 @@ cargo xtask bench                        # 性能基准入口（criterion）
 - 包里有一张单子 `files.json`：每个文件是什么。发布的人打包加 `--official`，单子上才写着这是官方的，这样装上的 BAE 才会自己更新；没写的，或者后来有文件和单子对不上的，更新前先问用户，换掉时把原来的留着（`bae_update::Place::changed`）。`cargo xtask sign` 不签没有这一句的包。不用 `dist` 打包的程序，用 `cargo xtask list <文件夹> --official` 写这张单子，Mac 上要在签名之前。`cargo xtask list --check <包、文件夹或 BAE.app>` 看单子在不在、是不是官方的、每个文件对不对得上。Mac 的程序只认链接器给的编号（`LC_UUID`）：重新编过的认得出，直接改机器码、没有重新编的认不出。
 - 试自动更新要用自己的假发布页和密钥：编译时设 `BAE_UPDATE_RELEASES`、`BAE_UPDATE_KEY`，打包加 `--for-trying-updates`。不加这个选项时，两个变量有一个设着，或者程序是带着它们编出来的，`dist` 就停下来：那样的包会从别的地方更新，不能给别人。
 - Linux 包在最老的那台 GitHub Ubuntu（现在是 22.04）上编，换新系统编的包在老系统上打不开。`tools/linux/start_check.sh <包> <文件夹>` 照用户的做法装一遍、开窗口、开菜单、退出，不用屏幕和显卡；GitHub 上每次出 Linux 包都在三个版本的 Ubuntu 上各跑一遍（`.github/workflows/linux.yml`）。
-- CachyOS、Arch 用的包（`sudo pacman -U <文件>` 安装）：`tools/linux/package.sh`，一条命令编译、打包、检查，结果在 `<target 目录>/package/`；配方在 `packaging/arch/`。在 Ubuntu 上也能跑，要装什么写在脚本开头。旁边的 `.debug` 文件要留着，看崩溃报告时用得上；每次构建各有一个，再次打包不会删掉以前的。
+- CachyOS、Arch 用的包（`sudo pacman -U <文件>` 安装）：`tools/linux/package.sh`，一条命令编译、打包、检查，结果在 `<target 目录>/package/`；配方在 `packaging/arch/`。在 Ubuntu 上也能跑，要装什么写在脚本开头。包的编号（`0.2.14.r<日期>.<时间>`，日期和时间是最后一次提交的）程序自己也说：`bae --version` 和「帮助 ▸ 关于 BAE…」。旁边的 `.debug` 文件要留着，看崩溃报告时用得上；每次构建各有一个，再次打包不会删掉以前的。
 - Linux 上读写视频的测试平时不跑（要先装解码组件和 `ffmpeg`）：`BAE_HOME=<文件夹> cargo test -p bae-media --lib -- --ignored the_component_is_downloaded`，再用同一个 `BAE_HOME` 跑 `cargo test -p bae-media --features movie-tests`。
 - Linux 上的声音输出用 `tools/linux/sound.sh` 试：它起一个自己的 PipeWire，有两个没人听的输出，不用声卡，也不动用户的；后面写命令，就在里面运行那个命令。
 - 发布前签名：`cargo xtask sign <这次的包>… --from <放着前几版包的文件夹>`。每个包旁边生成 `.sig`；前几版里的每一版再生成一个差分包（`BAE-0.2.8-from-0.2.7-….zip`，约为整包的十分之一），当场拼一遍、和整包逐个文件比过才算数。`.sig` 和差分包都要一起传到发布页，再照原名搬到 rimlight.studio 的 `bae/releases/download/v<版本>/`，最后把那里的 `bae/releases/latest`（一个只写版本号的文本）改成新版本；没传差分包也能更新，只是下载整包。DMG 要在 macOS 上做，zip 在哪里都行。带前三版就够，更旧的会自己下整包。
@@ -76,7 +76,7 @@ cargo xtask bench                        # 性能基准入口（criterion）
 
 - macOS：`~/Library/Logs/BAE/`，崩溃报告在 `~/Library/Logs/BAE/Crashes/`
 - Windows：`%LOCALAPPDATA%\BAE\Logs\`，崩溃报告在 `%LOCALAPPDATA%\BAE\Logs\Crashes\`
-- Linux：`$XDG_STATE_HOME/bae/logs/`（默认 `~/.local/state/bae/logs/`），崩溃报告在同级 `crashes/`
+- Linux：`$XDG_STATE_HOME/bae/logs/`（默认 `~/.local/state/bae/logs/`），崩溃报告在它里面的 `crashes/`
 - 设置了 `BAE_HOME` 时：`<BAE_HOME>/logs/` 和 `<BAE_HOME>/logs/crashes/`
 
 完整的目录表（配置、缓存、插件目录等）见 `crates/bae-platform/src/dirs.rs`。
