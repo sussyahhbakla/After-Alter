@@ -87,7 +87,7 @@ tools/linux/build_runner.sh [--release] [--samples]       # the runner beside BA
 export WINEPREFIX=~/.local/share/bae/wine WINEDEBUG=-all
 wine target/debug/bae-aex-runner.exe describe X.aex       # what it is, without BAE
 wine target/debug/bae-aex-runner.exe try X.aex            # and draws at each depth
-tools/linux/aex_check.py FOLDER --sheet all.png           # every plug-in of a folder in BAE, as a table and as pictures
+BAE_WINEPREFIX=/tmp/w tools/linux/aex_check.py FOLDER --sheet all.png    # a folder's plug-ins in BAE: table, pictures
 bae --log 'warn,bae_aex=debug,bae_aex::timing=debug'      # what BAE does with it, and how long that takes
 wineserver -k                                             # ends all that runs in that prefix
 cargo test -p bae -p bae-aex --test wine                  # BAE with its own plug-ins in Wine
@@ -106,7 +106,7 @@ the runner is older than its sources. Code that only the runner has is tested in
   Never wait for its end. stdout ends with the runner.
 - Whether an input from Linux has ended is only told by reading it: `PeekNamedPipe` fails on it all the time.
 - It maps a part of a program only if that begins at a whole page of the file, and else reads it into every process anew.
-  So the runner is linked with pages of 4096 bytes in its file: ten MB for each more runner instead of 36.
+  So the runner is linked with pages of 4096 bytes in its file: 8 MB for each more runner instead of 36.
 - `ucrtbase.dll` is loaded before the runner begins and has the original stdout: see `gnu::redirect` in `bae-ipc`.
 - Without a display no window can be made and there is no OpenGL; and a prefix whose first program had none gives later
   ones none either, as long as its server runs.
