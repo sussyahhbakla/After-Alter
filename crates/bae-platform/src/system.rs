@@ -45,6 +45,43 @@ pub fn name() -> String {
     }
 }
 
+/// Runs `command` and takes what it prints, a megabyte at most. One that has not ended within `time`
+/// is made to ([`std::io::ErrorKind::TimedOut`]).
+#[cfg(target_os = "linux")]
+pub fn output_within(
+    command: &mut std::process::Command,
+    time: std::time::Duration,
+) -> std::io::Result<(std::process::ExitStatus, Vec<u8>)> {
+    use std::io::Read as _;
+    use std::process::Stdio;
+    use std::time::{Duration, Instant};
+    let until = Instant::now() + time;
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    // (Its output is read on a thread: whoever has it open can keep it so for ever.)
+    let (say, hear) = std::sync::mpsc::channel();
+    let printed = child.stdout.take();
+    let read = move || {
+        let mut text = Vec::new();
+        let read = printed.map(|printed| printed.take(1 << 20).read_to_end(&mut text));
+        let _ = say.send(read.unwrap_or(Ok(0)).map(|_| text));
+    };
+    let thread = std::thread::Builder::new().name("bae-reads-output".into());
+    let text = thread.spawn(read).and_then(|_| {
+        let text = hear.recv_timeout(time);
+        text.unwrap_or_else(|_| Err(std::io::ErrorKind::TimedOut.into()))
+    });
+    while text.is_ok() && child.try_wait()?.is_none() && Instant::now() < until {
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    // (That is nothing to one that has ended.)
+    let _ = child.kill();
+    Ok((child.wait()?, text?))
+}
+
 #[cfg(unix)]
 mod platform {
     use super::{Address, System};
@@ -394,6 +431,33 @@ mod tests {
             (home.address.to_string(), home.prefix),
             ("127.0.0.1".into(), 8)
         );
+    }
+
+    /// One that is not there, or does not end, keeps nobody waiting.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_program_has_its_time_to_answer() {
+        use super::output_within;
+        use std::process::Command;
+        use std::time::{Duration, Instant};
+        let time = Duration::from_secs(20);
+        let sh = |script: &str, time| {
+            let answer = output_within(Command::new("/bin/sh").args(["-c", script]), time);
+            answer.map(|(ended, said)| (ended.code(), String::from_utf8(said).unwrap()))
+        };
+        assert_eq!(
+            sh("echo yes; exit 3", time).unwrap(),
+            (Some(3), "yes\n".into())
+        );
+        // (More than a pipe holds, and more than is taken.)
+        let (_, much) = sh("head -c 3000000 /dev/zero", time).unwrap();
+        assert_eq!(much.len(), 1 << 20);
+        let nobody = output_within(&mut Command::new("/no/such program"), time);
+        assert_eq!(nobody.unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        let began = Instant::now();
+        let slow = sh("exec sleep 60", Duration::from_millis(200));
+        assert_eq!(slow.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+        assert!(began.elapsed() < Duration::from_secs(15));
     }
 
     #[test]
