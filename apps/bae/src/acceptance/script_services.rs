@@ -603,10 +603,16 @@ fn menu_commands_by_script_do_what_they_do_in_after_effects() {
     let report = h.state_mut().run_script(params, true).1;
     assert_eq!(report["error"], serde_json::Value::Null, "{report}");
     let said = report["result"].as_str().unwrap_or_default();
+    // Where a letter's points and edges are, Arial alone tells: a font that is drawn in its place
+    // has letters of its own.
+    let arial = bae_text::FontSystem::new().font_file("ArialMT").is_some();
+    let by_letters = |line: &str| {
+        line.starts_with("2933 Create Masks from Text") || line.starts_with("10312 Center Anchor")
+    };
     let other: Vec<String> = expected
         .lines()
         .zip(said.lines())
-        .filter(|(ae, ours)| ae != ours)
+        .filter(|(ae, ours)| ae != ours && (arial || !by_letters(ae)))
         .map(|(ae, ours)| format!("AE  {ae}\nBAE {ours}\n"))
         .collect();
     assert!(
