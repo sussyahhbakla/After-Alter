@@ -25,6 +25,7 @@
 pub mod animator;
 pub mod blur;
 pub mod fonts;
+mod here;
 pub mod layout;
 #[cfg(feature = "render")]
 mod look;
@@ -34,6 +35,7 @@ mod made;
 mod named;
 pub mod outline;
 pub mod path;
+mod picture;
 #[cfg(feature = "render")]
 pub mod render;
 
@@ -44,12 +46,23 @@ pub use fonts::{
     know_fonts, place_on_axis, project_font_count, read_font_names, reload_system_fonts,
     system_fonts, wait_for_fonts,
 };
+pub use here::drawn_here;
 pub use layout::{
     CharKind, GlyphRun, Justification, PositionedGlyph, TextChar, TextLayout, TextLine, TextPaint,
     TextStroke, layout_text, pair_kerning,
 };
 pub use named::name_fonts;
 pub use outline::{CharOutline, char_outlines, layout_layer};
+
+#[cfg(target_os = "linux")]
+pub use fonts::font_folders;
+
+/// Emoji for text that somebody else draws: the interface.
+#[cfg(all(feature = "render", target_os = "linux"))]
+pub mod emoji {
+    pub use crate::fonts::is_picture;
+    pub use crate::picture::{Drawn, drawn, is_drawn};
+}
 
 /// [`bae_render::SourceProvider`] ID for text layers. `CustomContent::data` holds
 /// an `Arc<bae_anim::EvaluatedLayer>` (the text layer as 03 evaluated it), an

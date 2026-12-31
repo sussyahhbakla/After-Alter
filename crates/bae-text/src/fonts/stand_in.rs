@@ -14,15 +14,27 @@ use std::cmp::Ordering::Equal;
 use std::sync::atomic::Ordering;
 
 use fontique::GenericFamily;
-use skrifa::{MetadataProvider, instance::Size};
+use skrifa::{FontRef, MetadataProvider, instance::Size};
 
 use super::{FontFace, FontMatch, FontSystem, SCRIPT_COUNT, SCRIPTS, StandIn, squash};
 use known::Kind;
 use names::{BOLD, Style, Wanted, words};
 
-mod fontconfig;
+pub(super) mod fontconfig;
 mod known;
 mod names;
+
+/// Whether a font of that name has pictures instead of letters.
+pub(super) fn is_for_emoji(name: &str) -> bool {
+    Wanted::new(name).kind == Some(Kind::Emoji)
+}
+
+/// Whether a font of that name is known to have no emoji, and no Chinese, Japanese and Korean.
+pub(super) fn known_to_lack(name: &str) -> [bool; 2] {
+    let known = Wanted::new(name).known;
+    let letters = known.filter(|known| known.kind != Kind::Emoji);
+    [letters, letters.filter(|known| !known.is_east_asian())].map(|known| known.is_some())
+}
 
 /// The characters whose average width says how wide a font is.
 const SAMPLE: &str = "Hamburgefonstiv HAMBURGEFONSTIV 0123456789";
@@ -87,6 +99,12 @@ impl FontSystem {
         log(name, found.as_ref());
         self.stand_ins.1.insert(name.to_owned(), found.clone());
         found
+    }
+
+    /// The PostScript name of the font that is drawn for `name`, and whether its letters are as wide:
+    /// Liberation Sans for Arial. `None`: it is installed, or nothing stands in for it.
+    pub fn drawn_for(&mut self, name: &str) -> Option<(String, bool)> {
+        self.stand_in(name).map(|other| (other.font, other.as_wide))
     }
 
     fn find_stand_in(&mut self, name: &str) -> Option<StandIn> {
@@ -183,22 +201,42 @@ impl FontSystem {
 
     /// The first family with Latin letters that the system has for a kind of font.
     pub(crate) fn first_of(&mut self, generic: GenericFamily) -> Option<String> {
+        self.known_first(generic, |font| {
+            let map = font.charmap();
+            let has = |c: char| map.map(c).is_some_and(|glyph| glyph.to_u32() != 0);
+            "aA0".chars().all(has)
+        })
+    }
+
+    /// [`Self::first_with`], looked for once: `fits` is always the same for one kind of font.
+    pub(super) fn known_first(
+        &mut self,
+        generic: GenericFamily,
+        fits: impl Fn(&FontRef<'_>) -> bool,
+    ) -> Option<String> {
         if let Some(known) = self.generics.get(&generic) {
             return known.clone();
         }
+        let first = self.first_with(generic, fits);
+        self.generics.insert(generic, first.clone());
+        first
+    }
+
+    /// The first family that the system lists for a kind of font and that `fits`.
+    pub(super) fn first_with(
+        &mut self,
+        generic: GenericFamily,
+        fits: impl Fn(&FontRef<'_>) -> bool,
+    ) -> Option<String> {
         let collection = &mut self.fcx.collection;
         let families: Vec<_> = collection.generic_families(generic).collect();
-        let first = families.into_iter().find_map(|id| {
+        families.into_iter().find_map(|id| {
             let family = collection.family(id)?;
             let font = family.default_font()?;
             let data = font.load(Some(&mut self.fcx.source_cache))?;
-            let file = skrifa::FontRef::from_index(data.as_ref(), font.index()).ok()?;
-            let map = file.charmap();
-            let has = |c: char| map.map(c).is_some_and(|glyph| glyph.to_u32() != 0);
-            "aA0".chars().all(has).then(|| family.name().to_owned())
-        });
-        self.generics.insert(generic, first.clone());
-        first
+            let file = FontRef::from_index(data.as_ref(), font.index()).ok()?;
+            fits(&file).then(|| family.name().to_owned())
+        })
     }
 
     /// The installed family of that name, blanks and capitals aside: the font is only missing in this
@@ -264,11 +302,15 @@ impl FontSystem {
             let face = FontMatch::Found(face.clone());
             self.resolved.insert(name.to_lowercase(), face);
         }
+        let faux = [thin, italic && !is.italic];
         let found = StandIn {
             font: face.postscript_name,
-            faux: [thin, italic && !is.italic],
+            faux,
             capitals,
             size,
+            as_wide: matches!(fit, Fit::Ruled | Fit::Same)
+                && size == [1.; 2]
+                && faux == [false; 2],
         };
         Some((found, as_bold))
     }
@@ -314,7 +356,7 @@ impl FontSystem {
     fn measured(&mut self, face: &FontFace, [all, small]: [bool; 2]) -> Option<[f64; 2]> {
         const UNITS: f32 = 1000.;
         let (info, data) = self.file_of(face)?;
-        let font = skrifa::FontRef::from_index(data.as_ref(), info.index()).ok()?;
+        let font = FontRef::from_index(data.as_ref(), info.index()).ok()?;
         let axes = face.instance.iter().flat_map(|i| &i.variation);
         let axes = axes.map(|(tag, at)| (skrifa::Tag::new(tag), *at));
         let location = font.axes().location(axes);
@@ -377,6 +419,7 @@ mod tests {
                     weight,
                     italic,
                     size: [advance, *height],
+                    ..Made::default()
                 };
                 assert!(!fonts.register_font_data(font.file()).is_empty());
             }
@@ -438,10 +481,17 @@ mod tests {
             assert_eq!(stand_in.faux, [false; 2], "{missing}");
             assert_eq!(stand_in.size, [1.; 2], "{missing}");
             assert_eq!(fonts.resolve(missing), FontMatch::Missing, "{missing}");
+            assert_eq!(fonts.drawn_for(missing), Some((there.to_owned(), true)));
         }
         // A slanted face for want of it.
         let oblique = found(&mut fonts, "Helvetica-BoldOblique");
         assert_eq!(oblique, ("NimbusSans-700".to_owned(), [false, true]));
+        // Another weight, and one that only looks alike.
+        for other in ["Helvetica-BoldOblique", "Helvetica-Light", "SegoeUI"] {
+            fonts.set(GenericFamily::SansSerif, "Noto Sans");
+            let drawn = fonts.drawn_for(other);
+            assert!(drawn.as_ref().is_some_and(|(_, as_wide)| !as_wide), "{other}: {drawn:?}");
+        }
         assert_eq!(fonts.stand_in("LiberationSans-400"), None, "it is there");
         assert_eq!(fonts.stand_in(""), None);
     }
@@ -527,6 +577,7 @@ mod tests {
                 weight,
                 italic: false,
                 size: [566, 688],
+                ..Made::default()
             };
             fonts.register_font_data(font.file());
         }
@@ -539,6 +590,7 @@ mod tests {
             weight: 400,
             italic: false,
             size: [560, 733],
+            ..Made::default()
         };
         fonts.register_font_data(han.file());
         let name = "BAEUnheardOfMincho-Medium";

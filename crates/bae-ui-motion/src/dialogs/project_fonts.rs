@@ -93,6 +93,8 @@ pub(super) fn warning(pending: &mut Vec<String>) -> Option<Dialog> {
         .into_iter()
         .filter(|name| catalog.lookup(name).is_none())
         .collect();
+    #[cfg(target_os = "linux")]
+    let missing = worth_a_box(missing);
     (!missing.is_empty()).then(|| {
         Dialog::MissingFonts(format!(
             "{}\n{}",
@@ -100,4 +102,48 @@ pub(super) fn warning(pending: &mut Vec<String>) -> Option<Dialog> {
             missing.join("\n")
         ))
     })
+}
+
+/// The missing fonts, each with what is drawn for it. None where the letters of all are as wide as they
+/// should be: every project from elsewhere has Arial, and here it is Liberation Sans in every one.
+#[cfg(target_os = "linux")]
+fn worth_a_box(missing: Vec<String>) -> Vec<String> {
+    let drawn: Vec<_> = missing.iter().map(|font| with_stand_in(font)).collect();
+    if drawn.iter().all(|(_, as_wide)| *as_wide) {
+        return Vec::new();
+    }
+    drawn.into_iter().map(|(said, _)| said).collect()
+}
+
+/// `font`, which is missing, with the one that is drawn for it, and whether the letters of that are as
+/// wide.
+#[cfg(target_os = "linux")]
+pub(crate) fn with_stand_in(font: &str) -> (String, bool) {
+    let Some((drawn, as_wide)) = bae_text::ask_fonts(|fonts| fonts.drawn_for(font)) else {
+        return (font.to_owned(), false);
+    };
+    let said = tr("{font} (drawn with {other})");
+    let said = said.replace("{font}", font).replace("{other}", &drawn);
+    (said, as_wide)
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+
+    /// With the fonts of this computer: whatever stands in for Arial.
+    #[test]
+    fn a_box_opens_for_fonts_that_look_different() {
+        let names = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect();
+        let (arial, as_wide) = with_stand_in("ArialMT");
+        if as_wide {
+            assert!(arial.starts_with("ArialMT (") && arial.contains(" with "), "{arial}");
+            assert!(worth_a_box(names(&["ArialMT", "Arial-BoldMT"])).is_empty());
+        }
+        let said = worth_a_box(names(&["ArialMT", "NoSuchFont-Bold"]));
+        assert_eq!(said.len(), 2, "{said:?}");
+        assert_eq!(said[0], arial);
+        assert!(said[1].starts_with("NoSuchFont-Bold"), "{said:?}");
+        assert!(worth_a_box(Vec::new()).is_empty());
+    }
 }
