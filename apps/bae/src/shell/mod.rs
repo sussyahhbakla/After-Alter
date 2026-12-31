@@ -1785,7 +1785,15 @@ impl Shell {
         {
             tracing::warn!("cannot save the workspace layout: {error}");
         }
-        self.window_state = WindowState::capture(&view.window, &self.window_state);
+        // (Not how it is while a preview fills the screen: BAE would start like that for good. On
+        // Linux it was noted when the preview began.)
+        let before_preview = self.workspace.fullscreen_before_preview();
+        if before_preview.is_none() || cfg!(not(target_os = "linux")) {
+            self.window_state = WindowState::capture(&view.window, &self.window_state);
+        }
+        if let Some(fullscreen) = before_preview {
+            self.window_state.fullscreen = fullscreen;
+        }
         if let Some(file) = &self.window_file
             && let Err(error) = file.save(&self.window_state)
         {
@@ -4998,6 +5006,8 @@ impl Shell {
             // (The window's close button may bring a question while a menu is open.)
             if workspace.has_alerts() {
                 self.menu_bar.close();
+                #[cfg(target_os = "linux")]
+                self.menus.windows.close(&view.egui_ctx);
             }
             (menu.map(|menu| (menu, &mut self.menu_bar)), None)
         };
