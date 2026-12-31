@@ -13,7 +13,8 @@ use winit::window::Window;
 use x11rb::connection::{Connection as _, RequestConnection as _};
 use x11rb::errors::ReplyError;
 use x11rb::protocol::xproto::{
-    Atom, AtomEnum, ConnectionExt as _, KeyButMask, PropMode, Window as Number,
+    Atom, AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, KeyButMask, PropMode,
+    Window as Number,
 };
 use x11rb::reexports::x11rb_protocol::{parse_display::parse_display, xauth::get_auth};
 use x11rb::rust_connection::{DefaultStream, PollMode, RustConnection, Stream};
@@ -178,6 +179,21 @@ pub(super) fn maximize(window: &Window) {
             atoms._NET_WM_STATE_MAXIMIZED_VERT,
         ];
         server.set_state(window, &both)
+    });
+}
+
+/// Has `window`, not shown yet, come in `color`: a menu would be black until its first picture is
+/// there.
+pub(super) fn fill(window: &Window, color: egui::Color32) {
+    let Some(window) = number(window) else { return };
+    let [red, green, blue, _] = color.to_array();
+    let pixel = u32::from_be_bytes([0, red, green, blue]);
+    let filled = ChangeWindowAttributesAux::new().background_pixel(pixel);
+    ask(|server| {
+        (server
+            .connection
+            .change_window_attributes(window, &filled)?)
+        .check()
     });
 }
 

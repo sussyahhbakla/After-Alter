@@ -14,7 +14,7 @@
 
 use std::time::{Duration, Instant};
 
-use egui::{Context, Id, Pos2, Response, Ui, Vec2, ViewportId, emath::TSTransform, vec2};
+use egui::{Context, Id, Pos2, Rect, Response, Ui, Vec2, ViewportId, emath::TSTransform, vec2};
 
 use crate::action::Invocation;
 
@@ -152,6 +152,8 @@ pub struct Request {
     pub owner: Id,
     pub viewport: ViewportId,
     pub at: Pos2,
+    /// The button whose list it is: `at` is its lower left corner.
+    pub button: Option<Rect>,
     pub items: Vec<Item>,
 }
 
@@ -183,6 +185,8 @@ enum State {
         items: Vec<Item>,
         since: Instant,
         viewport: ViewportId,
+        /// The pass of `viewport` in which its popup was last there.
+        asked: u64,
     },
     /// Handed back when the menu closed: `at` then, and the passes `viewport`
     /// had completed by then.
@@ -253,7 +257,17 @@ pub fn show_popup(popup: egui::Popup<'_>, add: &mut dyn FnMut(&mut Ui)) {
 
 /// A scrollable context menu at the pointer.
 pub fn context_menu(resp: &Response, add: &mut dyn FnMut(&mut Ui)) {
-    show_popup(egui::Popup::context_menu(resp), add);
+    show_popup(popup_at_pointer(resp), add);
+}
+
+/// The popup of a context menu. Another right click on `resp` opens it at the new place, as every
+/// system has it: egui alone would close it, with the click that asks for it.
+pub(crate) fn popup_at_pointer(resp: &Response) -> egui::Popup<'_> {
+    let popup = egui::Popup::context_menu(resp);
+    match resp.secondary_clicked() {
+        true => popup.close_behavior(egui::PopupCloseBehavior::IgnoreClicks),
+        false => popup,
+    }
 }
 
 /// About how big `items` are drawn as an egui menu in `ui`'s style.
@@ -304,11 +318,14 @@ pub fn instead_of_popup(
     items: impl FnOnce() -> Vec<Item>,
 ) -> Outcome {
     // (Where the shell has no system menus the popup is drawn all the same, and scrolls.)
-    if !in_os_window(ui.ctx()) || !shell_shows_them(ui.ctx()) {
+    if !in_os_window(ui.ctx()) || shown_where(ui.ctx()).is_none() {
         return Outcome::Draw;
     }
-    let fits = |ui: &Ui, items: &[Item]| fits(ui.ctx(), menu_size(ui, items));
-    unless(ui, owner, at, items, fits)
+    unless(ui, owner, at, items, items_fit)
+}
+
+fn items_fit(ui: &Ui, items: &[Item]) -> bool {
+    fits(ui.ctx(), menu_size(ui, items))
 }
 
 /// Shows `items` as a system menu unless they are `drawn`.
@@ -326,7 +343,21 @@ fn unless(
     let id = state_id(owner);
     let state = ctx.data_mut(|d| d.get_temp::<State>(id));
     let outcome = match state {
-        Some(State::Waiting { since, .. }) if now - since < STALE_WAIT => Outcome::Waiting,
+        Some(State::Waiting {
+            items,
+            since,
+            viewport,
+            ..
+        }) if now - since < STALE_WAIT => {
+            let state = State::Waiting {
+                items,
+                since,
+                viewport,
+                asked: pass_now,
+            };
+            ctx.data_mut(|d| d.insert_temp(id, state));
+            Outcome::Waiting
+        }
         Some(State::Chosen { chosen, at, pass }) if fresh(at, pass) => Outcome::Chosen(chosen),
         Some(State::Dismissed { at, pass }) if fresh(at, pass) => Outcome::Dismissed,
         // None, or a stale one: start afresh.
@@ -338,12 +369,14 @@ fn unless(
                 return Outcome::Draw;
             }
             let viewport = ctx.viewport_id();
+            let button = button_above(&ctx, at);
             ctx.data_mut(|d| {
                 d.get_temp_mut_or_default::<Vec<Request>>(requests_id())
                     .push(Request {
                         owner,
                         viewport,
                         at,
+                        button,
                         items: items.clone(),
                     });
                 d.insert_temp(
@@ -352,6 +385,7 @@ fn unless(
                         items,
                         since: now,
                         viewport,
+                        asked: pass_now,
                     },
                 );
             });
@@ -369,6 +403,13 @@ fn unless(
     outcome
 }
 
+/// The button that was just clicked, if a popup at `at` hangs from it.
+fn button_above(ctx: &Context, at: Pos2) -> Option<Rect> {
+    let clicked = ctx.interaction_snapshot(|now| now.clicked)?;
+    let button = ctx.read_response(clicked)?.rect;
+    (button.left_bottom().distance(at) < 1.0).then_some(button)
+}
+
 /// Moves the popup's layer out of sight (`true`) or back.
 fn set_hidden(ui: &Ui, hidden: bool) {
     let shift = if hidden {
@@ -379,25 +420,42 @@ fn set_hidden(ui: &Ui, hidden: bool) {
     ui.ctx().set_transform_layer(ui.layer_id(), shift);
 }
 
-fn everywhere_id() -> Id {
-    Id::new("bae.native_menu.everywhere")
+/// Which windows the shell shows system menus in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Where {
+    Everywhere,
+    InFloatingWindows,
+}
+
+fn where_id() -> Id {
+    Id::new("bae.native_menu.where")
 }
 
 /// The shell: it shows system menus, in its main window as well ([`menu`]).
 pub fn shown_everywhere(ctx: &Context) {
-    ctx.data_mut(|d| d.insert_temp(everywhere_id(), true));
+    ctx.data_mut(|d| d.insert_temp(where_id(), Where::Everywhere));
 }
 
-fn shell_shows_them(ctx: &Context) -> bool {
-    ctx.data(|d| d.get_temp::<bool>(everywhere_id())) == Some(true)
+/// The shell: it shows menus for what does not fit in a floating window, and none in its main
+/// window (X11, where they are BAE's own: [`crate::menu_bar::windows`]).
+pub fn shown_in_floating_windows(ctx: &Context) {
+    ctx.data_mut(|d| d.insert_temp(where_id(), Where::InFloatingWindows));
+}
+
+fn shown_where(ctx: &Context) -> Option<Where> {
+    ctx.data(|d| d.get_temp::<Where>(where_id()))
 }
 
 /// In an open popup's contents: `items` as a system menu at `at`, in every window; the path of
 /// the line that was chosen. They are drawn where no shell shows them (without a window).
 pub fn menu(ui: &mut Ui, at: Pos2, items: Vec<Item>) -> Option<Vec<usize>> {
-    let shown = shell_shows_them(ui.ctx());
     let lines = || items.clone();
-    match unless(ui, ui.id(), at, lines, |_, _| !shown) {
+    let drawn = |ui: &Ui, items: &[Item]| match shown_where(ui.ctx()) {
+        Some(Where::Everywhere) => false,
+        Some(Where::InFloatingWindows) => !in_os_window(ui.ctx()) || items_fit(ui, items),
+        None => true,
+    };
+    match unless(ui, ui.id(), at, lines, drawn) {
         Outcome::Draw => scroll_within_window(ui, |ui| draw(ui, &items, &mut Vec::new())),
         Outcome::Waiting => None,
         Outcome::Dismissed => {
@@ -420,7 +478,7 @@ pub fn below(button: &Response, id: Id, items: impl FnOnce() -> Vec<Item>) -> Op
 
 /// [`menu`] at the pointer, for the right button on `response`.
 pub fn context(response: &Response, items: impl FnOnce() -> Vec<Item>) -> Option<Vec<usize>> {
-    let popup = egui::Popup::context_menu(response).show(|ui| {
+    let popup = popup_at_pointer(response).show(|ui| {
         let pointer = ui.input(|i| i.pointer.interact_pos());
         menu(ui, pointer.unwrap_or(ui.min_rect().min), items())
     });
@@ -496,6 +554,25 @@ pub fn deliver(ctx: &Context, owner: Id, path: Option<Vec<usize>>) {
     ctx.data_mut(|d| d.insert_temp(id, state));
 }
 
+/// The shell: whether the popup of `owner` still waits for the menu that is shown for it. It may
+/// be gone, with its panel; it starts afresh then when it opens again.
+pub fn is_waiting(ctx: &Context, owner: Id) -> bool {
+    let id = state_id(owner);
+    let Some(State::Waiting {
+        viewport, asked, ..
+    }) = ctx.data_mut(|d| d.get_temp::<State>(id))
+    else {
+        return false;
+    };
+    // (None at all: the window is gone.)
+    let passes = ctx.cumulative_pass_nr_for(viewport);
+    let there = passes > 0 && passes <= asked + 1;
+    if !there {
+        ctx.data_mut(|d| d.remove::<State>(id));
+    }
+    there
+}
+
 /// The line at `path` of `items`, if it is one that can be chosen.
 fn chosen(items: &[Item], path: Vec<usize>) -> Option<Chosen> {
     let mut level = items;
@@ -526,7 +603,7 @@ fn chosen(items: &[Item], path: Vec<usize>) -> Option<Chosen> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::{RawInput, Rect};
+    use egui::RawInput;
 
     fn lines(n: usize) -> Vec<Item> {
         (0..n)
@@ -563,6 +640,52 @@ mod tests {
             egui::Area::new(Id::new("popup")).show(ui.ctx(), |ui| f(ui));
         });
         output.textures_delta.clear();
+    }
+
+    #[test]
+    fn another_right_click_opens_the_menu_at_the_new_place() {
+        let ctx = crate::testing::ctx_with_fonts();
+        let mut time = 0.0;
+        let mut opened_at = |events: Vec<egui::Event>| {
+            time += 0.1;
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0))),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut at = None;
+            let mut output = ctx.run_ui(input, |ui| {
+                let layer = ui.allocate_response(ui.available_size(), egui::Sense::click());
+                context_menu(&layer, &mut |ui| {
+                    at = Some(ui.label("Line").rect.min);
+                });
+            });
+            output.textures_delta.clear();
+            at
+        };
+        let button = |pos, button, pressed| egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let right = egui::PointerButton::Secondary;
+        for place in [egui::pos2(300.0, 200.0), egui::pos2(100.0, 50.0)] {
+            opened_at(vec![egui::Event::PointerMoved(place)]);
+            opened_at(vec![button(place, right, true)]);
+            opened_at(vec![button(place, right, false)]);
+            opened_at(vec![]);
+            let at = opened_at(vec![]).expect("it is open");
+            assert!(at.distance(place) < 20.0, "{at:?} for {place:?}");
+        }
+        // The left button closes it.
+        let beside = egui::pos2(20.0, 300.0);
+        let left = egui::PointerButton::Primary;
+        opened_at(vec![egui::Event::PointerMoved(beside)]);
+        opened_at(vec![button(beside, left, true)]);
+        opened_at(vec![button(beside, left, false)]);
+        assert_eq!(opened_at(vec![]), None);
     }
 
     #[test]
@@ -718,7 +841,7 @@ mod tests {
         assert_eq!(requests.len(), 1);
         assert_eq!(requests[0].owner, owner);
         assert_eq!(requests[0].viewport, float);
-        assert_eq!(requests[0].at, at);
+        assert_eq!((requests[0].at, requests[0].button), (at, None));
         assert_eq!(requests[0].items.len(), 30);
         // Still open next frame, nothing asked again.
         pass(&ctx, true, float, small, 0.1, &mut |ui| {
@@ -746,6 +869,49 @@ mod tests {
             out = Some(instead_of_popup(ui, owner, at, || lines(30)));
         });
         assert_eq!(out, Some(Outcome::Dismissed));
+    }
+
+    /// A list as high as the screen must not lie over the button that opened it: another click
+    /// there would choose a line.
+    #[test]
+    fn a_list_is_asked_for_with_its_button() {
+        let ctx = with_system_menus();
+        ctx.set_embed_viewports(false);
+        let float = ViewportId::from_hash_of("float");
+        let frame = |events: Vec<egui::Event>| {
+            let mut input = RawInput {
+                viewport_id: float,
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(300.0, 200.0))),
+                events,
+                ..Default::default()
+            };
+            input.viewports.insert(float, Default::default());
+            let mut button = Rect::NOTHING;
+            let mut output = ctx.run_ui(input, |ui| {
+                let field = ui.button("Normal");
+                button = field.rect;
+                egui::Popup::menu(&field).show(|ui| {
+                    let below = field.rect.left_bottom();
+                    instead_of_popup(ui, Id::new("list"), below, || lines(40));
+                });
+            });
+            output.textures_delta.clear();
+            button
+        };
+        let button = frame(vec![]);
+        let pos = button.center();
+        frame(vec![egui::Event::PointerMoved(pos)]);
+        for pressed in [true, false] {
+            frame(vec![egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Primary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            }]);
+        }
+        let requests = take_requests(&ctx);
+        assert_eq!(requests.len(), 1);
+        assert_eq!(requests[0].button, Some(button));
     }
 
     /// No frame runs while the system menu is open: a choice made after it
