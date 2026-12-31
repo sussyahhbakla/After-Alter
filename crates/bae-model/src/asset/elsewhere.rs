@@ -417,14 +417,25 @@ mod tests {
         let files = [
             ("A/film/same.mov", "1234"),
             ("A/film/changed.mov", "12345678"),
+            ("A/film/late.mov", "12345678"),
             ("A/film/twice.mov", "1"),
             ("B/film/twice.mov", "12"),
             ("B/film/other.mov", "1"),
             ("A/DCIM/100CANON/MVI_0001.MP4", "1234"),
             ("A/DCIM/100CANON/MVI_0002.MP4", "1234"),
+            ("C/film/moved.mov", "1234"),
         ];
         let dir = DISKS.get_or_init(|| disks(&files)).path();
+        let list = dir.join("found.json");
         look_also(|original| {
+            // While one thread looks for these two, another finds the first of the project, and
+            // the user a folder.
+            if original == r"W:\film\late.mov" {
+                elsewhere(r"W:\film\same.mov", 4, Some(Path::new("/three.aep")));
+            }
+            if let (r"W:\film\moved.mov", Some(dir)) = (original, DISKS.get()) {
+                remember(&mapping("W:/film/", &dir.path().join("C/film")));
+            }
             let rest = original
                 .strip_prefix(r"W:\")
                 .map(|rest| rest.replace('\\', "/"));
@@ -459,6 +470,12 @@ mod tests {
         // The length goes before that. From then on it can be either disk.
         assert_eq!(find("twice.mov", 2), Some("B/film/twice.mov".into()));
         assert_eq!(find("twice.mov", 5), None);
+        // What was found while this one was looked for counts from the next question on.
+        let late = || find_in("/three.aep", r"film\late.mov", 4);
+        assert_eq!((late(), late()), (None, Some("A/film/late.mov".into())));
+        remember_in(&list);
+        assert_eq!(find("moved.mov", 4), None);
+        assert_eq!(find("moved.mov", 4), Some("C/film/moved.mov".into()));
     }
 
     /// Kept for the next start, the last found first, and once for each folder.
