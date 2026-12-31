@@ -40,7 +40,7 @@ AREAS = {
     "media": [("movies, pictures, sound", [("bae-media", "*")])],
     "scripts": [("scripts", [("bae-extendscript", "*"), ("bae-script", "*")])],
     "interface": [("interface", [("bae-ui", "*"), ("bae-ui-motion", "*"), ("bae-catalog", "*"), ("bae-prefs", "*"), ("bae-i18n", "*"), ("bae-actions", "*")])],
-    "program": ["program", ("the program's own", [("bae-shell", "*"), ("bae", "*"), ("bae-host", "*"), ("bae-platform", "*"), ("bae-agent", "*"), ("bae-app", "*")]), "window"],
+    "program": ["program", ("the program's own", [("bae-shell", "*"), ("bae", "*"), ("bae-host", "*"), ("bae-platform", "*"), ("bae-agent", "*"), ("bae-app", "*")]), "window", "leaving"],
     "rest": [("model and tools", [(c, "*") for c in "bae-model bae-motion bae-anim bae-color bae-track bae-package bae-delta bae-ipc bae-gpu xtask".split()]),
              ("plug-ins and sharing", [(c, "*") for c in "bae-sync bae-hub bae-market bae-update bae-plugin bae-plugin-sdk bae-aex bae-aex-host bae-cep bae-ui-collab bae-ui-market bae-vision".split()])],
 }
@@ -181,15 +181,16 @@ def projects(_):
     return end == 0, last + "".join("\n      " + l for l in bad[:20])
 
 
-def window(_):
-    said("window").unlink(missing_ok=True)
+def window(name):
+    """tests/<name>_check.py: works the program on a virtual screen, and says "ok" or "FAILED" of each step."""
+    said(name).unlink(missing_ok=True)
     missing = [p for p in ("Xvfb", "xdotool", "openbox", "import") if not shutil.which(p)]
     if missing:
         return False, "not installed: " + " ".join(missing)
     # CHECK_WINDOW_WITH: a command to start it with, e.g. one that waits for its turn when several are at work.
     before = os.environ.get("CHECK_WINDOW_WITH", "").split()
-    end = run("window", [*before, *PLAIN, sys.executable, HERE / "tests/window_check.py", BAE, unpacked("eyes"), OUT / "window"], limit=600)
-    lines = said("window").read_text(errors="replace").splitlines()
+    end = run(name, [*before, *PLAIN, sys.executable, HERE / f"tests/{name}_check.py", BAE, unpacked("eyes"), OUT / name], limit=600)
+    lines = said(name).read_text(errors="replace").splitlines()
     bad = [l for l in lines if l.startswith("FAILED")]
     good = len([l for l in lines if l.startswith("ok")])
     return end == 0 and not bad and good > 0, f"{good} steps right" + "".join("\n      " + l for l in bad)
@@ -213,7 +214,7 @@ def as_on_a_card():
     return dict(ENV, LD_LIBRARY_PATH=str(to.parent), BAE_GPU_ADAPTER="")
 
 
-PARTS = {"program": program, "whole projects": projects, "window": window}
+PARTS = {"program": program, "whole projects": projects, "window": window, "leaving": window}
 
 
 def main():
@@ -259,7 +260,7 @@ def main():
     for part in parts:
         t = time.time()
         if isinstance(part, str):
-            ok, text = PARTS[part](programs)
+            ok, text = PARTS[part](part)
             name = part
         else:
             name, wanted = part

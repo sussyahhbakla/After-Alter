@@ -598,7 +598,11 @@ impl Desk {
         self.session_after(None, None)
     }
 
-    fn session_after(&self, crash: Option<PathBuf>, began: Option<SystemTime>) -> AutoSave {
+    fn session_after(
+        &self,
+        crash: Option<(PathBuf, LeftBy)>,
+        began: Option<SystemTime>,
+    ) -> AutoSave {
         let note = self.dir.path().join(left::FILE_NAME);
         let mut auto = AutoSave::new(Some(self.app())).noted_in(note, crash, began);
         for _ in 0..500 {
@@ -635,7 +639,8 @@ fn what_a_user_saved_from_a_copy_is_never_removed() {
 
     // The copy is no project to save into: Save has no place to go to, and asks for one.
     let mut auto = desk.session();
-    assert_eq!(auto.newest_left(), Some(Offer::Copy(copy.clone())));
+    let lost = Offer::Copy(copy.clone(), LeftBy::Last);
+    assert_eq!(auto.newest_left(), Some(lost));
     let mut doc = Document::new(None);
     doc.open(&copy).unwrap();
     auto.opened(&copy, &doc);
@@ -688,9 +693,9 @@ fn a_lost_untitled_project_is_offered_and_its_copy_stays() {
     drop((auto, lost));
 
     // Offered at every start until the user answers; meanwhile other projects come and go.
-    for day in 0..2 {
+    for (day, by) in [LeftBy::Last, LeftBy::Earlier].into_iter().enumerate() {
         let mut auto = desk.session();
-        assert_eq!(auto.newest_left(), Some(Offer::Copy(newest.clone())));
+        assert_eq!(auto.newest_left(), Some(Offer::Copy(newest.clone(), by)));
         let mut next = Document::new(None);
         for k in 0..5 {
             edit(&mut next, &format!("/Day{day}x{k}"));
@@ -725,11 +730,12 @@ fn the_copy_of_an_ae_project_is_offered_when_it_is_opened() {
     drop((auto, doc));
 
     let mut auto = desk.session();
-    assert_eq!(auto.newest_left(), Some(Offer::Copy(copy.clone())));
+    let lost = Offer::Copy(copy.clone(), LeftBy::Last);
+    assert_eq!(auto.newest_left(), Some(lost.clone()));
     let mut doc = Document::new(None);
     doc.open(&film).unwrap();
     auto.opened(&film, &doc);
-    assert_eq!(auto.left_copy(&film, true), Some(Offer::Copy(copy.clone())));
+    assert_eq!(auto.left_copy(&film, true), Some(lost.clone()));
     for k in 0..5 {
         edit(&mut doc, &format!("/Again{k}"));
         desk.copy(&mut auto, &doc);
@@ -748,7 +754,7 @@ fn the_copy_of_an_ae_project_is_offered_when_it_is_opened() {
         ("Film (recovered).bae".to_owned(), Some(desk.dir.path()))
     );
     // Ended by force again before the next copy: it is still the one.
-    assert_eq!(desk.session().newest_left(), Some(Offer::Copy(copy)));
+    assert_eq!(desk.session().newest_left(), Some(lost));
     // Closed without saving: given up.
     auto.settle(&doc);
     doc.give_up_changes(true);
@@ -766,12 +772,13 @@ fn a_bae_project_is_offered_itself() {
     desk.copy(&mut auto, &doc);
     drop(auto);
     let mut auto = desk.session();
-    assert_eq!(auto.newest_left(), Some(Offer::Project(project.clone())));
+    let itself = Offer::Project(project.clone(), LeftBy::Last);
+    assert_eq!(auto.newest_left(), Some(itself));
     assert_eq!(auto.left_copy(&project, true), None);
     // It could not be opened: the copy is what there is.
     assert!(matches!(
         auto.left_copy(&project, false),
-        Some(Offer::Copy(_))
+        Some(Offer::Copy(..))
     ));
     auto.opened(&project, &doc);
     assert_eq!(desk.session().newest_left(), None);
@@ -817,7 +824,7 @@ fn copies_of_an_earlier_version_are_offered_and_stay() {
         doc.save_copy(&old(k)).unwrap();
     }
     let mut auto = desk.session_after(None, Some(began));
-    assert_eq!(auto.newest_left(), Some(Offer::Copy(old(3))));
+    assert_eq!(auto.newest_left(), Some(Offer::Copy(old(3), LeftBy::Last)));
     auto.forget(&old(3));
     let mut next = Document::new(None);
     for k in 0..5 {
@@ -842,6 +849,49 @@ fn the_copy_of_a_crash_takes_the_place_of_the_last_auto_save() {
     let crash = desk.dir.path().join(FOLDER).join("Spot crash recovery.bae");
     doc.save_copy(&crash).unwrap();
     drop(auto);
-    let auto = desk.session_after(Some(crash.clone()), None);
+    let auto = desk.session_after(Some((crash.clone(), LeftBy::Last)), None);
     assert_eq!(auto.left.kept(), [crash]);
+}
+
+/// The owner logged out twice. The first time there was a copy, and they went on without it. The
+/// second time there was none, and the next start offered the first one as what was done last.
+#[test]
+fn an_older_copy_is_not_told_as_the_last_work() {
+    let desk = Desk::new();
+    let asked = |auto: &AutoSave| {
+        let offer = auto.newest_left().unwrap();
+        let text = offer.alert().alert.message;
+        assert!(!text.contains(['{', '}']), "{text}");
+        (offer, text)
+    };
+    let mut first = Document::new(None);
+    edit(&mut first, "/First");
+    let old = desk.copy(&mut desk.session(), &first);
+    let (offer, text) = asked(&desk.session());
+    assert_eq!(offer, Offer::Copy(old.clone(), LeftBy::Last));
+    assert!(text.contains("last time"), "{text}");
+
+    // Ended before there was another copy.
+    let (offer, text) = asked(&desk.session());
+    assert_eq!(offer, Offer::Copy(old.clone(), LeftBy::Earlier));
+    assert!(text.contains("an earlier session") && !text.contains("last time"));
+
+    // The next one was closed from outside. Its copy counts, whatever time the computer it lies
+    // on has.
+    let newest = desk.dir.path().join(FOLDER).join("Film crash recovery.bae");
+    fs::create_dir_all(newest.parent().unwrap()).unwrap();
+    edit(&mut first, "/Newest");
+    first.save_copy(&newest).unwrap();
+    let hour = Duration::from_secs(3600);
+    let file = fs::File::options().append(true).open(&newest).unwrap();
+    file.set_modified(SystemTime::now() - hour).unwrap();
+    let closed = desk.session_after(Some((newest.clone(), LeftBy::Closed)), None);
+    let (offer, text) = asked(&closed);
+    assert_eq!(offer, Offer::Copy(newest.clone(), LeftBy::Closed));
+    assert!(text.contains("closed by the system"), "{text}");
+
+    // No answer again: the next start has both, and says that they are old.
+    let auto = desk.session();
+    assert_eq!(auto.left.kept().len(), 2);
+    assert!(matches!(asked(&auto).0, Offer::Copy(_, LeftBy::Earlier)));
 }

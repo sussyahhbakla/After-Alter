@@ -56,7 +56,7 @@ impl RunnerCommand {
     /// This executable as `bae plugin runner` (the application binary).
     pub fn current_exe() -> io::Result<Self> {
         Ok(Self {
-            program: std::env::current_exe()?,
+            program: bae_platform::own_program::this_version()?,
             args: vec!["plugin".into(), "runner".into()],
         })
     }
