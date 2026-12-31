@@ -7,7 +7,13 @@ use serde::{Deserialize, Serialize};
 pub struct ShmSpec {
     len: usize,
     #[cfg(windows)]
+    #[serde(default)]
     name: String,
+    /// Where a program in Wine finds the memory of a host on Linux: Wine hands no descriptors
+    /// on ([`Shm::spec_for_wine`]).
+    #[cfg(any(windows, target_os = "linux"))]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    path: Option<String>,
 }
 
 pub use platform::{Mapping, Shm};
@@ -65,6 +71,22 @@ mod platform {
         pub fn spec(&self) -> ShmSpec {
             ShmSpec {
                 len: self.map.len(),
+                #[cfg(target_os = "linux")]
+                path: None,
+            }
+        }
+
+        /// [`Self::spec`] for a program in Wine. It opens this process's descriptor through
+        /// `/proc`: the memory has no name that could be left behind, and nothing is copied.
+        /// The descriptor stays open as long as this is there, so this has to be until the
+        /// other side says that it has the memory.
+        #[cfg(target_os = "linux")]
+        pub fn spec_for_wine(&self) -> ShmSpec {
+            use std::os::fd::AsRawFd as _;
+            let (process, file) = (std::process::id(), self.file.as_raw_fd());
+            ShmSpec {
+                path: Some(format!("/proc/{process}/fd/{file}")),
+                ..self.spec()
             }
         }
 
@@ -282,12 +304,16 @@ mod platform {
             ShmSpec {
                 name: self.name.clone(),
                 len: self.map.len(),
+                path: None,
             }
         }
     }
 
     impl ShmSpec {
         pub fn open(&self) -> io::Result<Mapping> {
+            if let Some(path) = &self.path {
+                return self.open_in_wine(path);
+            }
             let wide_name = wide(&self.name);
             // SAFETY: the name is NUL-terminated and valid for the call.
             let raw = unsafe { OpenFileMappingW(FILE_MAP_WRITE, 0, wide_name.as_ptr()) };
@@ -295,6 +321,32 @@ mod platform {
                 return Err(io::Error::last_os_error());
             }
             // SAFETY: successful OpenFileMappingW gives us an owned handle.
+            Mapping::view(unsafe { OwnedHandle::from_raw_handle(raw) }, self.len)
+        }
+
+        /// The host is a program of Linux, whose memory is a file at `path` there. Wine maps a
+        /// file as Linux does: both sides have the same pages.
+        fn open_in_wine(&self, path: &str) -> io::Result<Mapping> {
+            let path = format!(r"\\?\unix{}", path.replace('/', r"\"));
+            let file = std::fs::OpenOptions::new()
+                .read(true)
+                .write(true)
+                .open(path)?;
+            // SAFETY: the file's handle is live, no security attributes, no name.
+            let raw = unsafe {
+                CreateFileMappingW(
+                    file.as_raw_handle(),
+                    std::ptr::null(),
+                    PAGE_READWRITE,
+                    ((self.len as u64) >> 32) as u32,
+                    self.len as u32,
+                    std::ptr::null(),
+                )
+            };
+            if raw.is_null() {
+                return Err(io::Error::last_os_error());
+            }
+            // SAFETY: successful CreateFileMappingW gives us an owned handle.
             Mapping::view(unsafe { OwnedHandle::from_raw_handle(raw) }, self.len)
         }
     }

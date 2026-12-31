@@ -97,6 +97,7 @@ bae-extendscript = { path = "crates/bae-extendscript" }
 bae-plugin-sdk = { path = "crates/bae-plugin-sdk" }
 bae-aex = { path = "crates/bae-aex" }
 bae-aex-host = { path = "crates/bae-aex-host" }
+bae-wine = { path = "crates/bae-wine" }
 bae-ipc = { path = "crates/bae-ipc" }
 bae-script = { path = "crates/bae-script" }
 bae-cep = { path = "crates/bae-cep" }
