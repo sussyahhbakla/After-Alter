@@ -4,9 +4,10 @@
 When less than WANTED GB are free it deletes from the build folders of our checkouts what cargo makes again by itself
 and nobody has used lately, the oldest first, until there is room:
   - libraries and programs made from sources that were changed since (cargo makes them again at the next build anyway),
+  - below 8 GB: those made more than an hour ago of which there are two newer ones (other commands build with other options),
   - the compiler's scratch folders (target/debug/incremental) of crates not compiled for 15 minutes (8 below 12 GB, 3 below 9 GB),
   - test programs made more than 20 minutes ago (10 below 9 GB).
-The first and the last only in checkouts where no cargo works (one that waits in the queue has not begun; a long run of
+All but the scratch folders only in checkouts where no cargo works (one that waits in the queue has not begun; a long run of
 tests makes all its programs first and starts one after the other).
 Never what a running program uses. Deletes through the mounted folders, not under them."""
 import glob, os, shutil, sys, time
@@ -86,6 +87,28 @@ def outdated(up, checkout, target):
                 yield path
 
 
+def superseded(up):
+    """The largest of our own crates' libraries and programs that were made more than an hour ago, by another command than the last ones: there are two
+    newer ones of the same kind. (At worst cargo makes one again.)"""
+    groups = {}
+    for folder in glob.glob(up + '/debug/build/bae*/*/out'):
+        crate, stem = folder.split('/')[-3], folder.split('/')[-2]
+        # (Those at the top, the large ones: made again, hardly anything else has to be made again after them.)
+        if crate not in ('bae', 'bae-shell', 'bae-ui-motion', 'bae-ui-market', 'bae-agent'):
+            continue
+        large = [f for f in glob.glob(folder + f'/*-{stem}*') + glob.glob(folder + '/bae') if os.path.isfile(f) and os.path.getsize(f) > 3e6]
+        if not large:
+            continue
+        names = {f.rsplit('.', 1)[1] if f.endswith(('.rlib', '.rmeta')) else os.path.basename(f).rsplit('-', 1)[0] for f in large}
+        kind = 'rlib' if 'rlib' in names else min(names)
+        side = folder[len(up):].split('/')[1]
+        groups.setdefault((side, crate, kind), []).append((max(os.path.getmtime(f) for f in large), large))
+    for made in groups.values():
+        for last, large in sorted(made, reverse=True)[2:]:
+            if time.time() - last > 3600:
+                yield from large
+
+
 def candidates():
     now = time.time()
     programs, compiled, busy = running()
@@ -117,6 +140,12 @@ def candidates():
             if there not in programs and there not in useless:
                 useless.add(there)
                 yield 0, name, there, os.lstat(path).st_blocks * 512
+        if free() < 8:
+            for path in superseded(up):
+                there = target + path[len(up):]
+                if there not in programs and there not in useless and os.lstat(path).st_nlink == 1:
+                    useless.add(there)
+                    yield 1, name, there, os.lstat(path).st_blocks * 512
         old = 20 * 60 if free() >= 9 else 10 * 60
         for program in glob.glob(up + '/debug/build/*/*/out/*'):
             try:
@@ -149,7 +178,7 @@ def tidy():
                 continue
         gone += bytes_
         count += 1
-        kind = 'scratch' if '/incremental/' in path else 'outdated' if not last else 'tests'
+        kind = 'scratch' if '/incremental/' in path else {0: 'outdated', 1: 'superseded'}.get(last, 'tests')
         by[f'{name} {kind}'] = by.get(f'{name} {kind}', 0) + bytes_
         if dry:
             print(time.strftime('%H:%M', time.gmtime(last)), f'{bytes_ / 2**20:6.0f} MB', path)
