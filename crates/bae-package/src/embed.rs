@@ -250,15 +250,25 @@ impl Footage {
         let base = from.and_then(bae_model::project::base_dir);
         let place = Place::of(target);
         let changes = self.assets().filter_map(|(asset, was)| {
+            let relative = was.relative.as_ref().filter(|_| !was.is_embedded());
+            let from_there = base.zip(relative);
+            let from_there = from_there.map(|(base, way)| to_slash(&join_relative(base, way)));
             let mut file = was.clone();
             // Known only from where the project was.
-            if !file.is_embedded()
-                && !is_absolute(&file.original)
-                && let (Some(base), Some(relative)) = (base, &file.relative)
+            if !is_absolute(&file.original)
+                && let Some(path) = &from_there
             {
-                file.original = to_slash(&join_relative(base, relative));
+                file.original.clone_from(path);
             }
-            self.change(asset, was, file.stored_at(&place))
+            let mut file = file.stored_at(&place);
+            // The whole path is one of another computer (`D:/film/a.mov`): the way from the
+            // project may be the only one to the file here.
+            if file.relative.is_none()
+                && let Some(path) = &from_there
+            {
+                file.relative = place.way_to(path);
+            }
+            self.change(asset, was, file)
         });
         Preparation {
             changes: changes.collect(),
