@@ -1,7 +1,10 @@
-//! What a Linux desktop does with BAE: files that are opened from outside.
+//! What a Linux desktop does with BAE: files that are opened from outside, a report of a problem.
 
 use std::fs;
 use std::os::unix::ffi::OsStrExt as _;
+
+use egui::{Key, Modifiers};
+use egui_kittest::kittest::Queryable as _;
 
 use super::*;
 
@@ -89,4 +92,41 @@ fn files_from_outside_are_taken_for_what_they_are() {
     assert_eq!(ids(&h, &[&odd]), [IMPORT_FILE]);
     let odd = dir.join(std::ffi::OsStr::from_bytes(b"\xcd\xbc.ffx"));
     assert_eq!(ids(&h, &[&odd]), [APPLY_PRESET]);
+}
+
+/// BAE's project takes no reports of this build. So one is shown to be copied, from the menu and
+/// from the page About, and the browser stays shut.
+#[test]
+fn a_problem_is_reported_in_a_window() {
+    let mut h = gui();
+    let _ = bae_platform::take_launches();
+    let shown = |h: &Ui| h.query_by_label(bae_ui::tr("Copy All")).is_some();
+    let feedback = bae_ui_motion::actions::ids::FEEDBACK;
+    h.state_mut().invoke(Invocation::new(feedback));
+    settle(&mut h);
+    assert!(shown(&h), "nothing came of the menu's");
+    assert!(h.state().workspace.modal_open(h.state().app.resources()));
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(!shown(&h));
+
+    h.state_mut().invoke(Invocation::new(ids::ABOUT));
+    settle(&mut h);
+    let report = h.get_by_label(bae_ui::tr("Report a Problem...")).rect();
+    click_at(&mut h, report.center());
+    let _ = h.state_mut().workspace.take_settings_requests();
+    settle(&mut h);
+    assert!(shown(&h), "nothing came of the page's");
+    // (The page has one as well, under it: this is in one row with the other button.)
+    let copy = h.get_by_label(bae_ui::tr("Copy All")).rect().center();
+    let logs = h
+        .get_all_by_label(bae_ui::tr("Open Log Folder"))
+        .map(|button| button.rect().center())
+        .find(|at| (at.y - copy.y).abs() < 4.0);
+    click_at(&mut h, logs.unwrap());
+    let asked = h.state_mut().workspace.take_settings_requests();
+    assert_eq!(asked, [crate::ui::about::LOGS]);
+    // Esc is for the window in front.
+    key(&mut h, Modifiers::NONE, Key::Escape);
+    assert!(!shown(&h) && h.state().workspace.preferences_open());
+    assert_eq!(bae_platform::take_launches(), []);
 }

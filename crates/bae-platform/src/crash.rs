@@ -154,6 +154,11 @@ pub fn set_context(key: impl Into<String>, value: impl Into<String>) {
     }
 }
 
+/// What is noted for crash reports so far ([`set_context`]).
+pub fn context() -> Vec<(String, String)> {
+    state().context.clone()
+}
+
 /// Registers an emergency-save callback; it stays registered until the returned
 /// guard is dropped. See the module docs for the rules callbacks must follow.
 #[must_use = "the callback is unregistered when the guard is dropped"]

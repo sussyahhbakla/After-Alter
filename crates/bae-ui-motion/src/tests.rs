@@ -7398,9 +7398,12 @@ fn help_items_open_their_pages_without_launching_in_tests() {
     for (id, url) in items {
         h.action(&mut viewer, Invocation::new(id));
         let launched = bae_platform::take_launches();
-        assert!(
+        // (Where nobody takes a report the program shows it, and opens nothing.)
+        let opens = id != crate::actions::ids::FEEDBACK || bae_platform::links::TAKES_REPORTS;
+        assert_eq!(
             launched.contains(&Launch::Open(url.clone().into())),
-            "{id} should open {url}: {launched:?}"
+            opens,
+            "{id}, {url}: {launched:?}"
         );
     }
 }

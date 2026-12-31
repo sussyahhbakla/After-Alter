@@ -923,8 +923,12 @@ pub fn register_tables() {
     i18n::register(crate::updates::ZH);
     i18n::register(crate::ui::about::ZH);
     i18n::register(crate::ui::downloads::ZH);
+    i18n::register(crate::ui::report::ZH);
     #[cfg(target_os = "linux")]
-    i18n::register(crate::shell::no_start_linux::ZH);
+    {
+        i18n::register(crate::computer_linux::ZH);
+        i18n::register(crate::shell::no_start_linux::ZH);
+    }
     bae_update::register_words();
     i18n::register(bae_ui_collab::ZH);
 }

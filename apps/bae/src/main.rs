@@ -20,6 +20,8 @@ mod agent_track;
 mod autosave;
 mod cep;
 mod collab;
+#[cfg(target_os = "linux")]
+mod computer_linux;
 mod document;
 mod emergency;
 mod expr_corpus;
@@ -212,6 +214,8 @@ fn assemble_modules(mut builder: AppBuilder) -> AppBuilder {
     if bae_platform::SELF_UPDATE {
         builder.add_module(bae_update::UpdateCliModule(this_product));
     }
+    #[cfg(target_os = "linux")]
+    builder.add_module(computer_linux::ReportCliModule);
     builder
         .add_module(bae_render::RenderModule)
         // Built-in effects (07) in the effect registries renderers and the UI read.

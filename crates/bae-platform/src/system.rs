@@ -32,17 +32,39 @@ pub struct System {
 
 pub use platform::{addresses, load, system, uptime};
 
-/// The system as its users call it: `Windows 11 Pro 10.0.26200`, `macOS 27.0`.
+/// The system as its users call it: `Windows 11 Pro 10.0.26200`, `macOS 27.0`,
+/// `Linux 6.18.3-2-cachyos, CachyOS`.
 pub fn name() -> String {
     #[cfg(target_os = "macos")]
     if let Some(version) = platform::macos() {
         return format!("macOS {version}");
     }
     let system = system();
+    #[cfg(target_os = "linux")]
+    if let Some(distribution) = distribution() {
+        return format!("Linux {}, {distribution}", system.release);
+    }
     match cfg!(windows) {
         true => format!("{} {}", system.version, system.release),
         false => format!("Linux {}", system.release),
     }
+}
+
+/// What the distribution calls itself (os-release(5)).
+#[cfg(target_os = "linux")]
+fn distribution() -> Option<String> {
+    let files = ["/etc/os-release", "/usr/lib/os-release"];
+    let text = files.iter().find_map(|f| std::fs::read_to_string(f).ok())?;
+    pretty_name(&text)
+}
+
+/// `PRETTY_NAME="CachyOS"`.
+#[cfg(target_os = "linux")]
+fn pretty_name(os_release: &str) -> Option<String> {
+    let mut lines = os_release.lines();
+    let name = lines.find_map(|line| line.trim().strip_prefix("PRETTY_NAME="))?;
+    let name = name.trim_matches(['"', '\'']).trim();
+    (!name.is_empty()).then(|| name.to_owned())
 }
 
 /// Runs `command` and takes what it prints, a megabyte at most. One that has not ended within `time`
@@ -512,6 +534,18 @@ mod tests {
         assert_eq!(open_files_limit().unwrap().rlim_max, there.rlim_max);
         // One that has more already keeps them.
         assert_eq!(allow_open_files(), Some(allowed));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_distribution_says_its_name() {
+        let name = super::pretty_name;
+        let cachyos = "NAME=\"CachyOS Linux\"\nPRETTY_NAME=\"CachyOS\"\nID=cachyos\n";
+        assert_eq!(name(cachyos).as_deref(), Some("CachyOS"));
+        assert_eq!(name("PRETTY_NAME='A b'").as_deref(), Some("A b"));
+        assert_eq!(name("PRETTY_NAME=Plain\n").as_deref(), Some("Plain"));
+        assert_eq!(name("PRETTY_NAME=\"\"\nID=x"), None);
+        assert_eq!(name(""), None);
     }
 
     #[test]
