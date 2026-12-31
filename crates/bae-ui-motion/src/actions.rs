@@ -4001,7 +4001,7 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
         _ => {}
     }
     let Some(info) = common::active_comp(stage, session) else {
-        return true;
+        return is_own(id);
     };
     // Layer ▸ Mask (they read the selection themselves).
     if crate::masks::is_mask_action(id) {
@@ -5650,11 +5650,15 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
                 why::say(cx, id, why::not_taken(stage, &s, id));
             }
         }
-        // This module's actions are handled even when there is nothing to do
-        // (e.g. no keys selected); others go on to their handlers (tools, menus).
-        id => return ACTIONS.iter().any(|(a, _)| *a == id),
+        id => return is_own(id),
     }
     true
+}
+
+/// This module's actions are handled even when there is nothing to do (no comp, no keys
+/// selected); others go on to their handlers (tools, scripts, menus).
+fn is_own(id: &str) -> bool {
+    ACTIONS.iter().any(|(a, _)| *a == id)
 }
 
 /// Edit ▸ Copy on properties without selected keyframes: the values of the
