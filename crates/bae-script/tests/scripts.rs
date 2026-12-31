@@ -656,6 +656,28 @@ fn a_report_says_which_line_stopped_a_file() {
     );
 }
 
+/// Scripts name the files they run as Windows' and a Mac's disks find them. What is in them may
+/// be older than UTF-8.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_script_runs_the_files_it_names_in_any_spelling() {
+    let dir = tempfile::tempdir().unwrap();
+    let lib = dir.path().join("Lib");
+    std::fs::create_dir(&lib).unwrap();
+    std::fs::write(lib.join("Tools.JSX"), "var tools = 1;").unwrap();
+    std::fs::write(lib.join("old.jsxinc"), b"// \xb6\xc1\xc8\xa1\r\nvar old = 2;").unwrap();
+    let main = dir.path().join("main.jsx");
+    let whole = dir.path().join("LIB/tools.jsx");
+    let source = format!(
+        "#include 'lib/tools.jsx'\n$.evalFile('lib/Old.jsxinc'); $.evalFile({}); [tools, old, File.fs].join()",
+        json!(whole)
+    );
+    let out = Fx::new().script(&source, json!({ "file": main }));
+    assert_eq!((out.error, out.result), (None, json!("1,2,Macintosh")));
+    let gone = Fx::new().script("$.evalFile('lib/none.jsx')", json!({ "file": main }));
+    assert!(gone.error.is_some());
+}
+
 /// Who walks through a layer asks everything for names of its own. What nothing has is
 /// undefined, and what one layer's group does not have another one's still can.
 #[test]

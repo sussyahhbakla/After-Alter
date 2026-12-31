@@ -203,7 +203,7 @@ impl Projects {
         let path = match args["how"].as_str() {
             Some("open") => {
                 let path = args["path"].as_str().ok_or("name the project to open")?;
-                Some(self.desktop.resolve(path))
+                Some(self.desktop.on_disk(path))
             }
             _ => None,
         };

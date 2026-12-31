@@ -22,8 +22,8 @@ mod awake;
 pub mod background;
 pub mod cli;
 pub mod clipboard;
-#[cfg(any(windows, target_os = "macos"))]
 #[cfg_attr(target_os = "macos", path = "code_page_mac.rs")]
+#[cfg_attr(not(any(windows, target_os = "macos")), path = "code_page_linux.rs")]
 pub mod code_page;
 pub mod console;
 pub mod crash;
@@ -34,6 +34,8 @@ pub mod disk;
 mod file_manager;
 pub mod links;
 pub mod logging;
+#[cfg(target_os = "linux")]
+pub mod mac_commands;
 pub mod memory;
 #[cfg(target_os = "linux")]
 pub mod mounts;
