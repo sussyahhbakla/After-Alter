@@ -29,7 +29,7 @@ mod elsewhere;
 mod look;
 mod places;
 mod spelling;
-pub use elsewhere::{elsewhere, is_same_elsewhere, look_also, remember, remember_in};
+pub use elsewhere::{elsewhere, found_at, is_same_elsewhere, look_also, remember, remember_in};
 pub use look::FolderLook;
 pub use places::{Place, keep_in, known, named, project_is_at, shown};
 pub use spelling::{Names, is_of_windows, on_disk};
@@ -575,10 +575,20 @@ impl AssetResolver {
             return linked;
         }
         let linked = self.linked(file, |p| spelling::spelled(&p).filter(|p| p.is_file()));
-        if !linked.is_missing() || file.trim_start.is_some() || !is_absolute(&file.original) {
+        if !linked.is_missing() {
             return linked;
         }
-        elsewhere(&file.original, file.size).map_or(Resolution::Missing, Resolution::Mapped)
+        self.elsewhere(file)
+            .map_or(Resolution::Missing, Resolution::Mapped)
+    }
+
+    /// Where the file is if another computer has it at its `original` ([`elsewhere`]).
+    pub fn elsewhere(&self, file: &AssetFile) -> Option<PathBuf> {
+        // (A trimmed copy's `original` is the untrimmed source.)
+        if file.trim_start.is_some() || !is_absolute(&file.original) {
+            return None;
+        }
+        elsewhere(&file.original, file.size, self.base_dir.as_deref())
     }
 
     /// Where the references lead, if a file is `there`.

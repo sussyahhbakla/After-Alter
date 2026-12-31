@@ -53,18 +53,19 @@ impl Desk {
     /// Imports `file`, or replaces what is at `path` with it.
     fn import(&self, project: &mut Project, path: &str, file: &Path) {
         let at = PrimPath::new(path).unwrap();
-        let there = project.stage.has_prim(&at);
-        let mut run = |id: &str, params| {
-            let who = AuthorId::new("user:test").unwrap();
-            self.registry
-                .execute(&mut project.stage, &who, id, params)
-                .unwrap_or_else(|e| panic!("{id}: {e}"));
-        };
-        if !there {
-            run("prim.create", json!({"path": path, "prim_type": "Asset"}));
+        if !project.stage.has_prim(&at) {
+            let new = json!({"path": path, "prim_type": "Asset"});
+            self.run(project, "prim.create", new);
         }
         let file = AssetFile::from_path(file, None, false).unwrap();
-        run("asset.set_file", json!({"path": at, "file": file}));
+        self.run(project, "asset.set_file", json!({"path": at, "file": file}));
+    }
+
+    fn run(&self, project: &mut Project, id: &str, params: serde_json::Value) {
+        let who = AuthorId::new("user:test").unwrap();
+        self.registry
+            .execute(&mut project.stage, &who, id, params)
+            .unwrap_or_else(|e| panic!("{id}: {e}"));
     }
 }
 
@@ -212,4 +213,38 @@ fn a_bae_says_where_its_footage_is_from_itself() {
     keep_in(&desk.root.join("elsewhere/footage-places"));
     let opened = open_project(desk.root.join("job/a/Film.bae")).unwrap();
     assert_eq!(opened.missing(), []);
+}
+
+/// Footage of another computer that is on its disk here. A clip that was rendered again since
+/// goes into a package as well: others from that disk tell where it is.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_package_has_a_changed_clip_from_another_computers_disk() {
+    use bae_package::{PackOptions, PackSource, WriteOptions, pack};
+    static DISK: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    let desk = Desk::new();
+    DISK.set(desk.root.join("disk")).unwrap();
+    bae_model::asset::look_also(|path| {
+        let there = path.strip_prefix("W:/").zip(DISK.get());
+        let there = there.map(|(rest, disk)| disk.join(rest));
+        there.into_iter().collect()
+    });
+    let mut project = Project::new();
+    for name in ["again", "clip"] {
+        let file = desk.file(&format!("disk/film/{name}.mov"), 1);
+        let path = format!("/{name}");
+        desk.import(&mut project, &path, &file);
+        let there = bae_model::Value::String(format!("W:/film/{name}.mov"));
+        let recorded = json!({"path": path, "attr": attrs::ORIGINAL, "value": there});
+        desk.run(&mut project, "attr.set", recorded);
+    }
+    fs::write(desk.root.join("disk/film/again.mov"), "rendered again").unwrap();
+    let package = desk.root.join("Film.baez");
+    let strict = PackOptions {
+        fail_on_missing: true,
+        ..Default::default()
+    };
+    let write = WriteOptions::default();
+    let report = pack(&PackSource::project(&project), &package, &strict, write).unwrap();
+    assert_eq!(report.stats.packed, 2);
 }

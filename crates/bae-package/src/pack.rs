@@ -383,6 +383,7 @@ impl Plan {
         mappings.extend(options.path_mappings.iter().cloned());
         let locator = AssetLocator::for_location(source.location, mappings)?
             .with_search_dirs(options.search_dirs.iter().cloned());
+        locator.ask_for_all(source.stage);
         let inventory = collect(
             source.stage,
             &CollectOptions {

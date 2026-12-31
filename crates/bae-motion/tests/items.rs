@@ -208,18 +208,23 @@ fn replaced_footage_takes_the_new_files_name() {
 }
 
 /// File > Reload Footage reads a file of another computer in the place it has here. The project
-/// goes on saying what that computer calls it.
+/// goes on saying what that computer calls it. The command runs with the window: it asks no disk.
 #[test]
 fn reloaded_footage_stays_recorded_where_another_computer_has_it() {
-    use bae_model::asset::{AssetFile, look_also};
+    use bae_model::asset::{AssetFile, AssetResolver, look_also};
+    use std::sync::atomic::{AtomicUsize, Ordering};
     static HERE: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    static ASKED: AtomicUsize = AtomicUsize::new(0);
     let dir = HERE.get_or_init(|| tempfile::tempdir().unwrap()).path();
     look_also(|original| {
-        let rest = original.strip_prefix(r"X:\film\");
-        let there = rest
-            .zip(HERE.get())
-            .map(|(rest, dir)| dir.path().join(rest));
-        there.into_iter().collect()
+        let Some(rest) = original.strip_prefix(r"X:\film\") else {
+            return Vec::new();
+        };
+        ASKED.fetch_add(1, Ordering::Relaxed);
+        HERE.get()
+            .map(|dir| dir.path().join(rest))
+            .into_iter()
+            .collect()
     });
     let (here, moved) = (dir.join("Logo.png"), dir.join("moved.png"));
     for file in [&here, &moved] {
@@ -228,17 +233,18 @@ fn reloaded_footage_stays_recorded_where_another_computer_has_it() {
     let of = |file| json!({ "path": file, "attrs": { "kind": Value::Enum("footage".into()) } });
     let (mut p, _) = Project::new();
     let item = path(&p.run("item.import", json!({ "files": [of(&here)] }))["items"][0]);
-    let original = |p: &Project| {
-        let file = AssetFile::from_prim(&p.stage.prim(&item).unwrap()).unwrap();
-        file.original
-    };
+    let file = |p: &Project| AssetFile::from_prim(&p.stage.prim(&item).unwrap()).unwrap();
     let recorded = Value::String(r"X:\film\Logo.png".into());
     let set = json!({"path": item, "attr": "file:original", "value": recorded});
     p.run("attr.set", set);
+    let found = AssetResolver::new(None, Vec::new()).resolve_recorded(&file(&p));
+    assert_eq!(found.path(), Some(&*here));
+    let asked = ASKED.load(Ordering::Relaxed);
     let reload = |file| json!({ "items": [{ "item": item, "file": of(file) }] });
     p.run("item.reload_files", reload(&here));
-    assert_eq!(original(&p), r"X:\film\Logo.png");
+    assert_eq!(file(&p).original, r"X:\film\Logo.png");
     // From another place it is another file.
     p.run("item.reload_files", reload(&moved));
-    assert_eq!(Some(&*original(&p)), moved.to_str());
+    assert_eq!(Some(&*file(&p).original), moved.to_str());
+    assert_eq!(ASKED.load(Ordering::Relaxed), asked);
 }
