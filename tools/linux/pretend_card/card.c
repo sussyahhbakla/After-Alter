@@ -21,10 +21,17 @@
  *                           devices made after that work, PRETEND_LOST_FOR seconds later (0): until
  *                           then the driver is busy with the card and makes none (of twins, the
  *                           other one works)
+ *                           In the file: which call says first that it is gone (each driver has its own
+ *                           way), acquire, submit (while a picture of a window is drawn), present or
+ *                           swapchain (a new one). Empty: whichever is next
+ *   PRETEND_NO_SCREEN=1     what is drawn for a window goes nowhere, and the window is not looked at:
+ *                           for tests without one
  *   PRETEND_LOG=1           each block of memory asked for, on the error output, and each device made
  *                           and destroyed: a lost one that stays keeps its memory
  *   PRETEND_PROGRAMS        with NVIDIA's cards: which programs have how much of it, as process:MiB,
  *                           "812:900 4711:3000". It is libnvidia-ml.so.1 as well, which says that
+ *
+ * A window has one swapchain at a time, as Vulkan demands: lavapipe would give it more.
  *
  * Build: cc -O1 -shared -fPIC -o libvulkan.so.1 card.c -ldl -lpthread */
 #define _GNU_SOURCE
@@ -207,6 +214,11 @@ static PFN_vkGetSemaphoreCounterValue next_counter;
 static PFN_vkAcquireNextImageKHR next_acquire;
 static PFN_vkAcquireNextImage2KHR next_acquire2;
 static PFN_vkQueuePresentKHR next_present;
+static PFN_vkCreateInstance next_instance;
+static PFN_vkVoidFunction next_xcb, next_xlib, next_wayland;
+static PFN_vkDestroySurfaceKHR next_no_surface;
+static PFN_vkCreateSwapchainKHR next_swapchain;
+static PFN_vkDestroySwapchainKHR next_no_swapchain;
 static PFN_vkGetQueryPoolResults next_results;
 
 /* ---- the card itself ---- */
@@ -454,13 +466,32 @@ static void VKAPI_CALL queue2(VkDevice d, const VkDeviceQueueInfo2 *info, VkQueu
   remember(d, *out);
 }
 
-static int lost(VkDevice d) {
+static VkDevice drawing; /* has a picture of a window that was fetched and not shown yet */
+static void draws(VkDevice d, int now) {
+  pthread_mutex_lock(&lock);
+  if (now) drawing = d;
+  else if (drawing == d) drawing = VK_NULL_HANDLE;
+  pthread_mutex_unlock(&lock);
+}
+
+/* (With the lock.) Whether the file is there, and this call the one that says so. */
+static int says_it(const char *name, VkDevice d, const char *call) {
+  char first[16] = {0};
+  FILE *file = fopen(name, "r");
+  if (!file) return 0;
+  if (fgets(first, sizeof first, file)) first[strcspn(first, "\n")] = 0;
+  fclose(file);
+  if (!*first) return 1;
+  return !strcmp(first, call) && (strcmp(call, "submit") || drawing == d);
+}
+
+static int lost(VkDevice d, const char *call) {
   const char *file = getenv("PRETEND_LOSE");
   if (!file || !*file) return 0;
   VkDevice gone[64];
   int count = 0, answer = 0;
   pthread_mutex_lock(&lock);
-  int now = !unlink(file); /* who takes it away loses them all */
+  int now = says_it(file, d, call) && !unlink(file); /* who takes it away loses them all */
   if (now) memset(away, 0, sizeof away);
   for (int i = 0; i < 64; i++) {
     if (now && made[i].device && !made[i].lost) gone[count++] = made[i].device, away[made[i].card] = 1;
@@ -468,7 +499,7 @@ static int lost(VkDevice d) {
   }
   pthread_mutex_unlock(&lock);
   if (now) {
-    fprintf(stderr, "pretend: %d device(s) lost\n", count);
+    fprintf(stderr, "pretend: %d device(s) lost, says %s\n", count, call);
     lost_at = time(NULL);
     /* A lost card works on nothing any more. This one is the processor: let it finish. */
     for (int i = 0; i < count; i++) next_device_idle(gone[i]);
@@ -480,28 +511,123 @@ static int lost(VkDevice d) {
   }
   return answer;
 }
-static int lost_queue(VkQueue q) {
+static VkDevice device_of(VkQueue q) {
   VkDevice d = VK_NULL_HANDLE;
   pthread_mutex_lock(&lock);
   for (int i = 0; i < 64; i++)
     if (queues[i].queue == q) d = queues[i].device;
   pthread_mutex_unlock(&lock);
-  return lost(d);
+  return d;
 }
 
-#define GONE(is_lost, call) return is_lost ? VK_ERROR_DEVICE_LOST : call
-static VkResult VKAPI_CALL device_idle(VkDevice d) { GONE(lost(d), next_device_idle(d)); }
-static VkResult VKAPI_CALL queue_idle(VkQueue q) { GONE(lost_queue(q), next_queue_idle(q)); }
-static VkResult VKAPI_CALL submit(VkQueue q, uint32_t n, const VkSubmitInfo *s, VkFence f) { GONE(lost_queue(q), next_submit(q, n, s, f)); }
-static VkResult VKAPI_CALL submit2(VkQueue q, uint32_t n, const VkSubmitInfo2 *s, VkFence f) { GONE(lost_queue(q), next_submit2(q, n, s, f)); }
-static VkResult VKAPI_CALL wait_fences(VkDevice d, uint32_t n, const VkFence *f, VkBool32 all, uint64_t t) { GONE(lost(d), next_wait_fences(d, n, f, all, t)); }
-static VkResult VKAPI_CALL fence_status(VkDevice d, VkFence f) { GONE(lost(d), next_fence_status(d, f)); }
-static VkResult VKAPI_CALL wait_semaphores(VkDevice d, const VkSemaphoreWaitInfo *i, uint64_t t) { GONE(lost(d), next_wait_semaphores(d, i, t)); }
-static VkResult VKAPI_CALL counter(VkDevice d, VkSemaphore s, uint64_t *v) { GONE(lost(d), next_counter(d, s, v)); }
-static VkResult VKAPI_CALL acquire(VkDevice d, VkSwapchainKHR s, uint64_t t, VkSemaphore m, VkFence f, uint32_t *i) { GONE(lost(d), next_acquire(d, s, t, m, f, i)); }
-static VkResult VKAPI_CALL acquire2(VkDevice d, const VkAcquireNextImageInfoKHR *a, uint32_t *i) { GONE(lost(d), next_acquire2(d, a, i)); }
-static VkResult VKAPI_CALL present(VkQueue q, const VkPresentInfoKHR *p) { GONE(lost_queue(q), next_present(q, p)); }
-static VkResult VKAPI_CALL results(VkDevice d, VkQueryPool p, uint32_t a, uint32_t n, size_t s, void *o, VkDeviceSize b, VkQueryResultFlags f) { GONE(lost(d), next_results(d, p, a, n, s, o, b, f)); }
+#define GONE(device, name, call) return lost(device, name) ? VK_ERROR_DEVICE_LOST : call
+static VkResult VKAPI_CALL device_idle(VkDevice d) { GONE(d, "idle", next_device_idle(d)); }
+static VkResult VKAPI_CALL queue_idle(VkQueue q) { GONE(device_of(q), "idle", next_queue_idle(q)); }
+static VkResult VKAPI_CALL submit(VkQueue q, uint32_t n, const VkSubmitInfo *s, VkFence f) { GONE(device_of(q), "submit", next_submit(q, n, s, f)); }
+static VkResult VKAPI_CALL submit2(VkQueue q, uint32_t n, const VkSubmitInfo2 *s, VkFence f) { GONE(device_of(q), "submit", next_submit2(q, n, s, f)); }
+static VkResult VKAPI_CALL wait_fences(VkDevice d, uint32_t n, const VkFence *f, VkBool32 all, uint64_t t) { GONE(d, "wait", next_wait_fences(d, n, f, all, t)); }
+static VkResult VKAPI_CALL fence_status(VkDevice d, VkFence f) { GONE(d, "wait", next_fence_status(d, f)); }
+static VkResult VKAPI_CALL wait_semaphores(VkDevice d, const VkSemaphoreWaitInfo *i, uint64_t t) { GONE(d, "wait", next_wait_semaphores(d, i, t)); }
+static VkResult VKAPI_CALL counter(VkDevice d, VkSemaphore s, uint64_t *v) { GONE(d, "wait", next_counter(d, s, v)); }
+static VkResult VKAPI_CALL results(VkDevice d, VkQueryPool p, uint32_t a, uint32_t n, size_t s, void *o, VkDeviceSize b, VkQueryResultFlags f) { GONE(d, "wait", next_results(d, p, a, n, s, o, b, f)); }
+static VkResult fetched(VkDevice d, VkResult result) {
+  if (result == VK_SUCCESS || result == VK_SUBOPTIMAL_KHR) draws(d, 1);
+  return result;
+}
+static VkResult VKAPI_CALL acquire(VkDevice d, VkSwapchainKHR s, uint64_t t, VkSemaphore m, VkFence f, uint32_t *i) { GONE(d, "acquire", fetched(d, next_acquire(d, s, t, m, f, i))); }
+static VkResult VKAPI_CALL acquire2(VkDevice d, const VkAcquireNextImageInfoKHR *a, uint32_t *i) { GONE(d, "acquire", fetched(d, next_acquire2(d, a, i))); }
+static VkResult VKAPI_CALL present(VkQueue q, const VkPresentInfoKHR *p) {
+  VkDevice d = device_of(q);
+  draws(d, 0);
+  GONE(d, "present", next_present(q, p));
+}
+
+/* ---- windows ---- */
+
+static struct { VkSurfaceKHR surface; uint64_t window; } surfaces[64];
+static struct { VkSwapchainKHR swapchain; uint64_t window; } swapchains[64];
+
+static VkResult VKAPI_CALL new_instance(const VkInstanceCreateInfo *info, const VkAllocationCallbacks *c, VkInstance *out) {
+  if (!is_set("PRETEND_NO_SCREEN")) return next_instance(info, c, out);
+  VkInstanceCreateInfo more = *info;
+  const char **names = calloc(info->enabledExtensionCount + 1, sizeof *names);
+  if (!names) return VK_ERROR_OUT_OF_HOST_MEMORY;
+  for (uint32_t i = 0; i < info->enabledExtensionCount; i++) names[i] = info->ppEnabledExtensionNames[i];
+  names[more.enabledExtensionCount++] = VK_EXT_HEADLESS_SURFACE_EXTENSION_NAME;
+  more.ppEnabledExtensionNames = names;
+  VkResult result = next_instance(&more, c, out);
+  free(names);
+  return result;
+}
+
+/* What each system's info of a surface has at the same place. (Without the headers of all of them.) */
+struct of_a_window { VkStructureType type; const void *next; VkFlags flags; void *server; union { uint32_t number; uint64_t id; }; };
+typedef VkResult(VKAPI_CALL *new_surface)(VkInstance, const struct of_a_window *, const VkAllocationCallbacks *, VkSurfaceKHR *);
+static VkResult surface(PFN_vkVoidFunction next, uint64_t window, VkInstance instance, const struct of_a_window *info, const VkAllocationCallbacks *c, VkSurfaceKHR *out) {
+  VkResult result;
+  if (is_set("PRETEND_NO_SCREEN")) {
+    PFN_vkCreateHeadlessSurfaceEXT none = (PFN_vkCreateHeadlessSurfaceEXT)real()(instance, "vkCreateHeadlessSurfaceEXT");
+    VkHeadlessSurfaceCreateInfoEXT nowhere = {.sType = VK_STRUCTURE_TYPE_HEADLESS_SURFACE_CREATE_INFO_EXT};
+    result = none ? none(instance, &nowhere, c, out) : VK_ERROR_INITIALIZATION_FAILED;
+  } else {
+    result = ((new_surface)next)(instance, info, c, out);
+  }
+  pthread_mutex_lock(&lock);
+  for (int i = 0; result == VK_SUCCESS && i < 64; i++)
+    if (!surfaces[i].surface) {
+      surfaces[i].surface = *out;
+      surfaces[i].window = window;
+      break;
+    }
+  pthread_mutex_unlock(&lock);
+  return result;
+}
+static VkResult VKAPI_CALL xcb(VkInstance n, const struct of_a_window *i, const VkAllocationCallbacks *c, VkSurfaceKHR *out) { return surface(next_xcb, i->number, n, i, c, out); }
+static VkResult VKAPI_CALL xlib(VkInstance n, const struct of_a_window *i, const VkAllocationCallbacks *c, VkSurfaceKHR *out) { return surface(next_xlib, i->id, n, i, c, out); }
+static VkResult VKAPI_CALL wayland(VkInstance n, const struct of_a_window *i, const VkAllocationCallbacks *c, VkSurfaceKHR *out) { return surface(next_wayland, i->id, n, i, c, out); }
+static void VKAPI_CALL no_surface(VkInstance instance, VkSurfaceKHR s, const VkAllocationCallbacks *c) {
+  pthread_mutex_lock(&lock);
+  for (int i = 0; i < 64; i++)
+    if (surfaces[i].surface == s) surfaces[i].surface = VK_NULL_HANDLE;
+  pthread_mutex_unlock(&lock);
+  next_no_surface(instance, s, c);
+}
+
+static VkResult VKAPI_CALL swapchain(VkDevice d, const VkSwapchainCreateInfoKHR *info, const VkAllocationCallbacks *c, VkSwapchainKHR *out) {
+  if (lost(d, "swapchain")) return VK_ERROR_DEVICE_LOST;
+  uint64_t window = 0;
+  int taken = 0;
+  pthread_mutex_lock(&lock);
+  for (int i = 0; i < 64; i++)
+    if (surfaces[i].surface == info->surface) window = surfaces[i].window;
+  for (int i = 0; window && i < 64; i++) {
+    if (!swapchains[i].swapchain || swapchains[i].window != window) continue;
+    if (swapchains[i].swapchain == info->oldSwapchain) swapchains[i].window = 0; /* it retires */
+    else taken = 1;
+  }
+  pthread_mutex_unlock(&lock);
+  if (taken) {
+    fprintf(stderr, "pretend: the window has another swapchain\n");
+    return VK_ERROR_NATIVE_WINDOW_IN_USE_KHR;
+  }
+  VkResult result = next_swapchain(d, info, c, out);
+  pthread_mutex_lock(&lock);
+  for (int i = 0; result == VK_SUCCESS && i < 64; i++)
+    if (!swapchains[i].swapchain) {
+      swapchains[i].swapchain = *out;
+      swapchains[i].window = window;
+      break;
+    }
+  pthread_mutex_unlock(&lock);
+  return result;
+}
+static void VKAPI_CALL no_swapchain(VkDevice d, VkSwapchainKHR s, const VkAllocationCallbacks *c) {
+  pthread_mutex_lock(&lock);
+  for (int i = 0; i < 64; i++)
+    if (swapchains[i].swapchain == s) swapchains[i].swapchain = VK_NULL_HANDLE;
+  pthread_mutex_unlock(&lock);
+  next_no_swapchain(d, s, c);
+}
 
 /* ---- the way in ---- */
 
@@ -511,6 +637,13 @@ static PFN_vkVoidFunction swap(const char *name, PFN_vkVoidFunction found) {
   if (!found) return found;
 #define FOR(called, next, ours) \
   if (!strcmp(name, called)) { next = (void *)found; return (PFN_vkVoidFunction)ours; }
+  FOR("vkCreateInstance", next_instance, new_instance)
+  FOR("vkCreateXcbSurfaceKHR", next_xcb, xcb)
+  FOR("vkCreateXlibSurfaceKHR", next_xlib, xlib)
+  FOR("vkCreateWaylandSurfaceKHR", next_wayland, wayland)
+  FOR("vkDestroySurfaceKHR", next_no_surface, no_surface)
+  FOR("vkCreateSwapchainKHR", next_swapchain, swapchain)
+  FOR("vkDestroySwapchainKHR", next_no_swapchain, no_swapchain)
   FOR("vkEnumeratePhysicalDevices", next_devices, devices)
   FOR("vkEnumerateDeviceExtensionProperties", next_extensions, extensions)
   FOR("vkGetPhysicalDeviceProperties", next_properties, properties)
