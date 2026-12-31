@@ -69,7 +69,8 @@ crates ask for, and builds half of them a second time when they are others than 
 
 `check.py` compares with After Effects' own pictures, opens the program and works it, and knows which tests
 fail on a machine without a graphics card (`tools/linux/known-failures.txt`). Look at the program yourself as
-well: a passing test says little about how something feels.
+well: a passing test says little about how something feels. `tools/linux/pretend_card/with.sh nvidia <command>`
+runs it as if there were a card of NVIDIA's, AMD's or Intel's, with its memory full or its driver gone if you like.
 
 Ubuntu and Debian need `libasound2-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev pkg-config
 libvulkan-dev mesa-vulkan-drivers xvfb xdotool openbox imagemagick ffmpeg`; `rustup` installs the right Rust by itself.

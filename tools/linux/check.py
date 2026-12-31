@@ -42,7 +42,7 @@ AREAS = {
     "media": [("movies, pictures, sound", [("bae-media", "*")])],
     "scripts": [("scripts", [("bae-extendscript", "*"), ("bae-script", "*")])],
     "interface": [("interface", [("bae-ui", "*"), ("bae-ui-motion", "*"), ("bae-catalog", "*"), ("bae-prefs", "*"), ("bae-i18n", "*"), ("bae-actions", "*")])],
-    "program": ["program", ("the program's own", [("bae-shell", "*"), ("bae", "*"), ("bae-host", "*"), ("bae-platform", "*"), ("bae-agent", "*"), ("bae-app", "*")]), "window", "leaving"],
+    "program": ["program", ("the program's own", [("bae-shell", "*"), ("bae", "*"), ("bae-host", "*"), ("bae-platform", "*"), ("bae-agent", "*"), ("bae-app", "*")]), "window", "leaving", "lost card"],
     "rest": [("model and tools", [(c, "*") for c in "bae-model bae-motion bae-anim bae-color bae-track bae-package bae-delta bae-ipc bae-gpu xtask".split()]),
              ("plug-ins and sharing", [(c, "*") for c in "bae-sync bae-hub bae-market bae-update bae-plugin bae-plugin-sdk bae-aex bae-aex-host bae-cep bae-ui-collab bae-ui-market bae-vision".split()])],
     "lint": ["form of the code", "linter"],
@@ -218,14 +218,24 @@ def projects(_):
 
 
 def window(name):
-    """tests/<name>_check.py: works the program on a virtual screen, and says "ok" or "FAILED" of each step."""
+    """tests/<name>_check.py: works the program on a virtual screen."""
+    return steps(name, [sys.executable, HERE / f"tests/{name}_check.py", BAE, unpacked("eyes"), OUT / name], "Xvfb xdotool openbox import")
+
+
+def lost_card(name):
+    """The graphics driver starts again while the program draws."""
+    return steps(name, [HERE / "pretend_card/lose.sh", BAE], "Xvfb cc", dict(ENV, CARGO_TARGET_DIR=str(OUT)))
+
+
+def steps(name, command, needs, env=None):
+    """Runs what opens the program's window and says "ok" or "FAILED" of each step."""
     said(name).unlink(missing_ok=True)
-    missing = [p for p in ("Xvfb", "xdotool", "openbox", "import") if not shutil.which(p)]
+    missing = [p for p in needs.split() if not shutil.which(p)]
     if missing:
         return False, "not installed: " + " ".join(missing)
     # CHECK_WINDOW_WITH: a command to start it with, e.g. one that waits for its turn when several are at work.
     before = os.environ.get("CHECK_WINDOW_WITH", "").split()
-    end = run(name, [*before, *PLAIN, sys.executable, HERE / f"tests/{name}_check.py", BAE, unpacked("eyes"), OUT / name], limit=600)
+    end = run(name, [*before, *PLAIN, *command], env=env, limit=600)
     lines = said(name).read_text(errors="replace").splitlines()
     bad = [l for l in lines if l.startswith("FAILED")]
     good = len([l for l in lines if l.startswith("ok")])
@@ -261,7 +271,7 @@ def as_on_a_card():
     return dict(line.split("=", 1) for line in lines[1:] if "=" in line) if shown == 0 else None
 
 
-PARTS = {"program": program, "whole projects": projects, "window": window, "leaving": window, **dict.fromkeys(LINT, lint)}
+PARTS = {"program": program, "whole projects": projects, "window": window, "leaving": window, "lost card": lost_card, **dict.fromkeys(LINT, lint)}
 
 
 def main():
