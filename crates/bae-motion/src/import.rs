@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use bae_model::art_layer::ArtLayer;
-use bae_model::asset::{AssetFile, attrs, found_at};
+use bae_model::asset::{AssetFile, attrs, was_found_at};
 use bae_model::{
     Command, CommandError, LayerKind, PrimPath, PrimType, PrimView, Time, Transaction, Value,
     file_key,
@@ -538,7 +538,7 @@ impl Command for ReloadFiles {
 pub(crate) fn recorded_elsewhere(item: Option<&PrimView<'_>>, now: &str) -> Option<Value> {
     let was = item?.value(attrs::ORIGINAL)?;
     let path = was.as_str().filter(|path| *path != now)?;
-    (found_at(path)? == Path::new(now)).then(|| was.clone())
+    was_found_at(path, Path::new(now)).then(|| was.clone())
 }
 
 /// File ▸ Replace Footage ▸ File… (Cmd/Ctrl+H): a footage or placeholder item
