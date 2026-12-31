@@ -55,6 +55,15 @@ and reported (`port/aex-pause/foundation-report.md`); B1 to B3 had run for six m
 - Then: `check.py`, `check.py lint` (new: formatter and linter over everything), `check.py full`, `tools/linux/package.sh`, `port/first_version.js` (six people try the finished package), repairs,
   release (`port/release-notes.md`). Last: an environment of the repository's own with `port/setup.sh` as its set-up script.
 
+## State at 21:12 UTC
+
+- The joined program (branch `rehearsal`, now `7b979849`) **builds**; its window steps (18 of 18), the lost graphics card (8 of 8, new area step "lost card" in `check.py`) and the ways to end it (45 of 47) are right. The two
+  that failed are known: one waited for a line of the log that `check.py` switches off, the other is the message "not connected" standing before the question about the copy; both are repaired in what `leaving` has not committed yet.
+- The snapshots of 20:52 of window, fonts, media and leaving fit onto it without a conflict, also one after the other.
+- `work/aex` has it already (`ecf736f4`).
+- Next: (1) `/home/user/tmp/joined_queue.sh` (render queue and movie files; log `/home/user/tmp/rehearsal2.log`); (2) when the repairs of media, window, leaving and fonts are committed: merge them in one go, build once, then
+  `/home/user/tools/check_in.sh /home/user/w/repairs` (quick; it keeps the clean-up away from its test programs), then `cachyos` goes there and is pushed.
+
 ## State at 20:55 UTC: the joined program goes first
 
 All nine parts are joined in the local branch `rehearsal` (saved as `backup/repairs`; checkouts `/home/user/w/repairs`, which builds, and `/home/user/wt/trial2`): the merges in the state of 20:41 UTC with their messages, then my own commits, then
