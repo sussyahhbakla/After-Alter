@@ -193,6 +193,9 @@ scale)
   system >/dev/null || die "no session here (state folder $state): plasma.sh start"
   outer output X11-1 scale "$1"; sleep 0.3
   fit "$1"
+  # The task bar follows, but the wallpaper's window keeps its old picture here: begin it anew.
+  user systemctl --user restart plasma-plasmashell.service
+  user /opt/testbed/windows.py --wait-desktop 60
   ;;
 no-hdr)
   user python3 -c '
