@@ -5,7 +5,8 @@
 //! BAE put it behind BAE, which waits for its answer and looked as if it hung. KDE's `kdialog`
 //! shows the same dialog, but goes through XWayland if it is told to and belongs to BAE's window
 //! then: it stays in front of it. Everywhere else, and where there is no `kdialog`, the portal's
-//! is the right one.
+//! is the right one. Where that does not come `kdialog`'s will do, and if nothing comes BAE says so
+//! ([`none_came`]).
 
 use std::cell::Cell;
 use std::collections::BTreeMap;
@@ -18,6 +19,7 @@ use std::os::unix::ffi::OsStringExt as _;
 use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use winit::event::{ElementState, Ime, WindowEvent};
@@ -32,6 +34,8 @@ use crate::i18n::tr;
 
 /// A dialog that is not there by then does not come any more.
 const COMES_WITHIN: Duration = Duration::from_secs(20);
+/// Nobody closes a dialog as soon as this: it did not come.
+const AT_ONCE: Duration = Duration::from_millis(200);
 /// A disk that does not say by then whether it has a folder is on a computer that is away.
 const LOOKS_WITHIN: Duration = Duration::from_secs(1);
 /// BAE's icon in the desktop's menu.
@@ -119,38 +123,32 @@ impl FileDialog {
     }
 
     pub fn pick_file(self) -> Option<PathBuf> {
-        let open = Open::over(self.owner.as_ref());
-        let dialog = self.with_a_title(Wanted::File);
-        match dialog.with_kdialog(Wanted::File, &open) {
-            Some(chosen) => chosen.into_iter().next(),
-            None => dialog.by_the_portal().pick_file(),
-        }
+        self.shown(Wanted::File).into_iter().next()
     }
 
     pub fn pick_files(self) -> Option<Vec<PathBuf>> {
-        let open = Open::over(self.owner.as_ref());
-        let dialog = self.with_a_title(Wanted::Files);
-        match dialog.with_kdialog(Wanted::Files, &open) {
-            Some(chosen) => Some(chosen).filter(|chosen| !chosen.is_empty()),
-            None => dialog.by_the_portal().pick_files(),
-        }
+        Some(self.shown(Wanted::Files)).filter(|chosen| !chosen.is_empty())
     }
 
     pub fn pick_folder(self) -> Option<PathBuf> {
-        let open = Open::over(self.owner.as_ref());
-        let dialog = self.with_a_title(Wanted::Folder);
-        match dialog.with_kdialog(Wanted::Folder, &open) {
-            Some(chosen) => chosen.into_iter().next(),
-            None => dialog.by_the_portal().pick_folder(),
-        }
+        self.shown(Wanted::Folder).into_iter().next()
     }
 
     pub fn save_file(self) -> Option<PathBuf> {
+        self.shown(Wanted::NewFile).into_iter().next()
+    }
+
+    /// What the user chose, nothing if they closed the dialog.
+    fn shown(self, wanted: Wanted) -> Vec<PathBuf> {
         let open = Open::over(self.owner.as_ref());
-        let dialog = self.with_a_title(Wanted::NewFile);
-        match dialog.with_kdialog(Wanted::NewFile, &open) {
-            Some(chosen) => chosen.into_iter().next(),
-            None => dialog.by_the_portal().save_file(),
+        let dialog = self.with_a_title(wanted);
+        let session = std::env::var_os("WAYLAND_DISPLAY").unwrap_or_default();
+        let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+        let kdialogs = || dialog.by_kdialog(wanted, &open);
+        let portals = || dialog.by_the_portal(wanted);
+        match portal_falls_behind(dialog.owner.is_some(), &session, &desktop) {
+            true => first_to_come([&kdialogs, &portals]),
+            false => first_to_come([&portals, &kdialogs]),
         }
     }
 
@@ -167,22 +165,32 @@ impl FileDialog {
         })
     }
 
-    /// The portal's, in the folder asked for or what is left of it: `zenity`, which rfd takes where
-    /// there is no portal, does not come at all for a folder that is not there (yet).
-    fn by_the_portal(self) -> rfd::FileDialog {
-        let folder = self.directory.and_then(|asked| one_there(vec![asked]));
-        // (An empty one is none.)
-        self.portal.set_directory(folder.unwrap_or_default())
+    /// What the user chose in the portal's dialog, nothing if they closed it. `None`: it did not
+    /// come.
+    fn by_the_portal(&self, wanted: Wanted) -> Option<Vec<PathBuf>> {
+        let (dialog, asked) = (self.for_the_portal(), Instant::now());
+        let chosen: Vec<_> = match wanted {
+            Wanted::File => dialog.pick_file().into_iter().collect(),
+            Wanted::Files => dialog.pick_files().unwrap_or_default(),
+            Wanted::Folder => dialog.pick_folder().into_iter().collect(),
+            Wanted::NewFile => dialog.save_file().into_iter().collect(),
+        };
+        // (rfd tells only the log when it could show none.)
+        let came = !chosen.is_empty() || asked.elapsed() > AT_ONCE && desktop_has_one();
+        came.then_some(chosen)
     }
 
-    /// What the user chose in `kdialog`'s dialog, nothing if they closed it. `None`: the portal's
-    /// is the one to show.
-    fn with_kdialog(&self, wanted: Wanted, open: &Open) -> Option<Vec<PathBuf>> {
-        let session = std::env::var_os("WAYLAND_DISPLAY").unwrap_or_default();
-        let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
-        if !portal_falls_behind(self.owner.is_some(), &session, &desktop) {
-            return None;
-        }
+    /// In the folder asked for or what is left of it: `zenity`, which rfd takes where there is no
+    /// portal, does not come at all for a folder that is not there (yet).
+    fn for_the_portal(&self) -> rfd::FileDialog {
+        let asked = self.directory.iter().cloned().collect();
+        // (An empty one is none.)
+        let folder = one_there(asked).unwrap_or_default();
+        self.portal.clone().set_directory(folder)
+    }
+
+    /// The same in `kdialog`'s.
+    fn by_kdialog(&self, wanted: Wanted, open: &Open) -> Option<Vec<PathBuf>> {
         let dirs = bae_platform::AppDirs::resolve().ok();
         let places = Places(dirs.map(|dirs| dirs.state_file("dialog-folders.json")));
         let start = self.start(wanted, &places);
@@ -226,12 +234,11 @@ impl FileDialog {
         comes_within: Duration,
         is_there: impl Fn(u32) -> bool,
     ) -> Option<Vec<PathBuf>> {
-        let mut command = Command::new(program);
-        command.args(self.arguments(wanted, start));
+        let command = self.command(program, wanted, start);
         let (ended, said, complained) = match run(command, comes_within, is_there) {
             Ok(done) => done,
             Err(error) => {
-                tracing::warn!("no dialog of kdialog's, the portal's will do: {error}");
+                tracing::warn!("kdialog shows no dialog: {error}");
                 return None;
             }
         };
@@ -242,9 +249,19 @@ impl FileDialog {
         if chosen.is_none() {
             let complained = String::from_utf8_lossy(&complained);
             let complained = complained.trim().lines().next_back().unwrap_or_default();
-            tracing::warn!("no answer from kdialog, the portal is asked ({ended}): {complained}");
+            tracing::warn!("no answer from kdialog ({ended}): {complained}");
         }
         chosen
+    }
+
+    /// `program`, to be a window of X11's if it is to belong to one.
+    fn command(&self, program: &OsStr, wanted: Wanted, start: &Path) -> Command {
+        let mut command = Command::new(program);
+        command.args(self.arguments(wanted, start));
+        if self.owner.is_some() {
+            command.env("QT_QPA_PLATFORM", "xcb");
+        }
+        command
     }
 
     fn arguments(&self, wanted: Wanted, start: &Path) -> Vec<OsString> {
@@ -272,6 +289,56 @@ impl FileDialog {
         }
         all
     }
+}
+
+/// What was chosen in the first of these dialogs that comes. (`None` of one: it did not.)
+fn first_to_come(dialogs: [&dyn Fn() -> Option<Vec<PathBuf>>; 2]) -> Vec<PathBuf> {
+    let chosen = dialogs.into_iter().find_map(|dialog| dialog());
+    if chosen.is_none() {
+        tracing::error!("no dialog for files came, neither kdialog's nor the desktop's");
+        NONE_CAME.store(true, Ordering::Relaxed);
+    }
+    chosen.unwrap_or_default()
+}
+
+static NONE_CAME: AtomicBool = AtomicBool::new(false);
+
+/// What to tell the user if there should have been a dialog since the last time, and none came.
+pub(super) fn none_came() -> Option<&'static str> {
+    let none_came = NONE_CAME.swap(false, Ordering::Relaxed);
+    none_came.then(|| {
+        tr(
+            "The window for choosing a file did not open. On Linux another program shows it for \
+             BAE.\n\nInstall the package “kdialog” and try again.",
+        )
+    })
+}
+
+/// Whether rfd can show a dialog: the desktop's portal has one for files, or there is `zenity`.
+fn desktop_has_one() -> bool {
+    let nothing = || Stdio::null();
+    let portal = Command::new("dbus-send")
+        .args([
+            "--session",
+            "--print-reply",
+            "--reply-timeout=2000",
+            "--dest=org.freedesktop.portal.Desktop",
+            "/org/freedesktop/portal/desktop",
+            "org.freedesktop.DBus.Properties.Get",
+            "string:org.freedesktop.portal.FileChooser",
+            "string:version",
+        ])
+        .stdin(nothing())
+        .stdout(nothing())
+        .stderr(nothing())
+        .status();
+    // (Without `dbus-send` nobody knows.)
+    portal.map_or(true, |ended| ended.success()) || is_installed("zenity")
+}
+
+fn is_installed(program: &str) -> bool {
+    let folders = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&folders).any(|folder| folder.join(program).is_file())
 }
 
 /// Whether the portal's dialog would be a window of Wayland's in front of one `of_x11`, on a
@@ -302,9 +369,8 @@ fn in_a_line(text: &str) -> String {
     text.replace(char::is_control, " ")
 }
 
-/// Runs `command`, which goes through XWayland and ends with BAE: how it ended, what it said and
-/// what it complained about. One whose dialog does not come (`is_there`, asked with the number of
-/// its process) is ended.
+/// Runs `command`, which ends with BAE: how it ended, what it said and what it complained about.
+/// One whose dialog does not come (`is_there`, asked with the number of its process) is ended.
 fn run(
     mut command: Command,
     comes_within: Duration,
@@ -314,7 +380,6 @@ fn run(
     // say) has what the dialog has open, and the end of a pipe would never come.
     let (mut said, mut complained) = (note()?, note()?);
     command
-        .env("QT_QPA_PLATFORM", "xcb")
         // BAE's own libraries are not KDE's, and what it was started with is long used up.
         .env_remove("LD_LIBRARY_PATH")
         .env_remove("DESKTOP_STARTUP_ID")
@@ -864,9 +929,46 @@ mod tests {
             libc::sigfillset(&mut all);
             libc::pthread_sigmask(libc::SIG_BLOCK, &all, std::ptr::null_mut());
         }
-        let (_, said, _) = run(Command::new(program), COMES_WITHIN, |_| true).unwrap();
-        let said = String::from_utf8(said).unwrap();
-        assert_eq!(said, "SigBlk:\t0000000000000000\nxcb\n");
+        let says = |dialog: FileDialog| {
+            let command = dialog.command(program.as_os_str(), Wanted::File, folder.path());
+            let (_, said, _) = run(command, COMES_WITHIN, |_| true).unwrap();
+            String::from_utf8(said).unwrap()
+        };
+        assert_eq!(says(a_dialog()), "SigBlk:\t0000000000000000\nxcb\n");
+        // One that belongs to no window of X11's goes the way of the desktop.
+        let desktops = std::env::var("QT_QPA_PLATFORM").unwrap_or_default();
+        let said = format!("SigBlk:\t0000000000000000\n{desktops}\n");
+        assert_eq!(says(FileDialog::new()), said);
+    }
+
+    /// A command after which nothing happened looked like a fault of BAE's.
+    #[test]
+    fn if_no_dialog_comes_the_other_is_tried_and_then_bae_says_it() {
+        let chosen = vec![PathBuf::from("/home/me/a.mov")];
+        let asked = Cell::new(0);
+        let ask = |answer: &Option<Vec<PathBuf>>| {
+            asked.set(asked.get() + 1);
+            answer.clone()
+        };
+        let first = |answers: [Option<Vec<PathBuf>>; 2]| {
+            asked.set(0);
+            let [one, other] = &answers;
+            let chosen = first_to_come([&|| ask(one), &|| ask(other)]);
+            (chosen, asked.get(), none_came().is_some())
+        };
+        let file = || Some(chosen.clone());
+        assert_eq!(first([file(), None]), (chosen.clone(), 1, false));
+        assert_eq!(first([None, file()]), (chosen.clone(), 2, false));
+        // Closed by the user: no other one.
+        assert_eq!(first([Some(Vec::new()), file()]), (Vec::new(), 1, false));
+        assert_eq!(first([None, None]), (Vec::new(), 2, true));
+        assert_eq!(none_came(), None, "said once");
+    }
+
+    #[test]
+    fn a_program_is_looked_for_where_programs_are() {
+        assert!(is_installed("sh") && !is_installed("no such program"));
+        assert!(!is_installed(""), "a folder is none");
     }
 
     #[test]
@@ -901,7 +1003,7 @@ mod tests {
 
         // So it is with the portal's, which finds its last folder itself.
         let portals = |asked: &Path| {
-            let dialog = a_dialog().set_directory(asked).by_the_portal();
+            let dialog = a_dialog().set_directory(asked).for_the_portal();
             format!("{dialog:?}")
         };
         let what_is_left = format!("starting_directory: Some({given:?})");

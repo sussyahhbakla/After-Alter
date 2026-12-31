@@ -543,6 +543,12 @@ const ZH: &[(&str, &str)] = &[
     // Dialogs for files on Linux, where nothing else says it.
     ("Open", "打开"),
     ("Select Folder", "选择文件夹"),
+    (
+        "The window for choosing a file did not open. On Linux another program shows it for \
+         BAE.\n\nInstall the package “kdialog” and try again.",
+        "选择文件的窗口没有打开。在 Linux 上，它由另一个程序为 BAE 显示。\n\n\
+         请安装软件包“kdialog”，然后重试。",
+    ),
     ("BAE Project", "BAE 项目"),
     // Windows Explorer: the default verb of `.bae` project folders.
     ("Open in BAE", "用 BAE 打开"),
