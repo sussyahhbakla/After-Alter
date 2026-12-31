@@ -7,6 +7,8 @@
 //   average, halve       the frames on a small grid, in light
 //   pair, gate           what the motion is looked for in (`flow.wgsl`)
 //   agree, sum, solve    the motion as smooth fields, without what is odd
+//   trace, stroke        the smear, now that a sharp frame lies on this one
+//   calm, nudge, settle  the motion once more, by the frames themselves
 //   bring, lows, even, judge, soften     where the other frame fits
 //   lights, gains        how much brighter this frame is there
 //   mend                 the frame
@@ -60,12 +62,16 @@ struct Deblur {
 // 1: how much more light this frame has than those two (xy), what
 // its brightness is evened out with: mean (z) and stretch (w).
 // Then the smear of each of its fields (the tensor of a line, pixels squared)
-// and whether there is anything to mend in it (w), and what is known of the
-// fields of motion, for one frame that mends and then the other.
+// and whether there is anything to mend in it (w), what `trace` sums up for
+// them, and what is known of the fields of motion: for one frame that mends
+// and then the other.
 const SMEARS: i32 = 2;
-const MOTIONS: i32 = 66;
+const TRACES: i32 = 66;
+const MOTIONS: i32 = 578;
 const PER_FIELD: i32 = 12;
-// In a field: sums (3), wide motion (2), motion (2), and:
+// In a field: sums (3), wide motion (2), motion (2), and (`BOTH` in the place
+// of the sums, which are done with by then):
+const BOTH: i32 = 0;
 const LOW: i32 = 7;
 const EVEN: i32 = 8;
 const LIGHT: i32 = 9;
@@ -467,8 +473,8 @@ fn smear_in(p: vec2f) -> vec4f {
     return t;
 }
 // The smear there as a line (pixels).
-fn smear_at(p: vec2f) -> vec2f {
-    let t = smear_in(p).xyz;
+fn smear_at(p: vec2f) -> vec2f { return line_of(smear_in(p).xyz); }
+fn line_of(t: vec3f) -> vec2f {
     let half = 0.5 * (t.x - t.z);
     let e = sqrt(half * half + t.y * t.y);
     let l = sqrt(max(0.5 * (t.x + t.z) + e, 0.0));
@@ -528,14 +534,36 @@ fn small(part: i32, q: vec2f, size: vec2i) -> vec4f {
         mix(textureLoad(t0, o + vec2i(i.x, j.y), 0), textureLoad(t0, o + j, 0), f.x),
         f.y);
 }
-// The same smeared along `m` (cells).
-fn smeared(part: i32, q: vec2f, m: vec2f, size: vec2i) -> vec4f {
-    const TAPS: i32 = 16;
+fn cubic(x: f32) -> vec4f {
+    let x2 = x * x;
+    let x3 = x2 * x;
+    return 0.5 * vec4f(-x + 2.0 * x2 - x3, 2.0 - 5.0 * x2 + 3.0 * x3, x + 4.0 * x2 - 3.0 * x3, x3 - x2);
+}
+// The same, as sharp as it is.
+fn small_sharp(part: i32, q: vec2f, size: vec2i) -> vec4f {
+    let s = q - 0.5;
+    let i = vec2i(floor(s)) - 1;
+    let wx = cubic(fract(s.x));
+    let wy = cubic(fract(s.y));
     var sum = vec4f(0.0);
-    for (var i = 0; i < TAPS; i++) {
-        sum += small(part, q + m * ((f32(i) + 0.5) / f32(TAPS) - 0.5), size);
+    for (var y = 0; y < 4; y++) {
+        for (var x = 0; x < 4; x++) {
+            let p = clamp(i + vec2i(x, y), vec2i(0), size - 1);
+            sum += wx[x] * wy[y] * textureLoad(t0, p + vec2i(part * size.x, 0), 0);
+        }
     }
-    return sum / f32(TAPS);
+    return sum;
+}
+// The same smeared along `m` (cells). A long smear hides how it was sampled.
+fn smeared(part: i32, q: vec2f, m: vec2f, size: vec2i) -> vec4f {
+    let long = dot(m, m) > 64.0;
+    let taps = select(8, 16, long);
+    var sum = vec4f(0.0);
+    for (var i = 0; i < taps; i++) {
+        let at = q + m * ((f32(i) + 0.5) / f32(taps) - 0.5);
+        if long { sum += small(part, at, size); } else { sum += small_sharp(part, at, size); }
+    }
+    return max(sum / f32(taps), vec4f(0.0));
 }
 
 // What is behind an outline: something it stands out against.
@@ -543,6 +571,14 @@ fn behind() -> f32 { return select(1.0, 0.0, state[1].z > 0.5); }
 
 // The brightness of this frame (x) and of the other one, smeared like it (y),
 // both evened out; how much there is of both (z).
+fn even_lights(source: i32, mine: vec4f, other: vec4f) -> vec3f {
+    let hollow = state[0].w;
+    let ground = mix(state[1].z, behind(), hollow);
+    let v = vec2f(fx_luma(seen(mine, 1.0)), fx_luma(seen(other, state[1][source])));
+    let over = mix(vec2f(ground), v, vec2f(mine.a, mix(mine.a, other.a, hollow)));
+    let there = mix(min(mine.a, other.a), 1.0, hollow);
+    return vec3f((over - state[1].z) * state[1].w, there);
+}
 @compute @workgroup_size(8, 8)
 fn pair(@builtin(global_invocation_id) id: vec3u) {
     let size = u.grid.zw;
@@ -554,14 +590,8 @@ fn pair(@builtin(global_invocation_id) id: vec3u) {
     }
     let q = vec2f(id.xy) + 0.5;
     let m = smear_at(q * f32(u.steps.y)) / f32(u.steps.y);
-    let a = textureLoad(t0, id.xy, 0);
-    let b = smeared(1 + source, q, m, size);
-    let hollow = state[0].w;
-    let ground = mix(state[1].z, behind(), hollow);
-    let v = vec2f(fx_luma(seen(a, 1.0)), fx_luma(seen(b, state[1][source])));
-    let over = mix(vec2f(ground), v, vec2f(a.a, mix(a.a, b.a, hollow)));
-    let there = mix(min(a.a, b.a), 1.0, hollow);
-    textureStore(out, id.xy, vec4f((over - state[1].z) * state[1].w + 0.5, there, 1.0));
+    let v = even_lights(source, textureLoad(t0, id.xy, 0), smeared(1 + source, q, m, size));
+    textureStore(out, id.xy, vec4f(v.xy + 0.5, v.z, 1.0));
 }
 
 // How finely the motion is looked for, in squares of 8 cells: what is smeared
@@ -739,11 +769,227 @@ fn solve(@builtin(global_invocation_id) id: vec3u) {
     state[to + 1] = vec4f(y, 0.0, 0.0);
 }
 
+// ---- Smear and motion once more ----
+
+// The smear so far is a guess from how flat the edges are, and the vectors of
+// the flow are good to a part of a cell. With the sharp frame in its place the
+// pictures tell both better.
+
+// How the difference of the frames changes with the smear, over a field of
+// the smear and half of those around it (one workgroup a field), and how much
+// the two are alike.
+@compute @workgroup_size(8, 8)
+fn trace(
+    @builtin(workgroup_id) group: vec3u,
+    @builtin(local_invocation_id) l: vec3u,
+    @builtin(local_invocation_index) i: u32,
+) {
+    let at = vec2i(group.xy);
+    let source = i32(u.flags.y);
+    let size = u.grid.xy;
+    let go = state[0][source + 1] > 0.0 && all(at < u.fields.zw);
+    let wide = vec2f(size) / vec2f(u.fields.zw);
+    let middle = (vec2f(at) + 0.5) * wide;
+    let line = line_of(state[SMEARS + 8 * at.y + at.x].xyz);
+    // A few hundred cells tell enough.
+    let every = max(1, i32(min(wide.x, wide.y)) / 9);
+    let corner = vec2i(floor(middle - wide));
+    let turns = vec2i(ceil(2.0 * wide)) / (8 * every) + 1;
+    var sums: array<vec4f, 4>;
+    for (var k = 0; go && k < turns.x * turns.y; k++) {
+        let cell = corner + every * (vec2i(l.xy) + 8 * vec2i(k % turns.x, k / turns.x));
+        let near = 1.0 - abs(vec2f(cell) + 0.5 - middle) / wide;
+        if any(near <= vec2f(0.0)) || any(cell < vec2i(0)) || any(cell >= size) { continue; }
+        let p = (vec2f(cell) + 0.5) * f32(u.steps.x);
+        let q = (p + motion(source, 1, p / field_size())) / f32(u.steps.x);
+        var m = smear_at(p) / f32(u.steps.x);
+        if dot(m, line) < 0.0 { m = -m; }
+        let reach = 0.5 * abs(m) + 1.0;
+        if any(q < reach) || any(q > vec2f(size) - reach) { continue; }
+        let mine = textureLoad(t0, cell, 0);
+        let v = even_lights(source, mine, smeared(1 + source, q, m, size));
+        let h = max(0.1 * length(m), 0.7);
+        var d = vec2f(0.0);
+        for (var s = 0; s < 4; s++) {
+            let way = select(vec2f(0.0, 1.0), vec2f(1.0, 0.0), s < 2) * f32(1 - 2 * (s % 2));
+            let to = even_lights(source, mine, smeared(1 + source, q, m + h * way, size));
+            d += to.y * way / (2.0 * h);
+        }
+        // What differs much is something else.
+        let e = v.x - v.y;
+        let odd = 1.0 + e * e / (0.15 * 0.15);
+        let all = near.x * near.y * v.z;
+        let w = all / (odd * odd);
+        sums[0] += w * vec4f(d.x * d.x, d.x * d.y, d.y * d.y, 1.0);
+        sums[1] += w * vec4f(d, d * e);
+        sums[2] += all * vec4f(v.xy, v.xy * v.xy);
+        sums[3] += vec4f(all * v.x * v.y, all, w * e, 0.0);
+    }
+    for (var s = 0; s < 4; s++) { parts[s][i] = sums[s]; }
+    workgroupBarrier();
+    if i < 4u && all(at < u.fields.zw) { state[tracing(source, at) + i32(i)] = summed(i); }
+}
+fn tracing(source: i32, at: vec2i) -> i32 {
+    return TRACES + 4 * (64 * source + 8 * at.y + at.x);
+}
+
+// Whether two pictures show the same (0 to 1), from the sums of their
+// brightness and its square, of the product, and what these count.
+fn alike(each: vec4f, product: f32, count: f32) -> f32 {
+    let n = max(count, 1e-3);
+    let own = max(each.zw - each.xy * each.xy / n, vec2f(1e-5 * n));
+    return smoothstep(0.6, 0.85, (product - each.x * each.y / n) / sqrt(own.x * own.y));
+}
+
+// The smear of a field moves a step to where the frames differ least.
+@compute @workgroup_size(8, 8)
+fn stroke(@builtin(global_invocation_id) id: vec3u) {
+    let at = vec2i(id.xy);
+    if any(at >= u.fields.zw) || state[0].x <= 0.0 { return; }
+    var g = vec3f(0.0);
+    var e = vec2f(0.0);
+    var n = 0.0;
+    for (var source = 0; source < 2; source++) {
+        let o = tracing(source, at);
+        let a = state[o];
+        let b = state[o + 1];
+        let c = state[o + 2];
+        let d = state[o + 3];
+        if a.w <= 0.0 { continue; }
+        // (A frame of another shot tells nothing.)
+        let w = alike(c, d.x, d.y);
+        // (Without what is brighter all over.)
+        g += w * (a.xyz - vec3f(b.x * b.x, b.x * b.y, b.y * b.y) / a.w);
+        e += w * (b.zw - b.xy * d.z / a.w);
+        n += w * a.w;
+    }
+    if n < 0.1 { return; }
+    let calm = 0.02 * (g.x + g.z) + 1e-5 * n;
+    let xx = g.x + calm;
+    let yy = g.z + calm;
+    var d = vec2f(yy * e.x - g.y * e.y, xx * e.y - g.y * e.x) / (xx * yy - g.y * g.y);
+    let k = SMEARS + 8 * at.y + at.x;
+    var m = line_of(state[k].xyz) / f32(u.steps.x);
+    d *= min(1.0, max(0.3 * length(m), 0.5) / max(length(d), 1e-6));
+    m = (m + d) * f32(u.steps.x);
+    state[k] = vec4f(m.x * m.x, m.x * m.y, m.y * m.y, state[k].w);
+}
+
+// What `pair` drew, a little softer: slopes that lead somewhere.
+@compute @workgroup_size(8, 8)
+fn calm(@builtin(global_invocation_id) id: vec3u) {
+    let size = u.grid.zw;
+    let cell = vec2i(id.xy);
+    if any(cell >= size) || state[0].x <= 0.0 { return; }
+    var sum = vec4f(0.0);
+    for (var y = -2; y <= 2; y++) {
+        for (var x = -2; x <= 2; x++) {
+            let c = textureLoad(t0, clamp(cell + vec2i(x, y), vec2i(0), size - 1), 0);
+            sum += exp(-0.5 * f32(x * x + y * y)) * vec4f(c.xyz, 1.0);
+        }
+    }
+    textureStore(out, cell, vec4f(sum.xyz / sum.w, 1.0));
+}
+
+// The other frame of that at `q` (cells): its brightness, the slope there, and
+// how much there is.
+fn calm_at(q: vec2f, size: vec2i) -> vec4f {
+    let s = q - 0.5;
+    let i = vec2i(floor(s)) - 1;
+    let f = fract(s);
+    let wx = cubic(f.x);
+    let wy = cubic(f.y);
+    let dx = cubic_slope(f.x);
+    let dy = cubic_slope(f.y);
+    var sum = vec3f(0.0);
+    var there = 1.0;
+    for (var y = 0; y < 4; y++) {
+        for (var x = 0; x < 4; x++) {
+            let c = textureLoad(t0, clamp(i + vec2i(x, y), vec2i(0), size - 1), 0);
+            sum += c.y * vec3f(wx[x] * wy[y], dx[x] * wy[y], wx[x] * dy[y]);
+            there = min(there, c.z);
+        }
+    }
+    return vec4f(sum, there);
+}
+fn cubic_slope(x: f32) -> vec4f {
+    let x2 = x * x;
+    return 0.5 * vec4f(-1.0 + 4.0 * x - 3.0 * x2, -10.0 * x + 9.0 * x2, 1.0 + 8.0 * x - 9.0 * x2, 3.0 * x2 - 2.0 * x);
+}
+
+// What the frames themselves say of a field's motion. (One workgroup a field.)
+@compute @workgroup_size(8, 8)
+fn nudge(
+    @builtin(workgroup_id) group: vec3u,
+    @builtin(local_invocation_id) l: vec3u,
+    @builtin(local_invocation_index) i: u32,
+) {
+    let at = vec2i(group.xy);
+    let source = i32(u.flags.y);
+    let size = u.grid.zw;
+    let step = f32(u.steps.y);
+    let n = u.steps.z / 8;
+    let go = state[0].x > 0.0 && all(at < u.fields.xy);
+    var a = vec4f(0.0);
+    var b = vec4f(0.0);
+    var c = vec4f(0.0);
+    for (var k = 0; go && k < n * n; k++) {
+        let cell = u.steps.z * at + n * vec2i(l.xy) + vec2i(k % n, k / n);
+        if any(cell < vec2i(1)) || any(cell >= size - 1) { continue; }
+        let by = motion(source, 1, (vec2f(cell) + 0.5) / f32(u.steps.z));
+        let q = vec2f(cell) + 0.5 + by / step;
+        if any(q < vec2f(1.5)) || any(q > vec2f(size) - 1.5) { continue; }
+        let mine = textureLoad(t0, cell, 0);
+        let other = calm_at(q, size);
+        // What moves on its own does not count.
+        let off = (load_flow_in(t1, cell, vec2i(0), size) - by) / step;
+        let odd = 1.0 + dot(off, off);
+        let w = min(mine.z, other.w) / (odd * odd);
+        let g = 0.5 * other.yz + 0.25 * vec2f(
+            level(cell + vec2i(1, 0)) - level(cell - vec2i(1, 0)),
+            level(cell + vec2i(0, 1)) - level(cell - vec2i(0, 1)));
+        let e = mine.x - other.x;
+        a += w * vec4f(g.x * g.x, g.x * g.y, g.y * g.y, 1.0);
+        b += w * vec4f(g, g * e);
+        c.x += w * e;
+    }
+    parts[0][i] = a;
+    parts[1][i] = b;
+    parts[2][i] = c;
+    workgroupBarrier();
+    if go && i < 3u { state[field(source, at) + i32(i)] = summed(i); }
+}
+
+// How far a field moves for that, going by those up to `sigma` around it. The
+// less they say, the more it moves as `others`.
+fn step_of(source: i32, at: vec2i, sigma: f32, lean: f32, others: vec2f) -> vec2f {
+    let a = around(source, at, 0, sigma);
+    let b = around(source, at, 1, sigma);
+    let c = around(source, at, 2, sigma);
+    let n = max(a.w, 1e-3);
+    let g = a.xyz - vec3f(b.x * b.x, b.x * b.y, b.y * b.y) / n;
+    let calm = 0.02 * (g.x + g.z) + lean * f32(u.steps.z * u.steps.z);
+    let e = b.zw - b.xy * c.x / n + calm * others;
+    let xx = g.x + calm;
+    let yy = g.z + calm;
+    let d = vec2f(yy * e.x - g.y * e.y, xx * e.y - g.y * e.x) / (xx * yy - g.y * g.y);
+    return clamp(d, vec2f(-1.0), vec2f(1.0));
+}
+@compute @workgroup_size(8, 8)
+fn settle(@builtin(global_invocation_id) id: vec3u) {
+    let at = vec2i(id.xy);
+    if any(at >= u.fields.xy) || state[0].x <= 0.0 { return; }
+    let source = i32(u.flags.y);
+    let wide = step_of(source, at, 3.0, 1e-5, vec2f(0.0));
+    let d = step_of(source, at, 1.0, 1e-4, wide);
+    state[field(source, at) + 5] += vec4f(d * f32(u.steps.y), 0.0, 0.0);
+}
+
 // ---- Where it fits ----
 
-// The other frame brought here: its colours (left), and to the right how far
-// they are from this frame's when they are smeared like it; how much of it
-// there is in both.
+// The other frame brought here: its colours and how much of it there is
+// (left), and to the right how far this frame's are from them when they are
+// smeared like it, and this frame's brightness.
 @compute @workgroup_size(8, 8)
 fn bring(@builtin(global_invocation_id) id: vec3u) {
     let size = u.grid.xy;
@@ -777,11 +1023,12 @@ fn bring(@builtin(global_invocation_id) id: vec3u) {
     let here = mix(ground, seen(a, 1.0), a.a);
     let other = mix(ground, seen(b, gain), mix(a.a, b.a, hollow));
     textureStore(out, cell, vec4f(seen(sharp, gain), there));
-    textureStore(out, right, vec4f(here - other, there));
+    textureStore(out, right, vec4f(here - other, fx_luma(here)));
 }
 
 // That difference over a field of motion, and around it: what is smooth in it
-// is a change of the light, no wrong place.
+// is a change of the light, no wrong place. And whether both show the same
+// there: where a frame of another shot is smeared as far, hardly a cell tells.
 @compute @workgroup_size(8, 8)
 fn lows(
     @builtin(workgroup_id) group: vec3u,
@@ -792,13 +1039,23 @@ fn lows(
     let go = state[0].x > 0.0 && all(at < u.fields.xy);
     let cell = 8 * at + vec2i(l.xy);
     var c = vec4f(0.0);
+    var each = vec4f(0.0);
+    var product = 0.0;
     if go && all(cell < u.grid.xy) {
-        c = textureLoad(t0, cell + vec2i(u.grid.x, 0), 0);
-        c = vec4f(c.rgb * c.a, c.a);
+        let there = textureLoad(t0, cell, 0).a;
+        let d = textureLoad(t0, cell + vec2i(u.grid.x, 0), 0);
+        let v = (vec2f(d.a, d.a - fx_luma(d.rgb)) - state[1].z) * state[1].w;
+        c = there * vec4f(d.rgb, 1.0);
+        each = there * vec4f(v, v * v);
+        product = there * v.x * v.y;
     }
-    parts[0][i] = c;
+    parts[0][i] = each;
+    parts[1][i] = vec4f(product, 0.0, 0.0, 0.0);
+    parts[2][i] = c;
     workgroupBarrier();
-    if go && i == 0u { state[field(i32(u.flags.y), at) + LOW] = summed(0u); }
+    if go && i < 3u {
+        state[field(i32(u.flags.y), at) + select(BOTH + i32(i), LOW, i == 2u)] = summed(i);
+    }
 }
 
 // What `which` holds in the fields around, the nearer the more.
@@ -820,7 +1077,11 @@ fn even(@builtin(global_invocation_id) id: vec3u) {
     if any(at >= u.fields.xy) || state[0].x <= 0.0 { return; }
     let source = i32(u.flags.y);
     let c = around(source, at, LOW, 1.0);
-    state[field(source, at) + EVEN] = vec4f(c.rgb / max(c.a, 1e-3), 0.0);
+    let same = alike(
+        around(source, at, BOTH, 1.5),
+        around(source, at, BOTH + 1, 1.5).x,
+        around(source, at, LOW, 1.5).a);
+    state[field(source, at) + EVEN] = vec4f(c.rgb / max(c.a, 1e-3), same);
 }
 
 // `which` of the fields at `p` (fields).
@@ -836,7 +1097,7 @@ fn between_fields(source: i32, which: i32, p: vec2f) -> vec4f {
 }
 
 // How far the other frame can be trusted in a cell: it differs by less than a
-// part of the contrast there.
+// part of the contrast there, and shows the same around it.
 @compute @workgroup_size(8, 8)
 fn judge(@builtin(global_invocation_id) id: vec3u) {
     let size = u.grid.xy;
@@ -847,7 +1108,7 @@ fn judge(@builtin(global_invocation_id) id: vec3u) {
         textureStore(out, cell, vec4f(0.0));
         return;
     }
-    let low = between_fields(i32(u.flags.y), EVEN, (vec2f(cell) + 0.5) / 8.0).rgb;
+    let region = between_fields(i32(u.flags.y), EVEN, (vec2f(cell) + 0.5) / 8.0);
     var off = vec2f(0.0);
     var mean = vec4f(0.0);
     var square = 0.0;
@@ -862,8 +1123,8 @@ fn judge(@builtin(global_invocation_id) id: vec3u) {
             square += w * dot(c.rgb, c.rgb);
             if max(abs(x), abs(y)) <= 4 {
                 let d = textureLoad(t0, p + vec2i(size.x, 0), 0);
-                let e = d.rgb - low;
-                off += d.a * exp(-r / 4.5) * vec2f(dot(e, e), 1.0);
+                let e = d.rgb - region.rgb;
+                off += c.a * exp(-r / 4.5) * vec2f(dot(e, e), 1.0);
             }
         }
     }
@@ -873,7 +1134,7 @@ fn judge(@builtin(global_invocation_id) id: vec3u) {
     // (What is smeared far was not smeared along quite a straight line.)
     let far = length(smear_at((vec2f(cell) + 0.5) * f32(u.steps.x))) / f32(u.steps.x);
     let limit = 0.02 + 0.25 * contrast * (1.0 + 0.6 * saturate((far - 4.0) / 8.0));
-    let trust = 1.0 - smoothstep(limit, 2.0 * limit, wrong);
+    let trust = region.a * (1.0 - smoothstep(limit, 2.0 * limit, wrong));
     textureStore(out, cell, vec4f(trust, there, 0.0, 0.0));
 }
 
@@ -948,13 +1209,11 @@ fn gains(@builtin(global_invocation_id) id: vec3u) {
 
 // ---- The frame ----
 
-fn cubic(x: f32) -> vec4f {
-    let x2 = x * x;
-    let x3 = x2 * x;
-    return 0.5 * vec4f(-x + 2.0 * x2 - x3, 2.0 - 5.0 * x2 + 3.0 * x3, x + 4.0 * x2 - 3.0 * x3, x3 - x2);
+// (Infinity less infinity is no number.)
+fn finite(c: vec4f) -> vec4f { return clamp(c, vec4f(-1e30), vec4f(1e30)); }
+fn within(k: i32, p: vec2i) -> vec4f {
+    return finite(frame(k, clamp(p, vec2i(0), u.area.zw - 1)));
 }
-
-fn within(k: i32, p: vec2i) -> vec4f { return frame(k, clamp(p, vec2i(0), u.area.zw - 1)); }
 
 // Frame `k` at `p` (pixels), as sharp as it is, without overshoot.
 fn sharp_at(k: i32, p: vec2f) -> vec4f {
@@ -1025,7 +1284,7 @@ fn mend(@builtin(global_invocation_id) id: vec3u) {
         let alpha = mix(own.a, c.a, state[0].w);
         let gain = between_fields(source, GAIN, p / field_size()).rgb;
         let brought = rgb / max(c.a, 1e-6) * gain * alpha;
-        change += weight * (vec4f(brought, alpha) - own);
+        change += weight * (vec4f(brought, alpha) - finite(own));
     }
     let how = select(u.flags.z, u.flags.w, all(change == vec4f(0.0)));
     textureStore(out, id.xy, fx_stored(own + change, how));

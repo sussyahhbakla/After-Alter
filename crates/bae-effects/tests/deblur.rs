@@ -277,6 +277,37 @@ fn what_moves_on_its_own_leaves_no_ghost() {
     }
 }
 
+/// A cut right beside the jolted frame: only the frames of its own shot mend it.
+#[test]
+fn nothing_comes_from_another_shot() {
+    if context().is_none() {
+        return;
+    }
+    let other = |t: usize| {
+        let c = Camera::at(-60., 70. + 2. * t as f64);
+        scene().shot(SIZE, [c, c], nothing)
+    };
+    for (what, jolt, better) in [("large", LARGE, 2.7), ("middle", MIDDLE, 3.)] {
+        for before in [true, false] {
+            let mut clip = pan(5);
+            let truth = std::mem::replace(&mut clip[2], jolted(2, jolt));
+            let own = clip.clone();
+            let foreign = if before { 0..2 } else { 3..5 };
+            foreign.for_each(|t| clip[t] = other(t));
+            let got = draw(&clip, 2, vec![], PLAIN);
+            eprint!("{what}, a cut before it {before}: ");
+            assert!(nearer(&clip[2], &got, &truth, 40) > better);
+            // As at an end of the layer, where these frames are missing.
+            let (from, to) = if before { (2, 5) } else { (0, 3) };
+            let alone = draw(&own[from..to], 2 - from, vec![], PLAIN);
+            assert!(
+                apart(&got, &alone, 0) < 0.1 * apart(&clip[2], &truth, 0),
+                "something of the other shot shows"
+            );
+        }
+    }
+}
+
 /// Jolts that last: 5 frames mend two smeared ones in a row, 7 mend three, 9 four.
 #[test]
 fn blur_duration_is_how_long_a_jolt_may_last() {
