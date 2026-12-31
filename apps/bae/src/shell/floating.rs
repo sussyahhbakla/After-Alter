@@ -85,21 +85,28 @@ mod tool_window {
 /// `BAE_NATIVE_FLOATING=0` or `=1` takes precedence over Preferences ▸ Appearance.
 pub(super) fn enabled(prefs: &bae_prefs::Preferences) -> bool {
     let asked = std::env::var_os("BAE_NATIVE_FLOATING").map(|v| v != "0");
-    as_preferred(prefs, asked)
+    #[cfg(target_os = "linux")]
+    let wayland = super::window_system::is_wayland();
+    #[cfg(not(target_os = "linux"))]
+    let wayland = false;
+    as_preferred(prefs, asked, wayland)
 }
 
-fn as_preferred(prefs: &bae_prefs::Preferences, asked: Option<bool>) -> bool {
-    asked.unwrap_or_else(|| prefs.bool(bae_prefs::keys::FLOATING_WINDOWS))
+/// On Wayland such a window can be dragged but not docked again: nobody says where it is.
+fn as_preferred(prefs: &bae_prefs::Preferences, asked: Option<bool>, wayland: bool) -> bool {
+    asked.unwrap_or_else(|| !wayland && prefs.bool(bae_prefs::keys::FLOATING_WINDOWS))
 }
 
 #[test]
 fn floating_windows_follow_the_preference_and_recovery_override_on_any_display() {
     let mut prefs = bae_prefs::Preferences::default();
-    assert!(as_preferred(&prefs, None));
-    assert!(!as_preferred(&prefs, Some(false)));
+    assert!(as_preferred(&prefs, None, false));
+    assert!(!as_preferred(&prefs, Some(false), false));
+    assert!(!as_preferred(&prefs, None, true));
+    assert!(as_preferred(&prefs, Some(true), true));
     prefs.set(bae_prefs::keys::FLOATING_WINDOWS, false);
-    assert!(!as_preferred(&prefs, None));
-    assert!(as_preferred(&prefs, Some(true)));
+    assert!(!as_preferred(&prefs, None, false));
+    assert!(as_preferred(&prefs, Some(true), false));
 }
 
 /// How many pixels a unit of the desktop is, in which the dock has the places of windows and

@@ -76,6 +76,10 @@ mod win_save;
 #[cfg(windows)]
 mod win_stuck;
 mod window_state;
+#[cfg(target_os = "linux")]
+pub(crate) mod window_system;
+#[cfg(target_os = "linux")]
+mod x11;
 
 #[cfg(any(target_os = "macos", windows))]
 pub(crate) use dialogs::in_a_window;
@@ -548,6 +552,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         use winit::platform::windows::EventLoopBuilderExtWindows as _;
         builder.with_msg_hook(win_keys::hook());
     }
+    #[cfg(target_os = "linux")]
+    window_system::choose(&mut builder, &prefs.current());
     let event_loop = match builder.build() {
         Ok(event_loop) => event_loop,
         Err(error) => {
@@ -559,6 +565,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             return ExitCode::FAILURE;
         }
     };
+    #[cfg(target_os = "linux")]
+    window_system::chosen(&event_loop);
     let proxy = event_loop.create_proxy();
     #[cfg(any(target_os = "macos", windows))]
     {
