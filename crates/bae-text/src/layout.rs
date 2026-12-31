@@ -34,7 +34,7 @@ use rustc_hash::{FxHashMap, FxHasher};
 use skrifa::instance::{LocationRef, NormalizedCoord, Size};
 use skrifa::{GlyphId, MetadataProvider};
 
-use crate::fonts::{FontFace, FontMatch, FontSystem, OwnGlyphs};
+use crate::fonts::{FontFace, FontMatch, FontSystem, OwnGlyphs, StandIn};
 
 /// Auto leading: 120 % of the font size (AE-TXT-020).
 pub const AUTO_LEADING: f64 = 1.2;
@@ -50,7 +50,7 @@ pub const FAUX_ITALIC_DEGREES: f64 = 10.0;
 const SCRIPT_SIZE: f64 = 0.583;
 const SCRIPT_SHIFT: f64 = 0.333;
 /// Small capitals made from capitals (AE 26.2.1).
-const SMALL_CAPS_SIZE: f64 = 0.7;
+pub(crate) const SMALL_CAPS_SIZE: f64 = 0.7;
 
 /// Paragraph justification (AE-TXT-028).
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -1267,12 +1267,13 @@ pub(crate) fn shape_text_varied(
 
 /// `doc` in the fonts and faux styles it is drawn with (AE 26.2): a font that is not installed and is
 /// for Chinese or Korean, says its project, is After Effects' for that script, Latin letters and all.
+/// On Linux it is the one that comes nearest to it, whatever it is for.
 fn as_drawn<'a>(fonts: &mut FontSystem, doc: &'a TextDocument) -> Cow<'a, TextDocument> {
     let mut drawn = with_faux_as_drawn(fonts, doc);
     let mut names: Vec<&str> = vec![&doc.style.font];
     names.extend(doc.runs.iter().map(|r| r.style.font.as_str()));
     names.dedup();
-    let mut others: Vec<(&str, &str)> = Vec::new();
+    let mut others: Vec<(&str, StandIn)> = Vec::new();
     for name in names {
         if !others.iter().any(|(n, _)| *n == name)
             && let Some(other) = fonts.stand_in(name)
@@ -1282,14 +1283,74 @@ fn as_drawn<'a>(fonts: &mut FontSystem, doc: &'a TextDocument) -> Cow<'a, TextDo
     }
     if !others.is_empty() {
         let drawn = drawn.to_mut();
+        if !doc.line_orientation.is_vertical() {
+            as_large(fonts, drawn, &others);
+        }
         let runs = drawn.runs.iter_mut().map(|r| &mut r.style);
         for style in std::iter::once(&mut drawn.style).chain(runs) {
             if let Some((_, other)) = others.iter().find(|(name, _)| *name == style.font) {
-                style.font = (*other).to_owned();
+                style.font.clone_from(&other.font);
+                style.faux_bold |= other.faux[0];
+                style.faux_italic |= other.faux[1];
+                style.all_caps |= other.capitals[0];
+                style.small_caps |= other.capitals[1];
             }
         }
     }
     drawn
+}
+
+/// Makes the characters that `others` stand in for as large as their missing fonts have them. What
+/// comes from yet another font stays as it is, and so do the lines and the spaces set by hand.
+fn as_large(fonts: &mut FontSystem, doc: &mut TextDocument, others: &[(&str, StandIn)]) {
+    let chars: Vec<char> = doc.text.chars().collect();
+    let starts = std::iter::once(0).chain(doc.runs.iter().map(|r| r.start));
+    let ends = doc.runs.iter().map(|r| r.start).chain([chars.len()]);
+    let mut resized = Vec::new();
+    for (start, end) in starts.zip(ends) {
+        let end = end.min(chars.len());
+        let font = &doc.style_at(start).font;
+        let other = others.iter().find(|(name, _)| name == font);
+        if let Some((_, other)) = other.filter(|(_, o)| start < end && o.size != [1.; 2])
+            && let FontMatch::Found(face) = fonts.resolve(&other.font)
+        {
+            let own = own_characters(fonts, &face, &chars, start..end);
+            resized.extend(own.into_iter().map(|range| (range, other.size)));
+        }
+    }
+    for (range, [wide, high]) in resized {
+        if range.start == 0 {
+            doc.first_kerning /= high;
+        }
+        doc.edit_styles(range, |style| {
+            let leading = style.leading.filter(|n| *n > 0.);
+            style.leading = Some(leading.unwrap_or(AUTO_LEADING * style.font_size));
+            style.font_size *= high;
+            style.horizontal_scale *= wide / high;
+            style.tracking /= wide;
+            style.kerning /= wide;
+        });
+    }
+}
+
+/// Which of `chars`, of the characters `range`, `face` has a glyph for, blanks with them.
+fn own_characters(
+    fonts: &mut FontSystem,
+    face: &FontFace,
+    chars: &[char],
+    range: Range<usize>,
+) -> Vec<Range<usize>> {
+    let text: String = chars[range.clone()].iter().collect();
+    let mut own = Vec::new();
+    let (mut from, mut byte) = (range.start, 0);
+    for other in fonts.lacked(face, &text) {
+        let at = from + text[byte..other.start].chars().count();
+        own.push(from..at);
+        (from, byte) = (at + 1, other.end);
+    }
+    own.push(from..range.end);
+    own.retain(|r| !r.is_empty());
+    own
 }
 
 /// `doc` without the faux styles After Effects 26.2 does not draw, though they
@@ -1317,22 +1378,16 @@ fn with_faux_as_drawn<'a>(fonts: &mut FontSystem, doc: &'a TextDocument) -> Cow<
         match fonts.resolve(&style.font) {
             // (After Effects has its own for emoji.)
             FontMatch::Missing if style.font == crate::named::EMOJI => {}
+            // (On Linux it is drawn as if it were there.)
+            FontMatch::Missing
+                if cfg!(target_os = "linux") && fonts.stand_in(&style.font).is_some() => {}
             FontMatch::Missing => plain.push(start..end),
             FontMatch::Found(face) if face.instance.is_some() => {
-                let text: String = chars[start..end].iter().collect();
-                let lacked = fonts.lacked(&face, &text);
-                let at = |byte: usize| start + text[..byte].chars().count();
-                let mut from = start;
-                for other in lacked {
-                    plain.push(from..at(other.start));
-                    from = at(other.end);
-                }
-                plain.push(from..end);
+                plain.extend(own_characters(fonts, &face, &chars, start..end));
             }
             FontMatch::Found(_) => {}
         }
     }
-    plain.retain(|r| !r.is_empty());
     if plain.is_empty() {
         return Cow::Borrowed(doc);
     }

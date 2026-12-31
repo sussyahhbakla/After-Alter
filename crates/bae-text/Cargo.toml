@@ -37,6 +37,11 @@ vello_cpu = { workspace = true, optional = true }
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_System_Registry"] }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+# What the user's fontconfig puts in place of missing fonts.
+fontconfig_sys.workspace = true
+tracing.workspace = true
+
 [dev-dependencies]
 png.workspace = true
 serde_json.workspace = true
