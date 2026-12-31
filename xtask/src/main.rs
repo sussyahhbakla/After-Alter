@@ -2,7 +2,8 @@
 //!
 //! - `size`:  release build of the app, size report and budget check
 //!   (`tools/size-budget/budget.toml`, ARCHITECTURE §11).
-//! - `dist`:  release build and packaging (`BAE.app` + DMG on macOS, zip on Windows).
+//! - `dist`:  release build and packaging (`BAE.app` + DMG on macOS, zip on Windows, tar.gz on
+//!   Linux; `tools/linux/package.sh` makes the package for pacman).
 //! - `bench`: workspace benchmarks (entry point for workstream 04).
 //! - `icons`: render the application icon into `assets/icons/app/`.
 //! - `market`: the signed catalog of the plug-in market, from `market/entries`.
@@ -16,6 +17,7 @@ mod bench;
 mod delta;
 mod dist;
 mod dmg;
+mod ffmpeg;
 mod icon;
 mod market;
 mod sign;
@@ -41,6 +43,7 @@ Tasks:
             --no-build          package the existing release binary, do not build
             --official          for everybody, by who publishes BAE: it updates itself
             --for-trying-updates  also one built with BAE_UPDATE_KEY or BAE_UPDATE_RELEASES
+            --without-ffmpeg    Linux: without FFmpeg's libraries, which are downloaded
   list    Write files.json into a folder that is packed otherwise (see dist)
             --check             whether packages, or what is installed, are BAE's own and complete
   bench   Run the workspace benchmarks (criterion)

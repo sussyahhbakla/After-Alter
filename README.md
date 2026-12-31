@@ -29,6 +29,11 @@ To remove the program:
 sudo pacman -R bettereffects-cachyos
 ```
 
+## How to use it
+
+[The manual](docs/user/en/index.md): installing and graphics drivers, a first project, After Effects projects and presets, effects, expressions,
+keyboard shortcuts, exporting, and what to do when something goes wrong.
+
 ## What works and what does not
 
 [docs/linux/STATUS.md](docs/linux/STATUS.md) says it honestly, point by point.
@@ -41,5 +46,4 @@ build and test, and how to make a new package for you.
 ## More
 
 - [What the original can do](README.en.md) (the pictures and numbers there are from macOS and Windows)
-- [Documentation](docs/user/README.md) (Chinese), [keyboard shortcuts](docs/user/shortcuts.md)
 - Licence: [Apache-2.0](LICENSE); the licences of what is inside: `ThirdPartyNotices/` in the installed package
