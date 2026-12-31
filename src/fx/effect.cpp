@@ -17,6 +17,7 @@ struct Pending {
   std::string note;
   uint32_t traits = 0;
   std::vector<std::pair<std::string, std::function<BlobPtr(const Blob&, const Blob&, double)>>> blends;
+  std::function<void(PropertyGroup&, int, double)> changed;
 };
 std::map<std::string, Pending, std::less<>>& pending() {
   static std::map<std::string, Pending, std::less<>> m;
@@ -110,6 +111,7 @@ class Registry {
         d.note = p.note;
         d.traits = p.traits | (p.audio && !p.render ? uint32_t(kAudioOnly) : 0u);
       }
+      if (p.changed) d.changed = p.changed;
       for (auto& [param, fn] : p.blends)
         for (auto& q : d.params)
           if (q.matchName == param) q.blend = fn;
@@ -271,6 +273,9 @@ Registrar::Registrar(const char* match, AudioFn fn, Status s, const char* note) 
 }
 Registrar::Registrar(const char* match, const char* param, std::function<BlobPtr(const Blob&, const Blob&, double)> blend) {
   pending()[match].blends.emplace_back(param, std::move(blend));
+}
+Registrar::Registrar(const char* match, std::function<void(PropertyGroup&, int, double)> changed) {
+  pending()[match].changed = std::move(changed);
 }
 
 const EffectDef* find(std::string_view m) { return registry().find(m); }

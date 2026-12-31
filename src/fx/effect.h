@@ -89,6 +89,10 @@ struct EffectDef {
   RenderFn render;
   AudioFn audio;
   uint32_t traits = kNone;
+  /// Keeps parameters in step that show one another's data: the sliders of Levels show the channel picked in its menu,
+  /// whose real values live in a custom parameter. The interface calls it after the user changed parameter `index`,
+  /// and with index 0 to refresh what the sliders show at another time or after loading. Usually empty.
+  std::function<void(PropertyGroup&, int index, double layerTime)> changed;
   Status status = Status::Stub;
   std::string note;                       // what is missing or different, for the user
   std::string plugin;                     // path of the .aex that provides it, if any
@@ -213,6 +217,8 @@ struct Registrar {
   Registrar(const char* match, AudioFn fn, Status s, const char* note = "");
   /// Interpolation of a custom data parameter between keyframes. `param` is its match name.
   Registrar(const char* match, const char* param, std::function<BlobPtr(const Blob&, const Blob&, double)> blend);
+  /// See EffectDef::changed.
+  Registrar(const char* match, std::function<void(PropertyGroup&, int, double)> changed);
 };
 #define AA_FX_CAT2(a, b) a##b
 #define AA_FX_CAT(a, b) AA_FX_CAT2(a, b)
@@ -223,6 +229,9 @@ struct Registrar {
   static const ::aa::fx::Registrar AA_FX_CAT(aaFx, __COUNTER__){match, ::aa::fx::AudioFn(fn), ::aa::fx::Status::status, __VA_ARGS__};
 #define AA_CUSTOM_BLEND(match, param, fn) \
   static const ::aa::fx::Registrar AA_FX_CAT(aaFx, __COUNTER__){match, param, fn};
+#define AA_PARAM_CHANGED(match, fn) \
+  static const ::aa::fx::Registrar AA_FX_CAT(aaFx, __COUNTER__){ \
+      match, std::function<void(::aa::PropertyGroup&, int, double)>(fn)};
 
 // --- Registry ----------------------------------------------------------------------------------------------------
 
