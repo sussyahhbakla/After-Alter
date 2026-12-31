@@ -1011,6 +1011,23 @@ fn crash_repair_options_name_a_copy_that_is_away() {
     assert!(button(&h, "Open Project").is_none() && button(&h, "Continue").is_some());
 }
 
+/// The start said that the folder of a copy is not there. The user connects its disk and opens the
+/// project in the file manager: only the question about the copy is there then.
+#[test]
+fn a_message_that_does_not_hold_any_more_goes() {
+    use crate::autosave::{LeftBy, Offer};
+    let copy = std::path::PathBuf::from("/run/media/me/DATA/BAE Auto-Save/Shots auto-save 1.bae");
+    let mut g = Gui::new();
+    g.workspace.alert(Offer::NotThere(copy.clone()).alert());
+    let question = Offer::Copy(copy.clone(), LeftBy::Closed).alert();
+    g.workspace.alert(question.clone());
+    let said = |g: &Gui| g.workspace.current_alert().cloned();
+    assert_ne!(said(&g), Some(question.alert.clone()));
+    let not_there = Offer::NotThere(copy).alert();
+    g.workspace.take_back(&not_there.alert);
+    assert_eq!(said(&g), Some(question.alert));
+}
+
 #[test]
 fn crash_repair_options_start_in_safe_mode() {
     let mut h = after_crash(None);

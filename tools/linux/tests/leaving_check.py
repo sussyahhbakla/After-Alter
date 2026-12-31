@@ -334,6 +334,11 @@ def crash(desk):
     step("it is told as one", "last-crash.txt" in desk.left(), desk.left())
 
 
+def threads(program, name):
+    listed = subprocess.run(["ps", "-L", "-o", "lwp=,comm=", "-p", str(program.pid)], capture_output=True, text=True)
+    return [int(line.split()[0]) for line in listed.stdout.splitlines() if line.split()[1].startswith(name)]
+
+
 def library(desk):
     # (What a graphics driver does that touches memory it must not. None of the program's code runs then.)
     program = desk.start(desk.film)
@@ -342,13 +347,21 @@ def library(desk):
     ends("a crash in a library", program, [-signal.SIGSEGV], 10)
     step("there is a copy", len(desk.copies()) == 1, desk.copies())
     step("it is told as a crash", "last-crash.txt" in desk.left(), desk.left())
+    # (A box stays until somebody closes it, and the start goes on meanwhile. Here it is closed when that has come to
+    # the graphics driver: that has a watch over it, which tells of a crash when BAE is gone.)
+    closed = desk.folder / "closed"
+    for box in (desk.folder / "bin").iterdir():
+        box.write_text(box.read_text().replace("sleep 0.5", f'until [ -e "{closed}" ]; do sleep 0.02; done'))
     program = desk.run(desk.film)
-    until(lambda: "window system:" in (desk.folder / "said-2.txt").read_text())
-    # (In a thread that waits: another one may be in the middle of writing what this one is to write.)
-    waits = [t for t in pathlib.Path(f"/proc/{program.pid}/task").iterdir() if (t / "comm").read_text().startswith("bae-single")]
-    ctypes.CDLL(None).tgkill(program.pid, int(waits[0].name), int(signal.SIGSEGV))
+    # (As early as BAE hears of a crash, in the thread that reads the fonts.)
+    until(lambda: threads(program, "bae-faults"))
+    ctypes.CDLL(None).tgkill(program.pid, threads(program, "bae-text-prev")[0], int(signal.SIGSEGV))
+    watches = ["pgrep", "-fP", str(program.pid), "--", "--say"]
+    until(lambda: subprocess.run(watches, stdout=subprocess.DEVNULL).returncode == 0, 2)
+    closed.touch()
     ends("one while it starts", program, [-signal.SIGSEGV], 10)
-    step("a box says so", "stopped while it was starting" in desk.boxes() and "SIGSEGV" in desk.boxes(), desk.boxes())
+    time.sleep(1.5)
+    step("one box says so", desk.boxes().count("BAE stopped while") == 1 and "SIGSEGV" in desk.boxes(), desk.boxes())
 
 
 def share_stands_still(desk):
@@ -397,7 +410,7 @@ def share_comes_later(desk):
     step("the share comes after the next start, and the project is opened", until(lambda: "Eyes 1" in desk.comps(), 60))
     time.sleep(2)
     desk.shot("asks")
-    # (The start said that the disk is not connected. That would take the key if it were still there.)
+    # (The start said that the folder is not there. That message would take the key if it still stood.)
     desk.key("Return")
     step("it offers the copy, Enter opens it", until(lambda: "Not Saved" in desk.comps(), 30))
 

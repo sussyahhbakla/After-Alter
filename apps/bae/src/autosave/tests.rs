@@ -496,7 +496,18 @@ fn a_folder_that_does_not_answer_is_not_asked_again() {
     let copy = auto.tick(due, &prefs, &doc, None).unwrap().unwrap();
     assert!(copy.starts_with(&app) && !dir.path().join(FOLDER).exists());
     assert_eq!(auto.left_copy(&project, true), Some(Offer::Away(copy)));
+    assert_eq!(auto.why_away(), Some(SILENT));
     drop(waits);
+    // It says which folder: the user may have chosen one for all copies.
+    let mut prefs = prefs;
+    let chosen = dir.path().join("chosen");
+    prefs.set(keys::AUTO_SAVE_LOCATION, keys::CUSTOM_LOCATION);
+    prefs.set(keys::AUTO_SAVE_FOLDER, chosen.to_string_lossy().as_ref());
+    let mut auto = AutoSave::new(Some(app));
+    let _waits = auto.writing.clone();
+    let due = auto.deadline(&prefs).unwrap();
+    auto.tick(due, &prefs, &doc, None).unwrap().unwrap();
+    assert_eq!(auto.why_away(), Some(COPIES_SILENT));
 }
 
 /// What sessions that ended while the folder was away left is not removed for
@@ -1045,6 +1056,26 @@ fn a_copy_that_is_away_is_named_at_the_start() {
     assert_eq!(newest(&[], &told), None);
     let offer = Some(Offer::Copy(old.clone(), LeftBy::Earlier));
     assert_eq!(newest(&[&earlier], &told), offer);
+}
+
+/// The user removed the copy: nothing is said of it. In an empty folder it may come back with the
+/// disk that is missing there, but not in the one BAE made beside the project.
+#[test]
+fn a_copy_that_was_removed_is_not_named() {
+    let desk = Desk::new();
+    for (folder, comes_back) in [("Copies", true), (FOLDER, false)] {
+        let folder = desk.dir.path().join(folder);
+        fs::create_dir(&folder).unwrap();
+        let copy = folder.join("Film.aep crash recovery.bae");
+        let left = Left {
+            project: None,
+            copy: copy.clone(),
+            by: LeftBy::Closed,
+        };
+        let auto = desk.session_after(Some(left), None);
+        let named = comes_back.then_some(Offer::NotThere(copy));
+        assert_eq!(auto.newest_left(), named);
+    }
 }
 
 /// The newest copy of a project may be on its own disk, an older one on this computer.
