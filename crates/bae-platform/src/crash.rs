@@ -422,12 +422,19 @@ fn report_end(message: &str, crash: Option<Crash<'_>>) -> Vec<EmergencyOutcome> 
         frames: Vec::new(),
     });
 
-    match (crashed, location) {
-        (false, _) => tracing::warn!("{message}"),
-        (true, "") => tracing::error!(target: "bae::crash", thread = %thread_name, "{message}"),
-        _ => {
-            tracing::error!(target: "bae::crash", thread = %thread_name, %location, "panic: {message}");
-        }
+    // (Another thread may have the log, and not go on.)
+    let is_of_another = location.is_empty();
+    if is_of_another {
+        let (message, thread) = (message.to_owned(), thread_name.clone());
+        crate::logging::last_lines(move || {
+            match crashed {
+                true => tracing::error!(target: "bae::crash", %thread, "{message}"),
+                false => tracing::warn!("{message}"),
+            }
+            crate::logging::flush();
+        });
+    } else {
+        tracing::error!(target: "bae::crash", thread = %thread_name, %location, "panic: {message}");
     }
 
     // Snapshot state without blocking (this thread may hold the lock).
@@ -462,9 +469,9 @@ fn report_end(message: &str, crash: Option<Crash<'_>>) -> Vec<EmergencyOutcome> 
         crate::logging::flush();
         return outcomes;
     };
-    let backtrace = match location {
-        "" => String::new(),
-        _ => std::backtrace::Backtrace::force_capture().to_string(),
+    let backtrace = match is_of_another {
+        true => String::new(),
+        false => std::backtrace::Backtrace::force_capture().to_string(),
     };
     let log_file = crate::logging::current_log_file();
     let report = |outcomes: &[EmergencyOutcome], saves_running: usize| {
@@ -498,10 +505,17 @@ fn report_end(message: &str, crash: Option<Crash<'_>>) -> Vec<EmergencyOutcome> 
         true => "BAE crashed. Crash report",
         false => message,
     };
-    let _ = std::io::Write::write_fmt(
-        &mut std::io::stderr(),
-        format_args!("{what}: {}\n", path.display()),
-    );
+    let line = format!("{what}: {}\n", path.display());
+    let says = move || {
+        drop(std::io::Write::write_all(
+            &mut std::io::stderr(),
+            line.as_bytes(),
+        ))
+    };
+    match is_of_another {
+        true => crate::logging::last_lines(says),
+        false => says(),
+    }
     if let Some(mut state) = try_state() {
         state.last_report = Some(path);
     }
