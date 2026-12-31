@@ -148,9 +148,9 @@ said="$(BAE_HOME="$work/home" "$inside/usr/bin/bae" --version 2>/dev/null)"
 [[ $said == "bae $base "* ]] || fail "it says it is: $said"
 plugins="$(BAE_HOME="$work/home" "$inside/usr/bin/bae" plugin list 2>/dev/null)"
 grep -q org.bae. <<<"$plugins" || fail "it does not find the plug-ins that come with it"
-for private in "$HOME/" "$tree/"; do
-  if grep -aqF "$private" "$bae/bae"; then echo "note: the program names $private"; fi
-done
+# (Of the folders that a build can leave in it, not "$HOME/": "/root/" is in it by chance.)
+{ grep -aoF -e "$HOME/.cargo/" -e "$tree/" -e "$target/" "$bae/bae" || true; } | sort -u |
+  sed 's/^/note: the program names /'
 echo "$said, $(find "$inside/usr" -type f | wc -l) files, for glibc" \
   "$(objdump -T "$bae/bae" | grep -o 'GLIBC_2\.[0-9]*' | sort -uV | tail -1 | cut -d_ -f2) and newer"
 
