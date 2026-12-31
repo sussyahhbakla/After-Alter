@@ -1054,7 +1054,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         if let Err(error) = launched {
             leaving::writes("the user reads why");
             #[cfg(target_os = "linux")]
-            bae_platform::message::say(bae_platform::APP_NAME, &error.to_string());
+            no_start_linux::not_again(&error.to_string());
             #[cfg(not(target_os = "linux"))]
             rfd::MessageDialog::new()
                 .set_title(if safe {
