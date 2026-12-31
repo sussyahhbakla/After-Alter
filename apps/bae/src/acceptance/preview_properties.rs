@@ -48,6 +48,28 @@ fn preview_shortcuts_use_their_profiles_and_restore_the_workspace() {
     assert!(session.lock().is_playing());
 }
 
+/// A question that comes during such a preview, as when the user logs out, has the keys to itself:
+/// Delete took the selected layer away behind it.
+#[test]
+fn a_question_over_a_full_screen_preview_has_the_keys() {
+    let mut h = gui();
+    new_comp(&mut h);
+    new_solid(&mut h);
+    to_front(&mut h, "preview");
+    let toggle = h.get_by_label("Full Screen").rect();
+    click_at(&mut h, toggle.center());
+    key(&mut h, Modifiers::NONE, Key::Space);
+    let session = h.state().session();
+    assert!(session.lock().fullscreen_preview());
+    let copy = std::path::Path::new("/films/BAE Auto-Save/Film.aep auto-save 1.bae");
+    let offer = crate::autosave::Offer::Copy(copy.to_owned(), crate::autosave::LeftBy::Last);
+    h.state_mut().workspace.alert(offer.alert());
+    h.run_steps(2);
+    key(&mut h, Modifiers::NONE, Key::Delete);
+    assert_eq!(h.state().layers().len(), 1);
+    assert!(h.state().workspace.current_alert().is_some());
+}
+
 /// The Preview panel's frame rate takes any rate a composition can have,
 /// 1 to 999 fps, without asking above 240 fps (Composition Settings asks);
 /// the presets menu's first item goes back to Auto (the composition's rate).

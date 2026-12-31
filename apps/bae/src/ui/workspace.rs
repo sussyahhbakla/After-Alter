@@ -1422,16 +1422,7 @@ impl Workspace {
             title: &title,
             dirty: doc.is_dirty(),
         };
-        if fullscreen {
-            let screen = ui.ctx().viewport_rect();
-            let mut picture = ui.new_child(egui::UiBuilder::new().max_rect(screen));
-            picture.set_clip_rect(screen);
-            return self.workbench.present_panel(
-                &mut picture,
-                &cx,
-                bae_ui::PanelId::new("composition"),
-            );
-        }
+        // (Before the full-screen preview: a question over it has the keys, not the project.)
         let asks_for_level = self.asks_for_level();
         self.workbench.set_external_modal(
             asks_for_level
@@ -1442,6 +1433,16 @@ impl Workspace {
                 || self.report.is_some()
                 || self.ae_import.is_some(),
         );
+        if fullscreen {
+            let screen = ui.ctx().viewport_rect();
+            let mut picture = ui.new_child(egui::UiBuilder::new().max_rect(screen));
+            picture.set_clip_rect(screen);
+            return self.workbench.present_panel(
+                &mut picture,
+                &cx,
+                bae_ui::PanelId::new("composition"),
+            );
+        }
         // AE 26.2.1: Home covers the panels, and the keys that open, start or
         // import something still work; it goes.
         let mut over_home = Vec::new();
