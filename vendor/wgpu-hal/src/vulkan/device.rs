@@ -2616,6 +2616,7 @@ impl crate::Device for super::Device {
                 .label
                 .unwrap_or("Unlabeled acceleration structure buffer");
 
+            // BAE: see `create_buffer`.
             let allocation = self
                 .mem_allocator
                 .allocate(name, requirements, Purpose::Gpu, true)
@@ -2777,6 +2778,7 @@ impl crate::Device for super::Device {
             return Ok(());
         };
 
+        // BAE: from what `memory.rs` knows of the heaps.
         for heap in self.mem_allocator.look().heaps {
             if heap.used >= heap.budget / 100 * threshold as u64 {
                 return Err(crate::DeviceError::OutOfMemory);

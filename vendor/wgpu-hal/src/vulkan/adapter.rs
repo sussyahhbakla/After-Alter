@@ -2950,6 +2950,7 @@ impl super::Adapter {
 
         let buffer_device_address = enabled_extensions.contains(&khr::buffer_device_address::NAME);
 
+        // BAE: upstream makes a `gpu_allocator` here; ours has one within (`memory.rs`).
         let mem_allocator =
             super::memory::Allocator::new(self, &shared.raw, memory_hints, buffer_device_address)?;
 
