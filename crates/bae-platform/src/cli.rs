@@ -447,10 +447,13 @@ where
         safe_mode: matches.get_flag("safe-mode"),
         smoke_test: matches.get_one::<u32>("smoke-test").copied(),
         log,
+        // (From the top: what a project has around it is looked for from its path.)
         open: matches
             .get_many::<PathBuf>("paths")
-            .map(|paths| paths.cloned().collect())
-            .unwrap_or_default(),
+            .into_iter()
+            .flatten()
+            .map(|path| std::path::absolute(path).unwrap_or_else(|_| path.clone()))
+            .collect(),
     };
     Ok(match matches.subcommand() {
         Some((name, sub_matches)) => {
@@ -541,6 +544,7 @@ mod tests {
         assert_eq!(global.log.as_deref(), Some("debug"));
         let inv = parse_args(&mut app, &["a.bae", "b.bae"]).unwrap();
         assert_eq!(inv.global().open.len(), 2);
+        assert!(inv.global().open.iter().all(|path| path.is_absolute()));
         assert!(parse_args(&mut app, &["--smoke-test", "0"]).is_err());
     }
 

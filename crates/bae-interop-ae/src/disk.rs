@@ -117,7 +117,9 @@ impl Disk {
             if self.known_missing(dir) {
                 return Folder::at(None);
             }
-            let real = std::fs::canonicalize(dir).ok();
+            // (That of a file given by its name alone.)
+            let here = dir.as_os_str().is_empty();
+            let real = std::fs::canonicalize(if here { Path::new(".") } else { dir }).ok();
             // Not there: is what it is in? The next one may be in it too.
             if real.is_none()
                 && let Some(above) = dir.parent().filter(|a| !a.as_os_str().is_empty())
