@@ -1,6 +1,6 @@
 //! With a stand-in for the server, which plays by the clock, in steps as PipeWire does.
 
-use std::io::{BufReader, Read as _};
+use std::io::{BufReader, Read as _, Write as _};
 use std::net::Shutdown;
 use std::process::Command as Program;
 use std::time::SystemTime;
@@ -39,6 +39,8 @@ struct Played {
     wanted: u64,
     /// From there to the ear.
     latency: Duration,
+    /// It has a third output, whose card another program holds.
+    taken: bool,
 }
 
 impl Server {
@@ -53,6 +55,7 @@ impl Server {
             read: 0,
             wanted: 0,
             latency: Duration::from_millis(20),
+            taken: false,
         }));
         let playing = Arc::downgrade(&state);
         thread::spawn(move || {
@@ -131,17 +134,20 @@ impl Played {
                 },
             ),
             Command::GetSinkInfoList => {
-                let sink = |name: &CStr, description: &CStr| SinkInfo {
-                    name: name.into(),
-                    description: Some(description.into()),
-                    sample_spec: SampleSpec {
-                        sample_rate: RATE,
-                        ..Default::default()
-                    },
-                    ..SinkInfo::new_dummy(1)
-                };
-                self.reply(seq, &vec![sink(c"left", c"Left"), sink(c"right", c"Right")]);
+                let mut all = vec![sink(c"left", c"Left"), sink(c"right", c"Right")];
+                if self.taken {
+                    all.push(sink(c"taken", c"Taken"));
+                }
+                self.describe(seq, &all);
             }
+            Command::GetSinkInfo(asked) => match asked.name.as_deref() {
+                Some(name) if name == c"left" => self.describe(seq, &sink(name, c"Left")),
+                Some(name) if name == c"right" => self.describe(seq, &sink(name, c"Right")),
+                Some(name) if self.taken => self.describe(seq, &sink(name, c"Taken")),
+                _ => {
+                    let _ = protocol::write_error(&mut self.socket, seq, &PulseError::NoEntity);
+                }
+            },
             Command::CreatePlaybackStream(params) => {
                 let reply = CreatePlaybackStreamReply {
                     requested_bytes: params.buffer_attr.target_length,
@@ -180,6 +186,18 @@ impl Played {
         let _ = protocol::write_reply_message(&mut self.socket, seq, reply, MAX_VERSION);
     }
 
+    /// The state of an output that is taken is one that the protocol does not know.
+    fn describe(&mut self, seq: u32, sinks: &impl CommandReply) {
+        let mut message = Vec::new();
+        protocol::write_reply_message(&mut message, seq, sinks, MAX_VERSION).unwrap();
+        let find = |what: &[u8]| message.windows(what.len()).rposition(|bytes| bytes == what);
+        // (It comes after the volume it has by itself.)
+        if let Some(state) = find(b"V\0\0\0\0L\0\0\0\x01").filter(|_| find(b"Taken").is_some()) {
+            message[state + 6..][..4].copy_from_slice(&(-3_i32).to_be_bytes());
+        }
+        let _ = self.socket.write_all(&message);
+    }
+
     fn done(&mut self, seq: u32) {
         let _ = protocol::write_ack_message(&mut self.socket, seq);
     }
@@ -211,6 +229,18 @@ impl Played {
             let _ =
                 protocol::write_command_message(&mut self.socket, u32::MAX, &request, MAX_VERSION);
         }
+    }
+}
+
+fn sink(name: &CStr, description: &CStr) -> SinkInfo {
+    SinkInfo {
+        name: name.into(),
+        description: Some(description.into()),
+        sample_spec: SampleSpec {
+            sample_rate: RATE,
+            ..Default::default()
+        },
+        ..SinkInfo::new_dummy(1)
     }
 }
 
@@ -290,6 +320,25 @@ fn an_output_sleeps_while_there_is_nothing_to_hear() {
     }
 }
 
+/// Until the server says where the sound is, the time it slept is added to what was known.
+#[test]
+fn the_clock_of_an_output_that_sleeps_stands_still() {
+    let server = Server::start();
+    let output = output(&server.client, "system_default").unwrap();
+    let sink = Sink {
+        ring: rtrb::RingBuffer::new(1).1,
+        monitor: Arc::default(),
+        epoch: 0,
+        offset: 0,
+        consumed: 0,
+    };
+    let playing = Playing::open(&server.client, &output, 4800, sink).unwrap();
+    thread::sleep(IDLE);
+    let _silent = locked(&server.state);
+    assert!(playing.wake());
+    assert!(playing.place.heard(0, RATE) >= IDLE.as_nanos() as u64);
+}
+
 #[test]
 fn a_chosen_output_is_taken_if_it_is_there() {
     let server = Server::start();
@@ -316,6 +365,26 @@ fn a_chosen_output_is_taken_if_it_is_there() {
         assert!(asked.flags.start_corked && asked.flags.early_requests);
         let buffer = asked.buffer_attr.target_length / FRAME as u32;
         assert_eq!(buffer, RATE * LATENCY_MS / 1000);
+    }
+}
+
+#[test]
+fn an_output_that_is_taken_does_not_hide_the_one_in_use() {
+    let server = Server::start();
+    locked(&server.state).taken = true;
+    assert!(wait(server.client.list_sinks()).is_err());
+    let there = devices(&server.client).unwrap();
+    assert_eq!(there.system, "PipeWire 1.4.2");
+    assert_eq!((&*there.default_name, there.away), ("Left", false));
+    assert_eq!(*there.outputs, [("pulseaudio:left".into(), "Left".into())]);
+    for (wanted, sink, name) in [
+        ("system_default", None, "Left"),
+        ("pulseaudio:right", Some(c"right"), "Right"),
+        ("pulseaudio:taken", None, "Left"),
+    ] {
+        assert_eq!(server.open(wanted).device_info(), (name, 2));
+        let asked = locked(&server.state).asked.take().unwrap();
+        assert_eq!(asked.sink_name.as_deref(), sink);
     }
 }
 
