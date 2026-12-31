@@ -82,7 +82,9 @@ mod win_close;
 mod win_dpi;
 #[cfg(windows)]
 mod win_import;
-#[cfg(any(windows, test))]
+// (Linux needs only what is about Ctrl+V.)
+#[cfg(any(windows, target_os = "linux", test))]
+#[cfg_attr(not(windows), allow(dead_code))]
 mod win_keys;
 #[cfg(windows)]
 mod win_menu_colors;
@@ -1374,7 +1376,8 @@ struct Shell {
     /// Time of the last `Resized` event while live-resize mode is on.
     last_resize: Option<Instant>,
     recoveries: u32,
-    /// When the device was lost last, and how often in a row by then ([`WORKS_AGAIN`]).
+    /// When the device was lost last, and how often in a row by then ([`WORKS_AGAIN`]) while nothing
+    /// was rendered with it.
     lost: Option<(Instant, u32)>,
     /// The window still shows a picture of the device that was lost. The next one is drawn without
     /// being asked for: on Wayland winit asks for none until the desktop has answered the one
@@ -1735,7 +1738,7 @@ impl Shell {
             let mut session = session.lock();
             (session.scope_frame, session.scope_source) = (None, None);
         }
-        bae_ui_motion::render_queue::use_gpu(self.app.resources(), &gpu);
+        bae_ui_motion::render_queue::use_gpu(self.app.resources(), &gpu, &egui_ctx);
         // Placeholder composition until the renderer (workstream 04) publishes one.
         if let Some(registry) = self.app.resource::<Arc<ViewportTextureRegistry>>().cloned() {
             registry.take_out_all();
@@ -3857,7 +3860,7 @@ impl Shell {
             &f.window,
             &event,
             &mut f.held,
-            #[cfg(windows)]
+            #[cfg(not(target_os = "macos"))]
             f.typing,
         );
         // The app's shortcuts work with a floating panel window in front
@@ -4743,7 +4746,9 @@ impl Shell {
         }
         self.recoveries += 1;
         let before = self.lost.filter(|(at, _)| at.elapsed() < WORKS_AGAIN);
-        let in_a_row = before.map_or(0, |(_, times)| times) + 1;
+        // (Not those that a render takes with it: that stops by itself, and BAE stays.)
+        let render = bae_ui_motion::render_queue::lost_rendering(self.app.resources(), &view.gpu);
+        let in_a_row = before.map_or(0, |(_, times)| times) + u32::from(!render);
         self.lost = Some((Instant::now(), in_a_row));
         let info = view.gpu.lost_info();
         tracing::warn!(
@@ -5915,7 +5920,7 @@ fn feed_event(
     window: &Window,
     event: &WindowEvent,
     held: &mut numpad::Held,
-    #[cfg(windows)] typing: bool,
+    #[cfg(not(target_os = "macos"))] typing: bool,
 ) -> (egui_winit::EventResponse, usize) {
     if let WindowEvent::ModifiersChanged(m) = event {
         held.change(m.state());
@@ -5959,7 +5964,7 @@ fn feed_event(
         response
     };
     // (In a text field there is nothing to paste where the clipboard has no text.)
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     if !typing
         && let WindowEvent::KeyboardInput {
             event: key,
@@ -6468,7 +6473,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         if let Some(at) = pointer_unsaid(&event, &view.window, &view.egui_ctx) {
             view.egui_state.egui_input_mut().events.push(at);
         }
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         let typing =
             matches!(event, WindowEvent::KeyboardInput { .. }) && view.egui_ctx.text_edit_focused();
         let (response, _) = feed_event(
@@ -6476,7 +6481,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             &view.window,
             &event,
             &mut view.held,
-            #[cfg(windows)]
+            #[cfg(not(target_os = "macos"))]
             typing,
         );
         tracing::trace!(
@@ -6957,6 +6962,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         self.take_windows_away();
         #[cfg(target_os = "linux")]
         no_start_linux::is_up();
+        crate::graphics_card::not_to_blame();
         leaving::begins(self.what_is_left());
         // What is still to send to the shared folder or hub goes out first
         // (Quit closed the link and asked already; this is every other way

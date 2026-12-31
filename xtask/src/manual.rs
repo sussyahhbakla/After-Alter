@@ -1,6 +1,6 @@
 //! `cargo xtask manual`: the English manual (`docs/user/en`) as pages for a browser, without
 //! scripts and without anything from the internet. The Linux package has them beside the program
-//! (`dist.rs`), where Help opens them (`bae_platform::links::open_help`).
+//! (`dist.rs`), where Help opens them (`bae_platform::links::help`).
 //!
 //! `index.md` is the table of contents, too: each page is linked from it, under one of its headings.
 
@@ -32,11 +32,22 @@ pub fn run(args: Vec<String>) -> Result<()> {
 }
 
 /// Makes the pages of the folder `from`, and nothing else is in the folder `to` then. Says how many
-/// there are.
+/// there are. (A folder with something else in it stays as it is.)
 pub fn make(from: &Path, to: &Path) -> Result<usize> {
     let manual = Manual::read(from)?;
-    if to.exists() {
-        fs::remove_dir_all(to).with_context(|| format!("failed to empty {}", to.display()))?;
+    let mut old = Vec::new();
+    for entry in fs::read_dir(to).into_iter().flatten() {
+        let path = entry?.path();
+        if path.extension().is_none_or(|e| e != "html") {
+            bail!(
+                "{} is not one of the manual's pages: give a folder for them alone",
+                path.display()
+            );
+        }
+        old.push(path);
+    }
+    for path in old {
+        fs::remove_file(&path).with_context(|| format!("failed to remove {}", path.display()))?;
     }
     fs::create_dir_all(to).with_context(|| format!("failed to create {}", to.display()))?;
     let write = |name: &str, title: &str, body: &str| {
@@ -370,6 +381,15 @@ mod tests {
                 "all is in the file"
             );
         }
+        // Again, but not where something else is.
+        assert_eq!(
+            make(&ws.workspace_root.join(PAGES), dir.path()).unwrap(),
+            pages
+        );
+        let other = dir.path().join("film.bae");
+        fs::write(&other, "the user's").unwrap();
+        assert!(make(&ws.workspace_root.join(PAGES), dir.path()).is_err());
+        assert!(other.exists() && dir.path().join("index.html").exists());
     }
 
     #[test]

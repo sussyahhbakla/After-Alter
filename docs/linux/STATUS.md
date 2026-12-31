@@ -22,7 +22,7 @@ State of 31 December 2026. How much of this was tried where:
 | Sound | It comes out of the output chosen in KDE and follows it when that changes. Tried with PipeWire and PulseAudio, without a real loudspeaker |
 | Export | H.264, HEVC, ProRes, Animation and AVI movies, animated GIF, picture sequences, and sound alone as WAV, AIFF, M4A or MP3: all 20 kinds were written, read back and compared |
 | Projects from Windows or a Mac | Footage named as `D:\Clips\a.mov` or `/Volumes/Raid/a.mov` is looked for beside the project, on the disks and shares that are mounted here, and in the folders `Videos`, `Music` and so on. Upper and lower case do not have to match |
-| Fonts | A font that is missing here is drawn with the most similar one, keeps its name, and is reported as missing. For Arial, Times New Roman, Courier New, Helvetica, Verdana, Calibri and Cambria that one has the same widths, so that no line breaks elsewhere. A font you install is there two seconds later. Emoji are in colour |
+| Fonts | A font that is missing here is drawn with the most similar one, keeps its name, and is reported as missing. For Arial, Times New Roman, Courier New and Helvetica that one has the same widths, so that no line breaks elsewhere; for Calibri and Cambria, too, once the packages `ttf-carlito` and `ttf-caladea` are installed. A font you install is there two seconds later. Emoji are in colour |
 | Windows and panels | Panels can be pulled out into windows of their own, also to a second screen, and put back. Sizes, places and scaling (100 % to 200 %) are kept |
 | File dialogs | KDE's own, in front of the program, with a question before a file is replaced |
 | Scripts | `.jsx`, `.jsxbin`, ScriptUI panels |
@@ -42,7 +42,8 @@ State of 31 December 2026. How much of this was tried where:
 | Some words of expressions | What came with After Effects 25 and 26 (`nextKey`, `layerByComment`, `replaceText`, newer text style settings …) ends in an error, and the property keeps its own value |
 | The Tracker panel's own keys (arrow keys, Alt+[ and Alt+]) | They do nothing; the panel itself works with the mouse |
 | HDR preview | Not through XWayland, which the program uses because panels in windows of their own need it |
-| Fonts without a free twin (Georgia, Segoe UI, Impact, Comic Sans, Montserrat …) | Drawn with one that is only similar: lines may break elsewhere. Copy the real ones into `~/.local/share/fonts` |
+| Other missing fonts (Verdana, Georgia, Segoe UI, Impact, Comic Sans, Montserrat …) | Drawn with one that is only similar: lines may break elsewhere. Copy the real ones into `~/.local/share/fonts` |
+| Pasting a picture that was copied in another program | Nothing is pasted. Save it as a file and drag that into the timeline |
 
 ## Missing in the original, too
 

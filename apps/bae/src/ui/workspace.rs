@@ -1138,6 +1138,7 @@ impl Workspace {
                 id,
                 ids::OPEN_RECENT
                     | ids::KEYBOARD_SHORTCUTS
+                    | ids::HELP
                     | ids::QUIT
                     | motion::NEW_COMP
                     | motion::PROJECT_SETTINGS
@@ -1468,7 +1469,8 @@ impl Workspace {
                 let takes = &Self::works_over_home;
                 over_home = (self.workbench).shortcuts_over_a_page(ui.ctx(), resources, takes);
             }
-            if over_home.is_empty() {
+            // (The manual opens in the browser: Home stays.)
+            if (over_home.iter()).all(|inv| inv.id == bae_ui::action::ids::HELP) {
                 self.workbench.set_external_modal(true);
             } else {
                 self.dismiss_home();

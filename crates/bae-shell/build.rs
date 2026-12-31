@@ -37,12 +37,12 @@ fn build_sha() {
     println!("cargo:rustc-env=BAE_BUILD_SHA={sha}");
 }
 
-/// `BAE_PACKAGE`: the number of the package that is made of this build (tools/linux/package.sh),
+/// `BAE_PACKAGE_VERSION`: the number of the package that is made of this build (tools/linux/package.sh),
 /// which it says as its version (`bae_platform::set_package`). Empty in all others.
 fn package() {
-    println!("cargo:rerun-if-env-changed=BAE_PACKAGE");
-    let number = env::var("BAE_PACKAGE").unwrap_or_default();
-    println!("cargo:rustc-env=BAE_PACKAGE={number}");
+    println!("cargo:rerun-if-env-changed=BAE_PACKAGE_VERSION");
+    let number = env::var("BAE_PACKAGE_VERSION").unwrap_or_default();
+    println!("cargo:rustc-env=BAE_PACKAGE_VERSION={number}");
 }
 
 /// The checked-out commit; reruns the build script when HEAD or its branch moves.

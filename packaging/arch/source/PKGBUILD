@@ -24,7 +24,7 @@ build() {
   # rustup's own: rust-toolchain.toml also has the libraries for Macs and Windows fetched.
   export RUSTUP_TOOLCHAIN=stable
   # (Of its own, so that only what changed is built the next time.)
-  BAE_PACKAGE="$pkgver" CARGO_TARGET_DIR="$srcdir/target" "$_tree/tools/linux/package.sh" --only-build
+  BAE_PACKAGE_VERSION="$pkgver" CARGO_TARGET_DIR="$srcdir/target" "$_tree/tools/linux/package.sh" --only-build
   # (The next build replaces it there. A build without debug information has none.)
   local symbols="$srcdir/$_folder.debug"
   [[ ! -f $symbols ]] || cp "$symbols" "$startdir/$pkgname-$pkgver.debug"

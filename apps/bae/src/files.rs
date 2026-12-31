@@ -648,7 +648,7 @@ pub fn run(
             // AE: Close Project leaves an empty untitled project. A script's
             // `project.close(CloseOptions…)` discards or saves without asking.
             match inv.params.get("changes").and_then(|c| c.as_str()) {
-                Some("discard") => {}
+                Some("discard") => doc.give_up_changes(true),
                 Some("save") if doc.is_dirty() => {
                     let (saved, _, errors) = unasked(doc, dialogs, save);
                     errors.iter().for_each(|e| dialogs.error(e));
@@ -792,7 +792,10 @@ fn confirm_unsent(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> Option<D
     }
     Some(match dialogs.ask_unsent(&doc.display_name()) {
         UnsentChoice::SaveAs => Discard::after(save_as(doc, dialogs)),
-        UnsentChoice::DontSave => Discard::Go,
+        UnsentChoice::DontSave => {
+            doc.give_up_changes(true);
+            Discard::Go
+        }
         UnsentChoice::Cancel => Discard::Stay,
     })
 }

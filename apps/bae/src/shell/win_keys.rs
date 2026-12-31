@@ -169,15 +169,16 @@ pub fn pastes(
     };
     match key.0 {
         Key::Named(NamedKey::Paste) => true,
-        Key::Named(NamedKey::Insert) => mods.shift,
+        Key::Named(NamedKey::Insert) => cfg!(windows) && mods.shift,
         _ if known.is_some() => mods.command && known == Some(egui::Key::V),
         _ => mods.command && key.1 == KeyCode::KeyV,
     }
 }
 
-/// Ctrl+V reaches BAE also where the clipboard has no text, as after a copy in Illustrator:
-/// egui-winit looks for text there and, if there is none, drops the press. A held key does not
-/// paste again and again. (macOS: the menu has the shortcut.)
+/// Ctrl+V reaches BAE also where the clipboard has no text, as after a copy in Illustrator or of a
+/// picture of the screen: egui-winit looks for text there and, if there is none, drops the press, so
+/// layers copied in BAE could not be pasted. A held key does not paste again and again. (macOS: the
+/// menu has the shortcut.)
 pub fn restore_paste(
     events: &mut Vec<egui::Event>,
     before: usize,

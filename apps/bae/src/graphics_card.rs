@@ -65,10 +65,15 @@ pub(crate) fn gave_up(prefs: &PrefsStore, card: String) {
 
 /// The window shows a picture. The card that BAE did not start with, once.
 pub(crate) fn started() -> Option<String> {
+    not_to_blame();
+    FAILED.lock().unwrap().take()
+}
+
+/// BAE ends, and if it was still starting, it was not the card that kept it from it.
+pub(crate) fn not_to_blame() {
     if let Some(file) = TRYING.lock().unwrap().take() {
         let _ = std::fs::remove_file(file);
     }
-    FAILED.lock().unwrap().take()
 }
 
 /// What the user is told when BAE draws with `now` after `lost`, one of `all`, was lost; none
@@ -113,6 +118,9 @@ mod tests {
             assert_eq!(start(), Some(card.clone()));
             assert_eq!(started(), None);
         }
+        // The user logs out before.
+        assert_eq!(start(), Some(card.clone()));
+        not_to_blame();
         // It does not.
         assert_eq!(start(), Some(card));
         TRYING.lock().unwrap().take();

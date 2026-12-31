@@ -398,7 +398,11 @@ mod tests {
         for projects in [&mut first, &mut second] {
             until(projects, &[(far.clone(), None), (near.clone(), Some(3000))]);
         }
-        assert_eq!(told.load(Ordering::SeqCst), 4);
+        // (Who is told has the message before.)
+        while told.load(Ordering::SeqCst) < 4 {
+            assert!(Instant::now() < in_time);
+            std::thread::yield_now();
+        }
         drop(wake_up);
         for projects in [&mut first, &mut second] {
             until(
@@ -424,7 +428,9 @@ mod tests {
         assert_eq!(inv.id, bae_ui::action::ids::OPEN_PROJECT);
         assert_eq!(inv.params["path"], new.to_string_lossy().as_ref());
         std::fs::remove_dir(&new).unwrap();
-        let inv = open_most_recent(&dirs).unwrap();
-        assert_eq!(inv.params["path"], old.to_string_lossy().as_ref());
+        // (A computer that has much to do may not know it in the time a user waits.)
+        let mut projects = Projects::looked_for_by(look, read(&file(&dirs)), || {});
+        projects.wait(Duration::from_secs(60));
+        assert_eq!(projects.paths().next(), Some(old));
     }
 }

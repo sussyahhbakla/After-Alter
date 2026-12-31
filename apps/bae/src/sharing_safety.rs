@@ -906,6 +906,7 @@ fn opening_another_project_asks_about_unsent_edits() {
         Some(FileOutcome::Read(other.clone()))
     );
     assert!(asking.alerts(&again).is_empty());
+    assert!(doc.gives_up_changes(), "no copy of them is offered later");
     stop(&mut doc);
 }
 

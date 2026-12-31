@@ -1101,7 +1101,8 @@ mod tests {
     }
 
     /// A panel gives its picture away in its own pass, which comes after this. In a package that
-    /// ended the program when the graphics card was lost.
+    /// ended the program when the graphics card was lost. (Linux, where both are of one instance.)
+    #[cfg(target_os = "linux")]
     #[test]
     fn a_picture_of_the_device_before_is_not_shown() {
         let context = || {

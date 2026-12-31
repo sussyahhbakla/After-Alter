@@ -72,7 +72,7 @@ pub const VERSION: &str = env!("CARGO_PKG_VERSION");
 static PACKAGE: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
 
 /// Says which package this program comes with, `0.2.14.r20261231.1618`: several are made of one
-/// version. (`main` knows it from `BAE_PACKAGE`, crates/bae-shell/build.rs; empty: it is of none.)
+/// version. (`main` knows it from `BAE_PACKAGE_VERSION`, crates/bae-shell/build.rs; empty: it is of none.)
 pub fn set_package(number: &'static str) {
     if !number.is_empty() {
         let _ = PACKAGE.set(number);
