@@ -2106,13 +2106,14 @@ mod tests {
         let photos = dir.path().join("Photos.bae");
         fs::create_dir(&photos).unwrap();
         fs::write(photos.join("cat.png"), "cat").unwrap();
-        for named in [
-            "Open.bae",
-            "Open",
-            "Old.bae",
-            "Old",
-            "Old.bae/Inner",
-            "Photos",
+        for (named, why) in [
+            // (That it exists is no news: the dialog has asked whether to replace it.)
+            ("Open.bae", "is the open project"),
+            ("Open", "is the open project"),
+            ("Old.bae", "already exists"),
+            ("Old", "already exists"),
+            ("Old.bae/Inner", "already exists"),
+            ("Photos", "is a folder but not a BAE project"),
         ] {
             for confirms in [false, true] {
                 let mut d = Script {
@@ -2123,6 +2124,7 @@ mod tests {
                 let outcome = cmd(&mut doc, &mut d, ids::SAVE_A_COPY);
                 assert_eq!(outcome, FileOutcome::Failed, "{named}");
                 assert_eq!(d.errors.len(), 1, "{named}: {:?}", d.errors);
+                assert!(d.errors[0].contains(why), "{named}: {:?}", d.errors);
             }
         }
         assert!(is_bae_project_dir(&old) && photos.join("cat.png").is_file());
