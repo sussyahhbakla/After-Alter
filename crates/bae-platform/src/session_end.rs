@@ -7,8 +7,8 @@
 //! libraries come with every desktop that has it. They are looked for at run time, and without them
 //! all goes on as if there were no session.
 //!
-//! What ends a program without a question is a signal ([`signals`]), or that the desktop is gone
-//! ([`display`]).
+//! What ends a program without a question is a signal ([`signals`]), that the desktop is gone
+//! ([`display`]), or a crash in a library ([`faults`]).
 
 use std::cell::RefCell;
 use std::ffi::{CStr, CString, OsString, c_char, c_int, c_ulong, c_void};
@@ -20,6 +20,7 @@ use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 pub mod display;
+pub mod faults;
 pub mod signals;
 
 /// Where the program that looks after the session listens. It sets this for all it starts.
