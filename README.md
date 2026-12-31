@@ -18,7 +18,7 @@ workflow that runs one: `port/port_package.js`. What a helper has so far, finish
 | footage | footage paths, import, scripts |
 | desktop | package for CachyOS, start menu, file types, updater off |
 | deblur | the missing effect Camera-Shake Deblur |
-| manual | English manual, step 1 (the pages) |
+| manual | English manual, step 1 (the pages): **merged** 31 December, 12:47 UTC. Step 2 (F1 opens it, checked again against the merged program) comes last |
 | session | file dialogs in front, nothing replaced without a question (step 1; step 2 is `leaving`) |
 
 Beside them a real Plasma 6 to test on (`port/packages/plasma.md`, `tools/plasma/`).
@@ -26,6 +26,9 @@ Beside them a real Plasma 6 to test on (`port/packages/plasma.md`, `tools/plasma
 `port/audit/PLAN.md` puts everything together: section 4 has the packages, section 6 the order, what the first version for the owner
 needs, and how to merge. In short: the first round, then `leaving`, then a first package tried on Plasma 6; after it `frames`,
 `hwvideo`, `input`, `drops`, `panels`, `tests`, `manual` step 2, and an independent review.
+
+Two new packages came out of the manual (`docs/linux/audit/manual-faults.md` on `cachyos`): `expressions` (can start as soon as the machine has room: when two of
+the first round are finished) and `gaps` (after `media`, `footage`, `session` and `window` are merged).
 
 **After Effects plug-ins (`.aex`) through Wine:** the owner said yes on 31 December ("Yeah, build plugin support."), after the permission
 check of the session (auto mode) had refused it. Task sheet `port/packages/aex.md` (with the limits of what they agreed to), script

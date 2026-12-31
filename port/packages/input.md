@@ -27,3 +27,9 @@ The owner asked for the same keys as in After Effects. `docs/ui/ae-commands.md` 
 - `app.project.toolType` in a script run over MCP answers 9012 (selection tool) whatever tool is active: look whether scripts run from the window get the right one.
 
 A ready script that opens the program, makes a 3D layer and a camera and presses keys: `/home/user/port/packages/keys_try.py`.
+
+## Found while the manual was written (added 12:50 UTC)
+
+`man-27` to `man-30` in `docs/linux/audit/manual-faults.md` belong to this package: letters by their place on an American keyboard win over the letter that is printed on the key (German keyboard: Ctrl+Y undoes, Y takes the Zoom tool), Shift with the
+number pad while NumLock is on, two names for the same key, a row of the table that is out of date. Whoever repairs `man-27` has to keep what works on an American keyboard and on AZERTY; Windows' and macOS' way of the same rule is in the code beside it.
+After that look at `docs/user/en/shortcuts.md`, "Shortcuts that do nothing here", and make it true again.
