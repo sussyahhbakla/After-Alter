@@ -4001,7 +4001,7 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
         _ => {}
     }
     let Some(info) = common::active_comp(stage, session) else {
-        return true;
+        return is_own(id);
     };
     // Layer ▸ Mask (they read the selection themselves).
     if crate::masks::is_mask_action(id) {
@@ -5650,11 +5650,26 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
                 why::say(cx, id, why::not_taken(stage, &s, id));
             }
         }
-        // This module's actions are handled even when there is nothing to do
-        // (e.g. no keys selected); others go on to their handlers (tools, menus).
-        id => return ACTIONS.iter().any(|(a, _)| *a == id),
+        id => return is_own(id),
     }
     true
+}
+
+/// Whether `id` is done here. These are handled even when there is nothing to do (no comp, no
+/// keys selected); others go on to their handlers (tools, scripts, menus).
+fn is_own(id: &str) -> bool {
+    /// Those of the keys, which have a title with their parameters only ([`VARIANTS`]).
+    const OF_KEYS: &[&str] = &[
+        ids::SELECT_NEXT_LAYER,
+        ids::SELECT_PREV_LAYER,
+        ids::SELECT_LAYER_N,
+        ids::NUDGE_TIME,
+        ids::NUDGE_KEYS,
+        ids::NUDGE_ROTATION,
+        ids::NUDGE_SCALE,
+        ids::NUDGE_OPACITY,
+    ];
+    OF_KEYS.contains(&id) || ACTIONS.iter().any(|(a, _)| *a == id)
 }
 
 /// Edit ▸ Copy on properties without selected keyframes: the values of the
