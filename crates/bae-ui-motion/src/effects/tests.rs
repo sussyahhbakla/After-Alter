@@ -102,7 +102,9 @@ impl Fx {
         let mut requests = PanelRequests::default();
         let id = PanelId::new(kind);
         let raw = RawInput {
-            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 700.0))),
+            // (High enough for all of Lumetri's first group in Noto Sans, which has higher lines than
+            // the fonts of the Mac's and Windows' interfaces.)
+            screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(900.0, 740.0))),
             events,
             ..Default::default()
         };

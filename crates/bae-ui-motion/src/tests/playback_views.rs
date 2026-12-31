@@ -407,35 +407,46 @@ fn a_new_font_reaches_every_frame_with_text() {
     );
     let (b, _) = v.comp("B", [0., 1., 0., 1.]);
     let (c, square) = v.comp("C", [0., 0., 1., 1.]);
-    let effect = v.h.run(
-        "effect.apply",
-        json!({"layers": [square], "match_name": "ADBE Basic Text2"}),
-    )["effects"][0]
-        .clone();
-    let effect = PrimPath::new(effect.as_str().unwrap()).unwrap();
-    for (param, value) in [
-        ("param:0101", Value::String("AB".into())),
-        ("param:0102", Value::String(FONT.into())),
-        ("param:0001", Value::Float(16.)),
-        ("param:0002", Value::Vec2([10., 10.])),
-    ] {
-        v.set(&effect, param, value);
+    let (d, matte) = v.comp("D", [1., 1., 1., 1.]);
+    let below = v.make(
+        "layer.create",
+        json!({"comp": d, "kind": "solid", "color": [1., 1., 0., 1.], "size": [20, 20]}),
+    );
+    v.h.run(
+        "layer.set_track_matte",
+        json!({"layers": [below], "matte": "alpha", "source": matte}),
+    );
+    for layer in [square, matte] {
+        let effect = v.h.run(
+            "effect.apply",
+            json!({"layers": [layer], "match_name": "ADBE Basic Text2"}),
+        )["effects"][0]
+            .clone();
+        let effect = PrimPath::new(effect.as_str().unwrap()).unwrap();
+        for (param, value) in [
+            ("param:0101", Value::String("AB".into())),
+            ("param:0102", Value::String(FONT.into())),
+            ("param:0001", Value::Float(16.)),
+            ("param:0002", Value::Vec2([10., 10.])),
+        ] {
+            v.set(&effect, param, value);
+        }
     }
-    let views = [(&a, 1), (&a, 2), (&c, 1), (&b, 1)];
+    let views = [(&a, 1), (&a, 2), (&c, 1), (&d, 1), (&b, 1)];
     v.check(&views, "at first");
-    let mut texts = || [&a, &c].map(|comp| v.picture((comp, 1), 5));
+    let mut texts = || [&a, &c, &d].map(|comp| v.picture((comp, 1), 5));
     let missing = texts();
 
     let font = include_bytes!("../../../bae-text/tests/fonts/lacking.ttc");
     bae_text::add_project_fonts([font.to_vec()]);
     let there = texts();
-    for i in 0..2 {
+    for i in 0..3 {
         assert!(there[i] != missing[i], "{i} is still in another font");
     }
     v.colors.clear();
     let drawn = v.check(&views, "the font is there");
     if v.colors.len() == 1 {
-        assert!(drawn[3] <= 2, "{drawn:?} drawn again");
+        assert!(drawn[4] <= 2, "{drawn:?} drawn again");
     }
 }
 
