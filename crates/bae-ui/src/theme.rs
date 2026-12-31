@@ -812,6 +812,11 @@ fn find_system_ui_fonts_uncached() -> Found {
         ("ui-ja", japanese),
         ("ui-ko", korean),
     ];
+    #[cfg(target_os = "linux")]
+    let fonts = match fonts_linux::writes_all_three(&mut collection, &mut cache, cjk) {
+        true => fonts[..2].to_vec(),
+        false => fonts.to_vec(),
+    };
     for (name, id) in fonts.into_iter().chain(symbols) {
         let Some(family) = id.and_then(|id| collection.family(id)) else {
             tracing::warn!("no system font for {name}");
