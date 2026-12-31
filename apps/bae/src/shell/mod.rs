@@ -5705,6 +5705,20 @@ fn feed_event(
             return (response, before);
         }
     }
+    // Nor does X11 say where in a window the pointer is after that has moved under it: a panel that
+    // had followed it could not be taken by its tab again until the pointer moved.
+    #[cfg(target_os = "linux")]
+    if let WindowEvent::Moved(_) = event
+        && state.is_pointer_in_window()
+        && let Some(position) = x11::pointer_in(window)
+    {
+        let device_id = winit::event::DeviceId::dummy();
+        let moved = WindowEvent::CursorMoved {
+            device_id,
+            position,
+        };
+        let _ = state.on_window_event(window, &moved);
+    }
     let before = state.egui_input().events.len();
     // egui reads the clipboard itself when a paste shortcut is pressed.
     #[cfg(not(windows))]

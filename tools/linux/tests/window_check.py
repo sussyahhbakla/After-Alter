@@ -64,8 +64,37 @@ def key(*names):
         do("key", "--clearmodifiers", n)
 
 
+def drag(*points, hold=None):
+    """Takes what is at the first point over the others; the key `hold` goes up right after the button."""
+    (x, y), *rest = points
+    do("mousemove", x, y, "sleep", 0.1, *(["keydown", hold] if hold else []), "mousedown", 1, "sleep", 0.1)
+    for a, b in rest:
+        for n in range(1, 9):
+            do("mousemove", round(x + (a - x) * n / 8), round(y + (b - y) * n / 8), "sleep", 0.04)
+        x, y = a, b
+    do("sleep", 0.2, "mouseup", 1, *(["keyup", hold] if hold else []))
+
+
 def shot(name):
     subprocess.run(["import", "-window", "root", str(out / f"{name}.png")], env=env)
+
+
+def differ(one, other, part):
+    """How much two pictures differ in a part of the screen (1600x20+0+600)."""
+    a, b = (str(out / f"{name}.png") for name in (one, other))
+    command = ["convert", a, b, "-crop", part, "+repage", "-compose", "difference", "-composite", "-format", "%[fx:mean]", "info:-"]
+    return float(subprocess.run(command, capture_output=True, text=True).stdout or 0)
+
+
+def windows():
+    """All windows of the program that are to be seen: its own number for each."""
+    return do("search", "--onlyvisible", "--pid", program.pid).split()
+
+
+def place(of):
+    """The left and upper edge of a window's content."""
+    said = dict(line.split("=") for line in do("getwindowgeometry", "--shell", of).splitlines() if "=" in line)
+    return int(said["X"]), int(said["Y"])
 
 
 class Asked:
@@ -141,24 +170,59 @@ try:
     key("t")
     time.sleep(0.6)
     shot("2-opacity")
-    subprocess.run(["convert", str(out / "1-open.png"), str(out / "2-opacity.png"), "-crop", "700x180+0+800", "+repage", "-compose", "difference", "-composite", "-format", "%[fx:mean]", "info:" + str(out / "difference.txt")])
-    step("T shows the layer's opacity", float((out / "difference.txt").read_text() or 0) > 0.001)
+    step("T shows the layer's opacity", differ("1-open", "2-opacity", "700x180+0+800") > 0.001)
     key("space")
     step("Space plays", until(lambda: (now().get("frame") or 0) > 0, 20), now().get("frame"))
     key("space")
     time.sleep(0.5)
     key("Home")
+
+    # Effect Controls, out of the main window and back. To the left at the end: the new window opens under the pointer.
+    do("mousemove", 200, 813, "click", 1)
+    drag((155, 99), (1100, 460), (1000, 400), hold="ctrl")
+    if step("a panel is pulled out into its own window with Ctrl", until(lambda: len(windows()) == 2), len(windows())):
+        panel = next(w for w in windows() if w != window)
+        time.sleep(1)
+        shot("3-out")
+        drag((324, 600), (424, 600))
+        time.sleep(1)
+        shot("4-wider")
+        step("the next drag moves a divider", differ("3-out", "4-wider", "300x20+200+600") > 0.001)
+        do("mousemove", place(panel)[0] + 100, place(panel)[1] + 300, "click", 1)
+        do("click", 3)
+        step("its menu, larger than itself, has a window", until(lambda: len(windows()) == 3), len(windows()))
+        time.sleep(0.5)
+        shot("5-menu")
+        key("Escape")
+        step("Escape closes the menu", until(lambda: len(windows()) == 2), len(windows()))
+        count = len(layers())
+        key("ctrl+x")
+        step("Ctrl+X in the panel cuts the layer", until(lambda: len(layers()) == count - 1), len(layers()))
+        key("ctrl+z")
+        step("Ctrl+Z in the panel brings it back", until(lambda: len(layers()) == count), len(layers()))
+        x, y = place(panel)
+        drag((x + 60, y + 12), (x - 40, y + 92), hold="ctrl")
+        drag((x - 40, y + 92), (x + 160, y + 52), hold="ctrl")
+        time.sleep(1)
+        moved = [now - before for now, before in zip(place(panel), (x, y))]
+        step("a panel can be taken again before the mouse moves", moved == [100, 40], moved)
+        x, y = place(panel)
+        drag((x + 60, y + 12), (300, 450), (200, 400))
+        step("the panel docks again", until(lambda: len(windows()) == 1), len(windows()))
+        time.sleep(1)
+        shot("6-docked")
+
     saved = work.stat().st_mtime
     key("ctrl+s")
     step("Ctrl+S saves", until(lambda: work.stat().st_mtime > saved, 20))
     time.sleep(1)
-    shot("3-saved")
+    shot("7-saved")
     key("ctrl+q")
     try:
         end = program.wait(20)
         step("Ctrl+Q ends it", end == 0, end)
     except subprocess.TimeoutExpired:
-        shot("4-still-open")
+        shot("8-still-open")
         step("Ctrl+Q ends it", False, "it is still open")
 finally:
     if program.poll() is None:
