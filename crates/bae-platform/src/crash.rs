@@ -127,6 +127,11 @@ pub fn install(config: CrashConfig) {
     }
     let previous = panic::take_hook();
     panic::set_hook(Box::new(move |info| {
+        #[cfg(target_os = "linux")]
+        if nobody_reads(payload_str(info.payload())) {
+            // SAFETY: nothing but the end of the process, as by the signal.
+            unsafe { libc::_exit(128 + libc::SIGPIPE) };
+        }
         while ENDING
             .get()
             .is_some_and(|ending| *ending != std::thread::current().id())
@@ -284,6 +289,16 @@ static FAREWELL: Mutex<Option<Farewell>> = Mutex::new(None);
 /// For as long as it is known why BAE would crash: the graphics card was lost.
 pub fn set_farewell(farewell: Option<Farewell>) {
     *FAREWELL.lock().unwrap_or_else(|p| p.into_inner()) = farewell;
+}
+
+/// `bae gpu-info | head -1`: who read what BAE prints is gone. Other programs are ended by a signal
+/// then, without a word. Rust turns that off, and printing panics: no crash to tell of, unless
+/// there is something to save.
+#[cfg(target_os = "linux")]
+fn nobody_reads(message: &str) -> bool {
+    message.starts_with("failed printing to std")
+        && message.ends_with(&format!("(os error {})", libc::EPIPE))
+        && try_state().is_some_and(|state| state.saves.is_empty())
 }
 
 fn handle_panic(info: &PanicHookInfo<'_>) {
@@ -581,6 +596,49 @@ mod tests {
         assert!(report.contains("\nmessage:\nno graphics card"), "{report}");
         assert_eq!(report_outcomes(&report), outcomes);
         drop(guard);
+    }
+
+    /// What the next test starts, in a process of its own.
+    #[test]
+    #[cfg(target_os = "linux")]
+    #[ignore = "waits for its output to be closed"]
+    fn prints_until_nobody_reads() {
+        let reports = std::env::var_os("BAE_TEST_REPORTS").expect("set by the next test");
+        install(CrashConfig::new(PathBuf::from(reports)));
+        let _open = std::env::var_os("BAE_TEST_UNSAVED")
+            .map(|_| register_emergency_save("open", || Ok("a copy".into())));
+        loop {
+            println!("a line");
+        }
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_closed_pipe_is_no_crash() {
+        use std::io::Read as _;
+        use std::process::{Command, Stdio};
+
+        for unsaved in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let mut program = Command::new(std::env::current_exe().unwrap());
+            program
+                .args(["--ignored", "--nocapture", "--exact"])
+                .arg("crash::tests::prints_until_nobody_reads")
+                .env("BAE_TEST_REPORTS", dir.path())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null());
+            if unsaved {
+                program.env("BAE_TEST_UNSAVED", "1");
+            }
+            let mut program = program.spawn().unwrap();
+            let mut output = program.stdout.take().unwrap();
+            output.read_exact(&mut [0; 100]).unwrap();
+            drop(output);
+            let status = program.wait().unwrap();
+            // Nobody hears of it, unless there was something to save.
+            assert_eq!(status.code() == Some(141), !unsaved, "{status}");
+            assert_eq!(take_previous_crash(dir.path()).is_some(), unsaved);
+        }
     }
 
     #[test]
