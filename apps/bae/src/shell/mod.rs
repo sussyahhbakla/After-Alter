@@ -76,6 +76,10 @@ mod win_save;
 #[cfg(windows)]
 mod win_stuck;
 mod window_state;
+#[cfg(target_os = "linux")]
+pub(crate) mod window_system;
+#[cfg(target_os = "linux")]
+mod x11;
 
 #[cfg(any(target_os = "macos", windows))]
 pub(crate) use dialogs::in_a_window;
@@ -548,6 +552,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         use winit::platform::windows::EventLoopBuilderExtWindows as _;
         builder.with_msg_hook(win_keys::hook());
     }
+    #[cfg(target_os = "linux")]
+    window_system::choose(&mut builder, &prefs.current());
     let event_loop = match builder.build() {
         Ok(event_loop) => event_loop,
         Err(error) => {
@@ -559,6 +565,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             return ExitCode::FAILURE;
         }
     };
+    #[cfg(target_os = "linux")]
+    window_system::chosen(&event_loop);
     let proxy = event_loop.create_proxy();
     #[cfg(any(target_os = "macos", windows))]
     {
@@ -1341,9 +1349,19 @@ impl Shell {
             let (title, _) = menu::native_themes(bae_ui::theme::is_light());
             with_exe_icon(attributes.with_theme(Some(title)))
         };
+        #[cfg(target_os = "linux")]
+        let attributes = window_system::named(attributes);
         let window = event_loop
             .create_window(attributes)
             .context("cannot create the main window")?;
+        #[cfg(target_os = "linux")]
+        {
+            x11::set_icon(&window);
+            // winit asks for it before there is a window to be seen, when nobody listens.
+            if self.window_state.maximized {
+                x11::maximize(&window);
+            }
+        }
         Ok(Arc::new(window))
     }
 
@@ -4774,7 +4792,7 @@ impl Shell {
         }
         let heard = self.heard.take();
         let before_ui = Instant::now();
-        bae_ui::keymap::note_presses(&view.egui_ctx, &input.events);
+        bae_ui::keymap::note_presses(&view.egui_ctx, &input);
         #[cfg(any(target_os = "macos", windows))]
         let cep_frame = self.app.resource::<Arc<crate::cep::Frame>>().cloned();
         #[cfg(any(target_os = "macos", windows))]
@@ -4972,6 +4990,15 @@ impl Shell {
                     proxy: self.proxy.clone(),
                 },
             );
+        }
+
+        #[cfg(target_os = "linux")]
+        if self
+            .floats
+            .borrow_mut()
+            .main_window_is_typed_in(&view.egui_ctx)
+        {
+            view.window.focus_window();
         }
 
         // The same of floating windows: what each shows and who asked.
@@ -5674,7 +5701,10 @@ fn feed_event(
 /// (`bae_ui::dock::set_screens`); on Windows in those of the main window, whose
 /// scale is `main` (`floating::desktop_unit`).
 fn screens(event_loop: &ActiveEventLoop, main: f64, zoom: f32) -> Vec<egui::Rect> {
-    let scale = |own| if cfg!(windows) { main } else { own };
+    let scale = |own| match floating::PLACED_IN_PIXELS {
+        true => main,
+        false => own,
+    };
     event_loop
         .available_monitors()
         .map(|m| screen_rect(m.position(), m.size(), scale(m.scale_factor()), zoom))

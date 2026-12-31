@@ -362,15 +362,16 @@ pub fn steps(id: &str) -> bool {
     STEPS.iter().any(|part| name.contains(part))
 }
 
-fn pressed_id() -> egui::Id {
-    egui::Id::new("bae.keys_pressed")
+fn pressed_id(window: egui::ViewportId) -> egui::Id {
+    egui::Id::new("bae.keys_pressed").with(window)
 }
 
-/// Before a frame with `events`: which of its keys go down now, as the system says; the others
-/// are held and come again. egui looks which are down already, and takes one for held that went
-/// up unseen: with Shift let go first (it has another name then), or in a window of the system.
-pub fn note_presses(ctx: &egui::Context, events: &[egui::Event]) {
-    let new = events.iter().filter_map(|event| match event {
+/// Before a frame with the events of `input`: which of its keys go down now, as the system says;
+/// the others are held and come again. egui looks which are down already, and takes one for held
+/// that went up unseen: with Shift let go first (it has another name then), or in a window of the
+/// system. Each window has its own: the floating ones have their frames within the main one's.
+pub fn note_presses(ctx: &egui::Context, input: &egui::RawInput) {
+    let new = input.events.iter().filter_map(|event| match event {
         egui::Event::Key {
             key,
             pressed: true,
@@ -380,13 +381,15 @@ pub fn note_presses(ctx: &egui::Context, events: &[egui::Event]) {
         _ => None,
     });
     let new: Vec<Key> = new.collect();
-    ctx.data_mut(|d| d.insert_temp(pressed_id(), new));
+    ctx.data_mut(|d| d.insert_temp(pressed_id(input.viewport_id), new));
 }
 
-/// The keys of [`note_presses`]; `None` where nobody said. (For who takes keys that egui says come
-/// again: it believes one held for good that went up unseen, as Enter that an input method took.)
+/// The keys of [`note_presses`] in the window whose frame it is; `None` where nobody said. (For who
+/// takes keys that egui says come again: it believes one held for good that went up unseen, as Enter
+/// that an input method took.)
 pub fn presses(ctx: &egui::Context) -> Option<Vec<Key>> {
-    ctx.data(|d| d.get_temp(pressed_id()))
+    let window = ctx.viewport_id();
+    ctx.data(|d| d.get_temp(pressed_id(window)))
 }
 
 /// One shortcut: a chord bound to a command id.
@@ -715,6 +718,36 @@ fn is_navigation(key: Key) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// With a floating panel open, whose frame is within the main window's, Return did nothing in
+    /// the quick search.
+    #[test]
+    fn each_window_has_its_own_keys() {
+        let ctx = egui::Context::default();
+        let enter = egui::Event::Key {
+            key: Key::Enter,
+            physical_key: Some(Key::Enter),
+            pressed: true,
+            repeat: false,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let main = egui::RawInput {
+            events: vec![enter],
+            ..Default::default()
+        };
+        let panel = egui::RawInput {
+            viewport_id: egui::ViewportId::from_hash_of("panel"),
+            ..Default::default()
+        };
+        note_presses(&ctx, &main);
+        let mut in_main = None;
+        let mut output = ctx.run_ui(main, |ui| {
+            note_presses(ui.ctx(), &panel);
+            in_main = presses(ui.ctx());
+        });
+        output.textures_delta.clear();
+        assert_eq!(in_main, Some(vec![Key::Enter]));
+    }
 
     /// AE's numpad keys parse, print back and display as `Num *` (#261).
     #[test]

@@ -433,7 +433,7 @@ mod edit_then_save {
             ..Default::default()
         };
         let mut out = Vec::new();
-        bae_ui::keymap::note_presses(ctx, &input.events);
+        bae_ui::keymap::note_presses(ctx, &input);
         let mut full = ctx.run_ui(input, |ui| out = wb.ui(ui, &cx, |_| {}));
         full.textures_delta.clear();
         out.into_iter().filter(|inv| !wb.handle(inv, &cx)).collect()
@@ -603,7 +603,7 @@ mod ui_flow {
             let resources = self.app.resources();
             let mut invocations = Vec::new();
             let (workspace, doc) = (&mut self.workspace, &self.doc);
-            bae_ui::keymap::note_presses(&self.ctx, &input.events);
+            bae_ui::keymap::note_presses(&self.ctx, &input);
             let mut full = self.ctx.run_ui(input, |ui| {
                 invocations = workspace.ui(ui, &status, doc, resources);
             });

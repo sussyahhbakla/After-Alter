@@ -47,9 +47,9 @@ fn keys_unique_and_defaults_valid() {
     // installed by themselves), whether Home offers to import After Effects' settings, the
     // graphics card BAE draws with, the performance level, whether it was asked for, and four
     // more of what a level decides (the size while playing, frames at once, a plug-in's
-    // processes, a movie's decoders), whether floating panels are windows of their own, and whether
-    // its own Quick Search takes FX Console's place.
-    assert_eq!(schema::all().len(), 241);
+    // processes, a movie's decoders), whether floating panels are windows of their own, whether
+    // its own Quick Search takes FX Console's place, and Linux's window system.
+    assert_eq!(schema::all().len(), 242);
     for p in schema::all() {
         assert!(seen.insert(p.key), "duplicate key {}", p.key);
         let v = defaults.get(p.key).unwrap();
