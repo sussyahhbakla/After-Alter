@@ -20,7 +20,7 @@ $P stop
 - **BAE's native window is black here until `no-hdr`.** With "HDR previews" on (the default) BAE hands KWin half-float pictures without alpha, and KWin without a graphics card draws that one format black. It is this bed's fault and says nothing about real computers. Through XWayland the window is right either way.
 - **The session holds one of the two places of window-slot from `start` to `stop`: always `stop`.** `--no-slot --bare` takes none, for looking at Plasma alone; BAE is refused there.
 - **Places are pixels of the picture** at every scale: what you read off a `shot` or in `windows` is what `click` and `drag` want.
-- **Scale:** `start --scale` or, while it runs, `plasma.sh scale 1.25`. System Settings and `kscreen-doctor` say "applied" and do nothing here, and `kscreen-doctor -o` always says 1; the true one is `sh /opt/testbed/windows.py --scale`. Use a size that the scale divides evenly (1920x1080 for 1.25, 1.5 and 2). `Xft.dpi` is set by Plasma itself.
+- **Scale:** `start --scale` or, while it runs, `plasma.sh scale 1.25`. `kscreen-doctor` changes nothing here, does not complain about it either, and always says 1; the true one is `sh /opt/testbed/windows.py --scale`. System Settings has no page for screens in this image. Use a size that the scale divides evenly (1920x1080 for 1.25, 1.5 and 2). `Xft.dpi` is set by Plasma itself.
 - **BAE draws slowly** (software Vulkan): wait a second or two before a `shot`.
 - **Text:** `type` knows what a US keyboard has. The rest: `printf %s 'Grüße' | $P sh wl-copy`, then `$P key ctrl+v`.
 - **Drops from Dolphin:** one `drag` from the file to the target. For a picture in the middle: `move`, `press`, a few `move`s, `shot`, `release`.
@@ -39,15 +39,15 @@ Natively the title bar has the general Wayland icon, not BAE's (its app id is `b
 
 - Arch's packages of 21 December 2026, not CachyOS' builds, kernel, theme and settings. Plasma and KWin 6.8.4, Frameworks 6.33.0, Qt 6.12.1, XWayland 26.1.0, Mesa 26.3.2.
 - No graphics card: KWin draws with OpenGL in software, BAE with Ubuntu's software Vulkan (Mesa 25.2.8). Nothing here speaks about speed, drivers, HDR or hardware video.
-- KWin runs inside another compositor: one screen, 60 Hz, no scale from System Settings. No login screen, no lock screen, no password.
+- KWin runs inside another compositor: one screen, 60 Hz. No login screen, no lock screen, no password.
 - No X11 session: Plasma 6.8 has none any more (`start --x11` says so).
 - Sound goes through a PulseAudio server; `pipewire-pulse` and `pipewire-alsa` are not in the image, so playing into PipeWire itself cannot be tried. PipeWire and WirePlumber run.
-- Not there: kdialog, Gwenview, Spectacle, Plasma's volume and network applets, NetworkManager, UDisks2, RealtimeKit. There: Dolphin, Kate, KWrite, Konsole, Discover, Chromium, System Settings, `qdbus6`, `wl-copy`, `xprop`, `ffmpeg`, `python3` with `gi`.
+- Not there: kdialog, Gwenview, Spectacle, kscreen (the page for screens), Plasma's volume and network applets, NetworkManager, UDisks2, RealtimeKit. There: Dolphin, Kate, KWrite, Konsole, Discover, Chromium, System Settings, `qdbus6`, `wl-copy`, `xprop`, `ffmpeg`, `python3` with `gi`.
 - The clock in the task bar can be a minute late; the pictures are not.
 
 ## How it is put together
 
-Xvfb (picture, keys and mouse by `import` and `xdotool`), in it sway 1.9, in that KWin, in that the programs. Under KWin a complete Arch root, in namespaces of its own (mounts, processes, network, control groups), fenced in like a container. It is an overlay of folders in `/home/user/plasma` over `arch-desktop`, which nobody writes to; `make-root.sh` made them and explains each. What is special:
+Outside run Xvfb (picture, keys and mouse by `import` and `xdotool`) and in it the compositor sway 1.9. KWin is a window of sway, and runs with everything else in a complete Arch root, fenced in like a container (mounts, processes, network and control groups of its own). The root is an overlay of the folders in `/home/user/plasma` over `arch-desktop`, which nobody writes to; `make-root.sh` made them and explains each. What is special:
 
 - sway, because a nested KWin takes its scale only from the compositor around it; Weston 13 tells none, and Ubuntu's KWin 5.27 lacks a protocol that 6.8 wants.
 - `outer/for-kwin.c` corrects two faults of sway that KWin trips over: the picture stood still for ever, and a click could land where the pointer was before.

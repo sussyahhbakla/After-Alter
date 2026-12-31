@@ -22,7 +22,7 @@
 #   plasma.sh no-hdr                 turns "HDR previews" off in BAE's preferences: without it BAE's native window is black
 #                                    here (not through XWayland), which is the fault of this test bed, see README.md
 #   plasma.sh log [NAME]             what the program started last said (or NAME); log list; log session [journalctl's options]
-#   plasma.sh scale 1.25             changes the scale of the running session, like the slider in System Settings
+#   plasma.sh scale 1.25             changes the scale of the running session, as the user would in System Settings
 #   plasma.sh status                 what is up and how much memory it takes
 #   plasma.sh login                  logs the user in again after a log-out
 #   plasma.sh stop                   ends it all; the user's home and the logs stay in the state folder
@@ -128,7 +128,7 @@ start)
   echo "${slot:-0}" >"$state/slot"
 
   # Xvfb, in it sway, in that KWin: KWin 6.8 draws into a Wayland compositor without a graphics card, but not into Xvfb.
-  # Why sway: a nested KWin takes its scale from the compositor around it (not from --scale, nor from System Settings).
+  # Why sway: a nested KWin takes its scale from the compositor around it (not from --scale, nor from kscreen-doctor).
   # Weston 13 cannot say one, and KWin 5.27 lacks wp_single_pixel_buffer_manager_v1, without which KWin 6.8 ends.
   short="$(mktemp -d /tmp/plasma-bed-XXXXXX)"; echo "$short" >"$state/short"   # (a socket's path has at most 108 letters)
   launch xvfb bash -c 'exec Xvfb -displayfd 5 -screen 0 "$1x24" -dpi 96 -s 0 -noreset 5>"$2"' x "$size" "$short/number"
