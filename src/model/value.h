@@ -111,6 +111,13 @@ struct TextDocument {
   Vec2 boxSize{0, 0};
   Vec2 boxPos{0, 0};  // top-left of the text box relative to the text origin
   bool vertical = false;
+  double kerningBefore = 0;  // manual kerning in front of the first character, thousandths of an em
+  // Box options of version 24.6 and later, numbered as stored.
+  double boxInset = 0;
+  int boxAlign = 0;          // 0 top, 1 centre, 2 bottom, 3 justify
+  int boxFirstBaseline = 1;  // 1 ascent, 2 cap height, 3 leading, 4 x height, 5 em box, 6 legacy, 8 typographic ascent
+  double boxFirstBaselineMin = 0;  // not 0: overrides boxFirstBaseline
+  int boxAutoFit = 0;        // not 0: the box grows downwards with its text
   bool operator==(const TextDocument&) const = default;
 
   const CharStyle& charStyle(int index) const;  // falls back to the last run, or a default style
