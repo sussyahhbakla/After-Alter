@@ -6,7 +6,7 @@
 //! - Windows: `BAE-<version>-<arch>-windows/` and a zip of its contents. `bae.exe` must carry
 //!   the app icon and version information (linked in by `apps/bae/build.rs`).
 //! - Linux: `BAE-<version>-<arch>-linux/` and a `.tar.gz` of it, with the libraries of FFmpeg
-//!   that read movies. `packaging/arch` makes the package for pacman of it.
+//!   that read movies and with the English manual. `packaging/arch` makes the package for pacman of it.
 //!
 //! Sizes are compared with the `app-bundle` and `installer` budgets; they fail the task only
 //! once those budgets are marked `enforced` in `tools/size-budget/budget.toml`.
@@ -24,6 +24,7 @@ use zip::{CompressionMethod, DateTime, System, ZipWriter};
 use crate::dmg;
 use crate::ffmpeg;
 use crate::icon;
+use crate::manual;
 use crate::size::Budgets;
 use crate::util::{
     self, AEX_RUNNER_BIN, APP_BIN, APP_PACKAGE, BuildArgs, Target, Verdict, Workspace,
@@ -36,8 +37,8 @@ Usage: cargo xtask dist [--target <triple>] [--no-build] [--official] [--for-try
 Builds `bae` in release mode and packages it into <target-dir>/dist/:
   macOS    BAE.app (ad-hoc signed, not notarized) and BAE-<version>-<arch>-macos.dmg
   Windows  BAE-<version>-<arch>-windows.zip (bae.exe, LICENSE, README.md)
-  Linux    BAE-<version>-<arch>-linux.tar.gz (bae, install.sh, icons, list entry, file types, and
-           FFmpeg's libraries, which it downloads; not with --without-ffmpeg)
+  Linux    BAE-<version>-<arch>-linux.tar.gz (bae, install.sh, icons, list entry, file types, the
+           manual, and FFmpeg's libraries, which it downloads; not with --without-ffmpeg)
 All include ThirdPartyNotices/ (licenses of bundled third-party assets).
 What is packed is written into files.json. --official says there that it is BAE's own, for whoever
 publishes it: such a copy brings itself up to date. Without it, or where somebody changed a file
@@ -513,6 +514,10 @@ fn package_linux(
     }
     copy_third_party_notices(ws, &stage)?;
     copy_market(ws, &stage)?;
+    manual::make(
+        &ws.workspace_root.join(manual::PAGES),
+        &stage.join("manual"),
+    )?;
     if let Some(archive) = ffmpeg {
         ffmpeg::unpack(archive, &stage.join("ffmpeg"))?;
         // (Its LGPL refers to that and wants it beside itself.)
@@ -1579,7 +1584,11 @@ mod tests {
         let program = prefix.join("bin/bae");
         let said = Command::new(&program).output().unwrap().stdout;
         assert_eq!(said, b"it runs\n");
-        for file in ["market/catalog.signed", "ThirdPartyNotices/ufbx.txt"] {
+        for file in [
+            "market/catalog.signed",
+            "ThirdPartyNotices/ufbx.txt",
+            "manual/index.html",
+        ] {
             assert!(prefix.join("lib/bae").join(file).is_file(), "{file}");
         }
         let entry = prefix.join("share/applications/io.github.felixdad.bae.desktop");

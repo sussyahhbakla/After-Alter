@@ -1,6 +1,8 @@
 //! Where BAE is on the web. Every address the program opens is made from these, and
 //! BetterEffects' page (README.en.md) has the same ones (`the_front_page_has_the_same_links`).
 
+use std::path::{Path, PathBuf};
+
 /// The project: its code, issues and releases. (GitHub leads the addresses that 0.2.6 and older
 /// versions have here, as long as no new repository takes the name in them.)
 pub const REPOSITORY: &str = "https://github.com/FELIXDAD/BetterEffects";
@@ -71,6 +73,20 @@ pub fn docs(path: &str) -> String {
     format!("{REPOSITORY}/blob/dev/docs/{path}")
 }
 
+/// What Help opens: the page `manual` of the English manual (`docs/user/en`) where it came with BAE
+/// (`cargo xtask manual`), else `docs`, a page of the documentation in Chinese. `tag` is the language
+/// of the interface (BCP 47).
+pub fn help(manual: &str, docs: &str, tag: &str) -> PathBuf {
+    let folder = || crate::AppDirs::resolve().ok()?.shipped("manual");
+    let folder = if tag == "zh-CN" { None } else { folder() };
+    page_of(folder.as_deref(), manual).unwrap_or_else(|| self::docs(docs).into())
+}
+
+fn page_of(manual: Option<&Path>, page: &str) -> Option<PathBuf> {
+    let page = manual?.join(format!("{page}.html"));
+    page.is_file().then_some(page)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -84,6 +100,21 @@ mod tests {
             assert!(page.contains(link), "README.en.md has no {link}");
         }
         assert!(LICENSE.starts_with(REPOSITORY));
+    }
+
+    #[test]
+    fn help_is_on_this_computer_where_it_came_with_bae() {
+        let manual = tempfile::tempdir().unwrap();
+        let index = manual.path().join("index.html");
+        std::fs::write(&index, "").unwrap();
+        assert_eq!(page_of(Some(manual.path()), "index"), Some(index));
+        assert_eq!(page_of(Some(manual.path()), "preview"), None);
+        assert_eq!(page_of(None, "index"), None);
+        // (None is beside the program that runs the tests.)
+        for tag in ["en", "zh-CN"] {
+            let page = help("index", "user/README.md", tag);
+            assert_eq!(page, Path::new(&docs("user/README.md")));
+        }
     }
 
     #[test]
