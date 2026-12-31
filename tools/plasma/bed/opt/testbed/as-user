@@ -21,6 +21,7 @@ done
 set -a; eval "$(systemctl --user show-environment)"; set +a
 unset MAIL PWD OLDPWD SHLVL
 export QT_FORCE_STDERR_LOGGING=1   # Qt's messages go to the log of the program, not to the journal
+export MALLOC_ARENA_MAX=2          # BAE needs 2 GB instead of 3.2 with the software graphics driver; the machine ends it otherwise
 if [[ $x11 ]]; then
   unset WAYLAND_DISPLAY
   export QT_QPA_PLATFORM=xcb GDK_BACKEND=x11

@@ -13,6 +13,9 @@ if [ "$1" = test ] || [ "$1" = t ]; then
   fi
 fi
 export CARGO_SLOT=1 CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}"
+# The machine's memory (15 GB for everybody) ended test programs of 6 GB: two tests at a time instead of four, and two of the C
+# library's memory pools instead of one for each thread (the software graphics driver fills them all).
+case "$1" in test|t|run|r|bench) export RUST_TEST_THREADS="${RUST_TEST_THREADS:-2}" MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}";; esac
 while :; do
   for n in 1 2; do
     exec 9>"/tmp/cargo-slot-$n"

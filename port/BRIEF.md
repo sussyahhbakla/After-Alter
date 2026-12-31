@@ -30,6 +30,9 @@ what you deliver: a fault you leave is a fault they hit. Quality before speed.
   PATH), which lets two be up at a time, and end it as soon as you have what you wanted.
 - Always set `BAE_HOME` to a folder of your own (`/home/user/tmp/<name>/home`) and `VK_LOADER_DRIVERS_SELECT='*lvp*'`
   when you run the program or tests. There is no graphics card here, Mesa's lavapipe draws.
+- Memory: 15 GB for everybody, and the system ends the largest program when it is used up ("Killed", exit code 137, a
+  debug BAE that is suddenly gone: look at `dmesg | tail`, it is not a fault of the program). The queue's scripts therefore
+  set `MALLOC_ARENA_MAX=2` and `RUST_TEST_THREADS=2`; start a test program or BAE by hand with the first one, too.
 - Scratch files: `/home/user/tmp/<name>/`. Do not fill the disk (`df -h /home/user`): go on building down to 4 GB, a job
   clears up behind you; below that wait a few minutes and say so in your report.
 - You are root here, so a few tests about file permissions fail (listed in `docs/linux/audit/tests.md`, section 8, with
