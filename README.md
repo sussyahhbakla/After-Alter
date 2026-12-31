@@ -63,3 +63,5 @@ sheet, squash, run `tools/linux/check.py`, merge, then delete `backup/<name>`.
 6. Push `cachyos`, then `cachyos:main`. Take the checkout away (`tools/worktree.sh --remove <name>`).
 
 Order: `port/audit/PLAN.md`, sections 3 and 6.
+
+- `leaving`: `crates/bae-platform/src/session_end/faults.rs` had a temporary `WITHOUT_IT` at 17:34 UTC (to show the old fault in its tests): must not be in the merge.
