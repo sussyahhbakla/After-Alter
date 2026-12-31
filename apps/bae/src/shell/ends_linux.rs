@@ -5,6 +5,9 @@
 //!
 //! BAE's window may not get to any of that: a script runs, a dialog of the desktop's is open, a
 //! driver hangs. The threads that hear of it then do without the window.
+//!
+//! A library that BAE uses can end it as well, mostly the graphics driver. That is a crash, and told
+//! as one ([`watch_libraries`]).
 
 use std::ffi::OsString;
 use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
@@ -15,7 +18,7 @@ use std::time::{Duration, Instant};
 use bae_platform::crash;
 use bae_platform::own_program::own_program;
 use bae_platform::session_end::signals::{self, Signal};
-use bae_platform::session_end::{Answer, Said, Session, StartsAgain, display};
+use bae_platform::session_end::{Answer, Said, Session, StartsAgain, display, faults};
 use bae_ui::Invocation;
 use bae_ui::action::ids;
 use egui::ViewportId;
@@ -210,6 +213,28 @@ fn end_here(why: &str) -> ! {
     // (If BAE was on its way out already.)
     leaving::wait_put_away();
     leaving::now()
+}
+
+/// From now on a crash in a library leaves what a panic does: a report, and a copy of what is not
+/// saved.
+pub(super) fn watch_libraries() {
+    let listens = faults::listen(|fault| {
+        if emergency::is_closed() {
+            // (Whoever does that may be what crashed.)
+            tracing::error!("{fault}, while BAE is closed");
+            end_here("a crash");
+        }
+        if LEAVES.load(Ordering::Acquire) && !emergency::is_unsaved() {
+            // (Drivers are taken down last. There is nothing left to lose, and nothing to tell.)
+            tracing::error!("{fault}, while BAE leaves");
+            crate::session::end();
+            leaving::end_all_the_same();
+        }
+        crash::report_fault(&fault);
+    });
+    if let Err(error) = listens {
+        tracing::warn!("a crash in a library takes what is not saved with it: {error}");
+    }
 }
 
 /// From now on BAE hears that its desktop is gone.
@@ -463,7 +488,8 @@ mod tests {
     use crate::document::Document;
     use std::ffi::c_void;
     use std::os::fd::IntoRawFd as _;
-    use std::process::{Command, Stdio};
+    use std::os::unix::process::ExitStatusExt as _;
+    use std::process::{Command, ExitStatus, Stdio};
 
     #[test]
     fn a_panel_closed_with_all_other_windows_was_not_closed_by_its_user() {
@@ -530,7 +556,6 @@ mod tests {
 
     #[test]
     fn a_dialog_that_another_program_shows_is_closed() {
-        use std::os::unix::process::ExitStatusExt as _;
         // (Other tests open some, too.)
         let test = "shell::ends_linux::tests::a_dialog_that_another_program_shows_is_closed";
         if !crate::acceptance::in_child(test, &[]) {
@@ -550,33 +575,54 @@ mod tests {
         assert!(!OpenDialog::is_there());
     }
 
-    /// What winit and the graphics driver do when the desktop is gone is a crash. It is told as
-    /// what it is.
-    #[test]
-    fn a_crash_because_the_desktop_is_gone_is_an_end_from_outside() {
-        const HOME: &str = "BAE_TEST_DESKTOP_GOES";
-        let Some(home) = std::env::var_os(HOME) else {
-            let dir = tempfile::tempdir().unwrap();
-            let dirs = bae_platform::AppDirs::under_root(dir.path());
-            dirs.create_all().unwrap();
-            let test = "shell::ends_linux::tests::a_crash_because_the_desktop_is_gone_is_an_end_from_outside";
-            let bae = Command::new(std::env::current_exe().unwrap())
-                .args([test, "--exact", "--nocapture"])
-                .env(HOME, dir.path())
-                .stdin(Stdio::null())
-                .output()
-                .unwrap();
-            let said = String::from_utf8_lossy(&bae.stderr);
-            assert_eq!(bae.status.code(), Some(1), "{said}");
-            let report = crash::take_previous_crash(&dirs.crash_reports).expect("a report");
-            let next = emergency::PreviousCrash::read(&report);
-            assert!(next.closed, "{said}");
-            let copy = bae_model::Project::open(next.copy.unwrap()).unwrap();
+    const HOW: &str = "BAE_TEST_ENDS";
+    const HOME: &str = "BAE_TEST_ENDS_HOME";
+
+    /// How a BAE with a project that is not saved ended, and what it left.
+    struct Left {
+        status: ExitStatus,
+        said: String,
+        report: Option<String>,
+        /// What the next start hears of it.
+        next: Option<emergency::PreviousCrash>,
+    }
+
+    /// Runs `test` in a process of its own, where [`is_to_end`] says `how`.
+    fn another(test: &str, how: &str) -> Left {
+        let dir = tempfile::tempdir().unwrap();
+        let dirs = bae_platform::AppDirs::under_root(dir.path());
+        dirs.create_all().unwrap();
+        let bae = Command::new(std::env::current_exe().unwrap())
+            .args([&format!("shell::ends_linux::tests::{test}"), "--exact"])
+            .arg("--nocapture")
+            .env(HOME, dir.path())
+            .env(HOW, how)
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let said = String::from_utf8_lossy(&bae.stderr).into_owned();
+        let report = crash::take_previous_crash(&dirs.crash_reports);
+        let next = report.as_deref().map(emergency::PreviousCrash::read);
+        if let Some(next) = &next {
+            let copy = next
+                .copy
+                .as_ref()
+                .unwrap_or_else(|| panic!("{how}: {said}"));
+            let copy = bae_model::Project::open(copy).unwrap();
             let kept = bae_model::PrimPath::new("/Kept").unwrap();
             assert!(copy.stage.has_prim(&kept));
-            return;
-        };
-        let dirs = bae_platform::AppDirs::under_root(home);
+        }
+        Left {
+            status: bae.status,
+            said,
+            report: report.map(|report| std::fs::read_to_string(report).unwrap()),
+            next,
+        }
+    }
+
+    /// In the process that [`another`] started, with the project: how it is to end.
+    fn is_to_end() -> Option<(String, bae_platform::AppDirs, emergency::Emergency)> {
+        let dirs = bae_platform::AppDirs::under_root(std::env::var_os(HOME)?);
         crash::install(crash::CrashConfig::new(dirs.crash_reports.clone()));
         let mut doc = Document::new(None);
         doc.run(&Invocation::with_params(
@@ -586,6 +632,79 @@ mod tests {
         let mut emergency = emergency::Emergency::install(dirs.data.clone());
         emergency.track(&doc, &bae_prefs::Preferences::default());
         emergency::set_unsaved(true);
+        let no_dump = libc::rlimit {
+            rlim_cur: 0,
+            rlim_max: 0,
+        };
+        // SAFETY: a value that is there. (Nobody wants this process's memory in a file.)
+        unsafe { libc::setrlimit(libc::RLIMIT_CORE, &no_dump) };
+        Some((std::env::var(HOW).unwrap(), dirs, emergency))
+    }
+
+    /// What a library does that is broken.
+    fn touches_nothing() {
+        // SAFETY: none. It crashes.
+        unsafe { std::ptr::without_provenance_mut::<u8>(8).write_volatile(1) };
+    }
+
+    #[test]
+    fn a_crash_in_a_library_leaves_a_copy() {
+        let Some((how, _dirs, _emergency)) = is_to_end() else {
+            let ends = |how| another("a_crash_in_a_library_leaves_a_copy", how);
+            for (how, signal, says) in [
+                ("touches", libc::SIGSEGV, "a crash in bae"),
+                ("aborts", libc::SIGABRT, "a crash in libc"),
+                // As a release build does it. It is told once.
+                ("panics", libc::SIGABRT, "a fault of BAE's"),
+            ] {
+                let left = ends(how);
+                assert_eq!(left.status.signal(), Some(signal), "{how}: {}", left.said);
+                let report = left.report.expect("a report");
+                assert!(report.contains(&format!("\nmessage:\n{says}")), "{report}");
+                assert!(!left.next.unwrap().closed);
+                assert_eq!(
+                    left.said.matches("Crash report").count(),
+                    1,
+                    "{}",
+                    left.said
+                );
+            }
+            // A driver that is taken down, once all was asked.
+            let left = ends("leaves");
+            assert_eq!(left.status.code(), Some(1), "{}", left.said);
+            assert!(left.next.is_none());
+            return;
+        };
+        watch_libraries();
+        signals::listen(|_| ()).unwrap();
+        match &*how {
+            "aborts" => std::process::abort(),
+            "panics" => {
+                let _ = std::panic::catch_unwind(|| panic!("a fault of BAE's"));
+                std::process::abort();
+            }
+            "leaves" => {
+                LEAVES.store(true, Ordering::Release);
+                emergency::set_unsaved(false);
+            }
+            _ => {}
+        }
+        touches_nothing();
+    }
+
+    /// What winit and the graphics driver do when the desktop is gone is a crash. It is told as
+    /// what it is.
+    #[test]
+    fn a_crash_because_the_desktop_is_gone_is_an_end_from_outside() {
+        let Some((how, dirs, _emergency)) = is_to_end() else {
+            for how in ["winit panics", "the driver crashes"] {
+                let test = "a_crash_because_the_desktop_is_gone_is_an_end_from_outside";
+                let left = another(test, how);
+                assert_eq!(left.status.code(), Some(1), "{how}: {}", left.said);
+                assert!(left.next.expect("a report").closed, "{how}: {}", left.said);
+            }
+            return;
+        };
         // A desktop that is nothing but the other end of a connection.
         let (ours, desktop) = std::os::unix::net::UnixStream::pair().unwrap();
         // SAFETY: a function of the library's by the type it has (wayland-client-core.h).
@@ -603,6 +722,10 @@ mod tests {
         let first = crash::take_previous_crash(&dirs.crash_reports).expect("a report");
         assert!(!emergency::PreviousCrash::read(&first).closed);
         drop(desktop);
+        if how == "the driver crashes" {
+            watch_libraries();
+            touches_nothing();
+        }
         panic!("the surface is lost");
     }
 }
