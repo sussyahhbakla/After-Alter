@@ -218,10 +218,15 @@ impl Search {
         places.filter(move |place| (self.is_in_reach)(place, far))
     }
 
-    /// Where they may be.
+    /// Where they may be, and where the folder may be by now in which the user found them: a disk
+    /// or a share is not mounted in the same place every time.
     fn places(&self, original: &str, far: bool) -> Vec<PathBuf> {
-        self.places
-            .map_or_else(Vec::new, |places| places(original, far))
+        let Some(places) = self.places else {
+            return Vec::new();
+        };
+        let users = self.found.iter().filter_map(|m| m.apply(original));
+        let users = users.flat_map(|place| places(&place, far));
+        places(original, far).into_iter().chain(users).collect()
     }
 
     /// The file, and whether it is sure that it is the one: it is as long as it was, or no length
@@ -454,7 +459,9 @@ mod tests {
         static FAR: AtomicUsize = AtomicUsize::new(0);
         fn places(original: &str, far: bool) -> Vec<PathBuf> {
             FAR.fetch_add(usize::from(far), SeqCst);
-            let (root, rest) = original.split_once("|/").unwrap();
+            let Some((root, rest)) = original.split_once("|/") else {
+                return Vec::new();
+            };
             let disks = if far { &["C"][..] } else { &["A", "B"] };
             let places = disks.iter().map(|d| Path::new(root).join(d).join(rest));
             places.collect()
@@ -509,6 +516,14 @@ mod tests {
         // Without a share it is not sure that there is no other.
         assert_eq!(look("film/other.mov", 0, &[], false), None);
         assert_eq!(find("film/other.mov", 0), Some("A/film/other.mov".into()));
+        // The disk on which the user found the folder is mounted somewhere else by now.
+        let search = Search {
+            found: vec![mapping("D:/", Path::new(&format!("{from}film")))],
+            ..search
+        };
+        let find = |original: &str, size| Some(search.find(original, size, &[], true, &asked)?.0);
+        assert_eq!(find(r"D:\x.mov", 4), Some(dir.path().join("B/film/x.mov")));
+        assert_eq!(find(r"D:\twice.mov", 0), None);
     }
 
     /// A file that was rendered again since the project was saved is not as long as it says. Where
