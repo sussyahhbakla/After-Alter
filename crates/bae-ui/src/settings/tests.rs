@@ -198,6 +198,23 @@ fn escape_cancels() {
     assert_eq!(h.state().outcomes, [Outcome::Cancel]);
 }
 
+/// Esc closed the whole dialog, with all that was changed in it, when a list was open.
+#[test]
+fn escape_closes_an_open_list_first() {
+    let mut h = harness("general", &Preferences::default());
+    let list = h.query_all_by_role(egui::accesskit::Role::ComboBox).next();
+    list.expect("a list").click();
+    h.run();
+    assert!(egui::Popup::is_any_open(&h.ctx));
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert!(!egui::Popup::is_any_open(&h.ctx));
+    assert!(h.state().dialog.is_open());
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert_eq!(h.state().outcomes, [Outcome::Cancel]);
+}
+
 /// AE 26: Previous / Next wrap around and are never disabled.
 #[test]
 fn previous_next_wrap_and_page_list() {
