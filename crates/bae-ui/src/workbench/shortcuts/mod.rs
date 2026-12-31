@@ -1596,6 +1596,7 @@ fn paint_warning(p: &egui::Painter, r: Rect) {
 /// An invisible layer over the window, under the dialog, that eats clicks meant
 /// for the panels behind it (AE's dialog is modal).
 fn block_background(ctx: &egui::Context, id: Id) {
+    crate::dialog::note_open(ctx);
     let rect = ctx.content_rect();
     crate::panel::set_see_through(ctx, id.with("blocker"));
     egui::Area::new(id.with("blocker"))
