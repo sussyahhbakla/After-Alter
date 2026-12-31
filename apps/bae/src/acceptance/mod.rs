@@ -103,7 +103,7 @@ mod shortcuts_dialog;
 mod silent_commands;
 #[cfg(target_os = "macos")]
 mod soak;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod startup;
 #[cfg(target_os = "macos")]
 mod stress;
