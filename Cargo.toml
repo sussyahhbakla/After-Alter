@@ -128,6 +128,8 @@ parley = { version = "0.13.0", default-features = false, features = ["std", "sys
 # The shaper parley uses: vertical kerning, which parley does not shape.
 harfrust = { version = "0.15.0", default-features = false, features = ["std"] }
 fontique = { version = "0.13.0", default-features = false, features = ["std", "system"] }
+# The library fontique asks on Linux; bae-text asks it what the user has for missing fonts.
+fontconfig_sys = { package = "yeslogic-fontconfig-sys", version = "6.0.1", default-features = false }
 # 0.49 (not 0.50): the version vello 0.12 and parley 0.13 both use.
 skrifa = "0.49.0"
 
