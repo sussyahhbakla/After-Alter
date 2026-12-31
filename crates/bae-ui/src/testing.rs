@@ -20,6 +20,53 @@ pub fn ctx_with_fonts() -> egui::Context {
     ctx
 }
 
+/// The floating window of [`pass_with_panel`].
+#[cfg(test)]
+pub(crate) fn panel_window() -> egui::ViewportId {
+    egui::ViewportId::from_hash_of("bae_ui::testing::panel")
+}
+
+/// A pass of the main window (800 × 600), which draws `main`, and in it one of a floating panel's
+/// (300 × 200), which draws `panel`, as the app's shell runs them: each window counts its own.
+/// `heard`: the events of the main window and of the panel's.
+#[cfg(test)]
+pub(crate) fn pass_with_panel(
+    ctx: &egui::Context,
+    heard: [Vec<egui::Event>; 2],
+    mut main: impl FnMut(&mut egui::Ui),
+    mut panel: impl FnMut(&mut egui::Ui),
+) {
+    let window = |id, size, events| egui::RawInput {
+        viewport_id: id,
+        screen_rect: Some(egui::Rect::from_min_size(egui::Pos2::ZERO, size)),
+        viewports: [(egui::ViewportId::ROOT, Default::default())]
+            .into_iter()
+            .chain([(id, Default::default())])
+            .collect(),
+        events,
+        ..Default::default()
+    };
+    let hears = egui::Id::new("bae_ui::testing::panel_hears");
+    let [to_main, to_panel] = heard;
+    ctx.data_mut(|d| d.insert_temp(hears, to_panel));
+    ctx.set_embed_viewports(false);
+    egui::Context::set_immediate_viewport_renderer(move |ctx, viewport| {
+        let mut draw = viewport.viewport_ui_cb;
+        let events = ctx.data_mut(|d| d.remove_temp(hears)).unwrap_or_default();
+        let input = window(viewport.ids.this, egui::vec2(300.0, 200.0), events);
+        let mut out = ctx.run_ui(input, |ui| draw(ui));
+        out.textures_delta.clear();
+    });
+    let input = window(egui::ViewportId::ROOT, egui::vec2(800.0, 600.0), to_main);
+    let mut out = ctx.run_ui(input, |ui| {
+        main(ui);
+        let builder = egui::ViewportBuilder::default();
+        let ctx = ui.ctx().clone();
+        ctx.show_viewport_immediate(panel_window(), builder, |ui, _| panel(ui));
+    });
+    out.textures_delta.clear();
+}
+
 /// Checks that `invocations`, what one click, key or menu command asked for,
 /// are one undo step ([`crate::PanelContext::one_step`]).
 #[track_caller]

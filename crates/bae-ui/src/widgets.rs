@@ -2064,7 +2064,7 @@ mod tests {
 
 #[cfg(test)]
 mod hot_number_tests {
-    use egui::{Event, Key, Modifiers, PointerButton, RawInput, Rect, pos2, vec2};
+    use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2, vec2};
 
     use super::HotNumber;
 
@@ -2140,12 +2140,62 @@ mod hot_number_tests {
         h.key(Key::Escape, Modifiers::NONE);
         assert_eq!(h.values[0], 5.0);
     }
+
     fn button(pos: egui::Pos2, button: PointerButton, pressed: bool) -> Event {
         Event::PointerButton {
             pos,
             button,
             pressed,
             modifiers: Modifiers::NONE,
+        }
+    }
+
+    /// Where a panel floats in a window of its own, Tab moves to the next value of the window it
+    /// is pressed in, too: of the floating one as of the main one.
+    #[test]
+    fn tab_moves_within_the_window_it_is_pressed_in() {
+        let ctx = crate::testing::ctx_with_fonts();
+        // (The main window is older: it has counted more passes.)
+        for _ in 0..5 {
+            ctx.run_ui(Default::default(), |_| {})
+                .textures_delta
+                .clear();
+        }
+        let mut values = [[1.0, 2.0], [3.0, 4.0]];
+        let places = std::cell::RefCell::new([Pos2::ZERO; 2]);
+        let draw = |ui: &mut egui::Ui, window: usize, values: &mut [f64; 2]| {
+            let [first, _] = values.each_mut().map(|v| ui.add(HotNumber::new(v)).rect);
+            places.borrow_mut()[window] = first.center();
+        };
+        for window in [0, 1] {
+            let mut hears = |events: Vec<Event>| {
+                let mut heard = [Vec::new(), Vec::new()];
+                heard[window] = events;
+                let [main, panel] = &mut values;
+                let main = |ui: &mut egui::Ui| draw(ui, 0, main);
+                crate::testing::pass_with_panel(&ctx, heard, main, |ui| draw(ui, 1, panel));
+            };
+            hears(Vec::new());
+            let first = places.borrow()[window];
+            hears(vec![
+                Event::PointerMoved(first),
+                button(first, PointerButton::Primary, true),
+            ]);
+            hears(vec![button(first, PointerButton::Primary, false)]);
+            for (typed, key) in [("5", Key::Tab), ("6", Key::Enter)] {
+                hears(Vec::new());
+                hears(Vec::new());
+                hears(vec![Event::Text(typed.into())]);
+                hears(vec![Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                }]);
+            }
+            hears(Vec::new());
+            assert_eq!(values[window], [5.0, 6.0], "window {window}");
         }
     }
 

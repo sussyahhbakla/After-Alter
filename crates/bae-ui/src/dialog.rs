@@ -57,6 +57,7 @@ use egui::{
 };
 
 use crate::a11y::Accessible;
+use crate::color_picker::main_pass;
 use crate::i18n::tr;
 use crate::panel::PanelContext;
 use crate::theme::{self, color};
@@ -248,8 +249,8 @@ fn show_window_dyn(
     add_contents: &mut dyn FnMut(&mut Ui),
 ) -> bool {
     // Newly opened (not shown in the previous pass): center it again and put
-    // it on top.
-    let pass = ctx.cumulative_pass_nr();
+    // it on top. (Its panel may have been in another window before.)
+    let pass = main_pass(ctx);
     let last = ctx.data(|d| d.get_temp::<u64>(id.with("pass")));
     let opened = last.is_none_or(|p| p + 1 < pass);
     ctx.data_mut(|d| d.insert_temp(id.with("pass"), pass));
@@ -448,6 +449,23 @@ pub fn center(ctx: &egui::Context, id: Id) -> Option<Pos2> {
     ctx.data(|d| d.get_temp(id.with("center")))
 }
 
+/// The last dialog of the main window (`main`), or of a floating one: its window, and the main
+/// window's pass that showed it.
+fn shown_in(main: bool) -> Id {
+    Id::new(("bae-ui.dialog.shown-in", main))
+}
+
+/// The floating window the open dialog is in: a panel draws those of its own (a marker's in the
+/// Timeline, the Color Picker) in the window it is in. One of the main window comes before them.
+pub fn in_floating_window(ctx: &egui::Context) -> Option<egui::ViewportId> {
+    let now = main_pass(ctx);
+    let [main, floating] = [true, false].map(|main| {
+        let last = ctx.data(|d| d.get_temp::<(egui::ViewportId, u64)>(shown_in(main)));
+        last.filter(|(_, pass)| pass + 1 >= now)
+    });
+    floating.filter(|_| main.is_none()).map(|(id, _)| id)
+}
+
 /// The layer of [`block_background`] for the dialog `id`.
 /// For custom dialogs, make the foreground area a sublayer of this
 /// layer each pass to keep it clickable after the background is raised.
@@ -460,6 +478,8 @@ pub fn blocker_layer(id: Id) -> egui::LayerId {
 /// panels, the title bar's controls: AE's dialogs are modal). Alone: BAE is at
 /// work, and nothing says so.
 pub fn block_background(ctx: &egui::Context, id: Id) {
+    let shown = (ctx.viewport_id(), main_pass(ctx));
+    ctx.data_mut(|d| d.insert_temp(shown_in(shown.0 == egui::ViewportId::ROOT), shown));
     let rect = ctx.content_rect();
     crate::panel::set_see_through(ctx, blocker_layer(id).id);
     egui::Area::new(blocker_layer(id).id)
@@ -835,7 +855,7 @@ pub fn ask_name(
     error: Option<&str>,
 ) -> Outcome {
     // Not shown in the previous pass: opened now.
-    let pass = ctx.cumulative_pass_nr();
+    let pass = main_pass(ctx);
     let mut focused = ctx
         .data(|d| d.get_temp::<u64>(id.with("pass")))
         .is_some_and(|last| last + 1 >= pass);
@@ -1511,6 +1531,53 @@ mod tests {
             repeat: false,
             modifiers: egui::Modifiers::NONE,
         }
+    }
+
+    /// A floating panel draws its own dialogs in its own window: in the middle of it, whichever
+    /// window had them before. One of the main window comes before them.
+    #[test]
+    fn the_window_of_a_dialog_is_known() {
+        use crate::testing::{panel_window, pass_with_panel};
+        let ctx = crate::testing::ctx_with_fonts();
+        let show = |in_main: Option<&str>, in_panel: Option<&str>| {
+            let draw = |ui: &mut Ui, title: Option<&str>| {
+                let (title, middle) = (title?, ui.max_rect().center());
+                let id = Id::new(title);
+                window(ui.ctx(), id, title, |ui| ui.label("Comment"));
+                let at = ui.ctx().memory(|m| m.area_rect(id))?.center();
+                Some(at.distance(middle))
+            };
+            let from_the_middle = std::cell::Cell::new([None; 2]);
+            let note = |i: usize, distance: Option<f32>| {
+                let mut both = from_the_middle.get();
+                both[i] = distance;
+                from_the_middle.set(both);
+            };
+            for _ in 0..3 {
+                let main = |ui: &mut Ui| note(0, draw(ui, in_main));
+                pass_with_panel(&ctx, Default::default(), main, |ui| {
+                    note(1, draw(ui, in_panel))
+                });
+            }
+            let distances = from_the_middle.get();
+            assert!(
+                distances.iter().flatten().all(|d| *d < 2.0),
+                "{distances:?}"
+            );
+            in_floating_window(&ctx)
+        };
+        for _ in 0..5 {
+            ctx.run_ui(Default::default(), |_| {})
+                .textures_delta
+                .clear();
+        }
+        let (marker, settings) = (Some("Marker"), Some("Settings"));
+        assert_eq!(show(None, None), None);
+        assert_eq!(show(marker, None), None);
+        assert_eq!(show(None, marker), Some(panel_window()));
+        assert_eq!(show(settings, marker), None);
+        assert_eq!(show(None, marker), Some(panel_window()));
+        assert_eq!(show(None, None), None);
     }
 
     #[test]
