@@ -399,12 +399,15 @@ pub fn picker(ctx: &egui::Context, id: Id, title: &str, color: [f64; 4]) -> Colo
     });
     let mut channel: Channel = ctx.data(|d| d.get_temp(channel_id())).unwrap_or_default();
     let before = st.color;
-    let shown = dialog::window(ctx, id.with("window"), title, |ui| {
-        let out = picker_body(ui, id, &mut st, &mut channel);
+    // (One beneath the other in a small floating panel: OK and Cancel were out of sight there.)
+    let narrow = dialog::work_area(ctx).width() < WIDE + 2.0 * dialog::MARGIN;
+    let window = id.with(if narrow { "narrow window" } else { "window" });
+    let shown = dialog::window(ctx, window, title, |ui| {
+        let out = picker_body(ui, id, &mut st, &mut channel, narrow);
         let keys = dialog::keys(ui.ctx(), true);
         if out == Outcome::None { keys } else { out }
     });
-    let closed = dialog::closed_by_title_bar(ctx, id.with("window"));
+    let closed = dialog::closed_by_title_bar(ctx, window);
     ctx.data_mut(|d| d.insert_temp(channel_id(), channel));
     let rgba = |c: &PickerColor| [c.rgb[0], c.rgb[1], c.rgb[2], st.original[3]];
     match shown {
@@ -435,99 +438,38 @@ pub fn picker(ctx: &egui::Context, id: Id, title: &str, color: [f64; 4]) -> Colo
 
 const FIELD: f32 = 200.0;
 const SLIDER_W: f32 = 18.0;
+/// The width of all of it side by side.
+const WIDE: f32 = 500.0;
 
-fn picker_body(ui: &mut Ui, id: Id, st: &mut PickerState, channel: &mut Channel) -> Outcome {
+fn picker_body(
+    ui: &mut Ui,
+    id: Id,
+    st: &mut PickerState,
+    channel: &mut Channel,
+    narrow: bool,
+) -> Outcome {
+    if narrow {
+        ui.horizontal_top(|ui| {
+            field_and_slider(ui, st, channel);
+            // The scroll bar's, where the window is too low for all.
+            ui.allocate_space(vec2(6.0, 0.0));
+        });
+        ui.add_space(4.0);
+        ui.horizontal_top(|ui| {
+            swatches(ui, st);
+            ui.add_space(10.0);
+            ui.vertical(|ui| values(ui, id, st, channel));
+        });
+        return dialog::buttons(ui, true);
+    }
     let mut out = Outcome::None;
     ui.horizontal_top(|ui| {
-        // Field and slider.
-        let (field, field_resp) =
-            ui.allocate_exact_size(Vec2::splat(FIELD), Sense::click_and_drag());
-        let field_resp = field_resp.labeled(egui::WidgetType::Other, tr("Color Field"));
-        ui.add_space(6.0);
-        let (slider, slider_resp) =
-            ui.allocate_exact_size(vec2(SLIDER_W + 10.0, FIELD), Sense::click_and_drag());
-        let slider_resp = slider_resp.labeled(egui::WidgetType::Slider, tr("Color Slider"));
-        let bar = Rect::from_min_size(slider.min + vec2(5.0, 0.0), vec2(SLIDER_W, FIELD));
-        if let Some(p) = field_resp.interact_pointer_pos()
-            && (field_resp.dragged() || field_resp.clicked() || field_resp.drag_started())
-        {
-            let x = ((p.x - field.left()) / field.width()) as f64;
-            let y = ((field.bottom() - p.y) / field.height()) as f64;
-            st.color = st.color.at_field(*channel, [x, y]);
-            st.hex = None;
-        }
-        if let Some(p) = slider_resp.interact_pointer_pos()
-            && (slider_resp.dragged() || slider_resp.clicked() || slider_resp.drag_started())
-        {
-            let t = ((bar.bottom() - p.y) / bar.height()) as f64;
-            st.color = st.color.at_slider(*channel, t);
-            st.hex = None;
-        }
-        if st.web_only {
-            st.color.set_rgb(web_safe(st.color.rgb));
-        }
-        paint_field(ui, field, &st.color, *channel);
-        paint_slider(ui, bar, &st.color, *channel);
-
+        field_and_slider(ui, st, channel);
         ui.add_space(10.0);
         ui.vertical(|ui| {
-            // New / original swatches; clicking the original restores it.
-            let (sw, sw_resp) = ui.allocate_exact_size(vec2(64.0, 56.0), Sense::click());
-            let sw_resp = sw_resp.labeled(egui::WidgetType::Button, tr("Original Color"));
-            let half = sw.height() / 2.0;
-            let top = Rect::from_min_size(sw.min, vec2(sw.width(), half));
-            let bottom = Rect::from_min_size(sw.min + vec2(0.0, half), vec2(sw.width(), half));
-            let p = ui.painter();
-            // Content colors: as they are, whatever the skin.
-            crate::theme::paint_true_color(p, top, color32(st.color.rgb));
-            crate::theme::paint_true_color(
-                p,
-                bottom,
-                color32([st.original[0], st.original[1], st.original[2]]),
-            );
-            p.rect_stroke(
-                sw,
-                0.0,
-                Stroke::new(1.0, color::DIVIDER),
-                egui::StrokeKind::Outside,
-            );
-            if sw_resp.clicked()
-                && sw_resp
-                    .interact_pointer_pos()
-                    .is_some_and(|p| bottom.contains(p))
-            {
-                st.color
-                    .set_rgb([st.original[0], st.original[1], st.original[2]]);
-                st.hex = None;
-            }
+            swatches(ui, st);
             ui.add_space(8.0);
-            numeric_fields(ui, st, channel);
-            ui.add_space(4.0);
-            ui.horizontal(|ui| {
-                ui.label("#");
-                let mut hex = st.hex.clone().unwrap_or_else(|| to_hex(st.color.rgb));
-                let resp = ui.add(
-                    egui::TextEdit::singleline(&mut hex)
-                        .desired_width(64.0)
-                        .char_limit(7)
-                        .text_color(color::TEXT_STRONG),
-                );
-                let resp = resp.labeled(egui::WidgetType::TextEdit, tr("Hex Color"));
-                if resp.changed() {
-                    if let Some(rgb) = parse_hex(&hex) {
-                        st.color.set_rgb(rgb);
-                    }
-                    st.hex = Some(hex);
-                } else if resp.lost_focus() {
-                    st.hex = None;
-                }
-                if let Some(rgb) = eyedropper_button(ui, id.with("dropper")) {
-                    st.color.set_rgb(rgb);
-                    st.hex = None;
-                }
-            });
-            ui.add_space(4.0);
-            crate::widgets::checkbox(ui, &mut st.web_only, tr("Only Web Colors"));
+            values(ui, id, st, channel);
         });
 
         ui.add_space(10.0);
@@ -542,6 +484,98 @@ fn picker_body(ui: &mut Ui, id: Id, st: &mut PickerState, channel: &mut Channel)
         });
     });
     out
+}
+
+fn field_and_slider(ui: &mut Ui, st: &mut PickerState, channel: &Channel) {
+    let (field, field_resp) = ui.allocate_exact_size(Vec2::splat(FIELD), Sense::click_and_drag());
+    let field_resp = field_resp.labeled(egui::WidgetType::Other, tr("Color Field"));
+    ui.add_space(6.0);
+    let (slider, slider_resp) =
+        ui.allocate_exact_size(vec2(SLIDER_W + 10.0, FIELD), Sense::click_and_drag());
+    let slider_resp = slider_resp.labeled(egui::WidgetType::Slider, tr("Color Slider"));
+    let bar = Rect::from_min_size(slider.min + vec2(5.0, 0.0), vec2(SLIDER_W, FIELD));
+    if let Some(p) = field_resp.interact_pointer_pos()
+        && (field_resp.dragged() || field_resp.clicked() || field_resp.drag_started())
+    {
+        let x = ((p.x - field.left()) / field.width()) as f64;
+        let y = ((field.bottom() - p.y) / field.height()) as f64;
+        st.color = st.color.at_field(*channel, [x, y]);
+        st.hex = None;
+    }
+    if let Some(p) = slider_resp.interact_pointer_pos()
+        && (slider_resp.dragged() || slider_resp.clicked() || slider_resp.drag_started())
+    {
+        let t = ((bar.bottom() - p.y) / bar.height()) as f64;
+        st.color = st.color.at_slider(*channel, t);
+        st.hex = None;
+    }
+    if st.web_only {
+        st.color.set_rgb(web_safe(st.color.rgb));
+    }
+    paint_field(ui, field, &st.color, *channel);
+    paint_slider(ui, bar, &st.color, *channel);
+}
+
+/// The new and the original color; clicking the original restores it.
+fn swatches(ui: &mut Ui, st: &mut PickerState) {
+    let (sw, sw_resp) = ui.allocate_exact_size(vec2(64.0, 56.0), Sense::click());
+    let sw_resp = sw_resp.labeled(egui::WidgetType::Button, tr("Original Color"));
+    let half = sw.height() / 2.0;
+    let top = Rect::from_min_size(sw.min, vec2(sw.width(), half));
+    let bottom = Rect::from_min_size(sw.min + vec2(0.0, half), vec2(sw.width(), half));
+    let p = ui.painter();
+    // Content colors: as they are, whatever the skin.
+    crate::theme::paint_true_color(p, top, color32(st.color.rgb));
+    crate::theme::paint_true_color(
+        p,
+        bottom,
+        color32([st.original[0], st.original[1], st.original[2]]),
+    );
+    p.rect_stroke(
+        sw,
+        0.0,
+        Stroke::new(1.0, color::DIVIDER),
+        egui::StrokeKind::Outside,
+    );
+    if sw_resp.clicked()
+        && sw_resp
+            .interact_pointer_pos()
+            .is_some_and(|p| bottom.contains(p))
+    {
+        st.color
+            .set_rgb([st.original[0], st.original[1], st.original[2]]);
+        st.hex = None;
+    }
+}
+
+fn values(ui: &mut Ui, id: Id, st: &mut PickerState, channel: &mut Channel) {
+    numeric_fields(ui, st, channel);
+    ui.add_space(4.0);
+    ui.horizontal(|ui| {
+        ui.label("#");
+        let mut hex = st.hex.clone().unwrap_or_else(|| to_hex(st.color.rgb));
+        let resp = ui.add(
+            egui::TextEdit::singleline(&mut hex)
+                .desired_width(64.0)
+                .char_limit(7)
+                .text_color(color::TEXT_STRONG),
+        );
+        let resp = resp.labeled(egui::WidgetType::TextEdit, tr("Hex Color"));
+        if resp.changed() {
+            if let Some(rgb) = parse_hex(&hex) {
+                st.color.set_rgb(rgb);
+            }
+            st.hex = Some(hex);
+        } else if resp.lost_focus() {
+            st.hex = None;
+        }
+        if let Some(rgb) = eyedropper_button(ui, id.with("dropper")) {
+            st.color.set_rgb(rgb);
+            st.hex = None;
+        }
+    });
+    ui.add_space(4.0);
+    crate::widgets::checkbox(ui, &mut st.web_only, tr("Only Web Colors"));
 }
 
 fn numeric_fields(ui: &mut Ui, st: &mut PickerState, channel: &mut Channel) {
@@ -1090,6 +1124,61 @@ mod tests {
         assert_eq!(fake.0.lock().unwrap().2, 2);
         fake.0.lock().unwrap().1 = false;
         assert_eq!(run(), ColorEdit::Cancel);
+    }
+
+    /// OK and Cancel were cut off in a floating panel narrower than the picker.
+    #[test]
+    fn ok_and_cancel_are_in_sight_in_a_small_window() {
+        for size in [
+            [1200.0, 800.0],
+            [520.0, 400.0],
+            [360.0, 448.0],
+            [300.0, 200.0],
+        ] {
+            let window = Rect::from_min_size(egui::Pos2::ZERO, size.into());
+            for (label, answer) in [
+                ("OK", ColorEdit::Commit([1.0, 0.0, 0.0, 1.0])),
+                ("Cancel", ColorEdit::Cancel),
+            ] {
+                let ctx = crate::testing::ctx_with_fonts();
+                ctx.enable_accesskit();
+                let pass = |events: Vec<egui::Event>| {
+                    let input = egui::RawInput {
+                        screen_rect: Some(window),
+                        events,
+                        ..Default::default()
+                    };
+                    let mut edit = ColorEdit::None;
+                    let mut out = ctx.run_ui(input, |ui| {
+                        edit = picker(ui.ctx(), Id::new("p"), "Color", [1.0, 0.0, 0.0, 1.0]);
+                    });
+                    out.textures_delta.clear();
+                    let nodes = out.platform_output.accesskit_update.unwrap().nodes;
+                    let button = nodes.iter().find(|(_, n)| n.label() == Some(label));
+                    let place = button.and_then(|(_, n)| n.bounds()).map(|b| {
+                        let [x0, y0, x1, y1] = [b.x0, b.y0, b.x1, b.y1].map(|c| c as f32);
+                        Rect::from_min_max(egui::pos2(x0, y0), egui::pos2(x1, y1))
+                    });
+                    (edit, place)
+                };
+                for _ in 0..4 {
+                    pass(vec![]);
+                }
+                let (_, place) = pass(vec![]);
+                let place = place.unwrap();
+                assert!(window.contains_rect(place), "{label} {place:?} of {size:?}");
+                let pos = place.center();
+                let button = |pressed| egui::Event::PointerButton {
+                    pos,
+                    button: egui::PointerButton::Primary,
+                    pressed,
+                    modifiers: egui::Modifiers::NONE,
+                };
+                pass(vec![egui::Event::PointerMoved(pos)]);
+                pass(vec![button(true)]);
+                assert_eq!(pass(vec![button(false)]).0, answer, "{label} of {size:?}");
+            }
+        }
     }
 
     /// A picker in the window of a floating panel is open for the main window, too, which has
