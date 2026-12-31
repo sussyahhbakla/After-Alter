@@ -13,7 +13,8 @@ use winit::window::Window;
 use x11rb::connection::{Connection as _, RequestConnection as _};
 use x11rb::errors::ReplyError;
 use x11rb::protocol::xproto::{
-    Atom, AtomEnum, ConnectionExt as _, KeyButMask, PropMode, Window as Number,
+    Atom, AtomEnum, ChangeWindowAttributesAux, ConnectionExt as _, KeyButMask, PropMode,
+    Window as Number,
 };
 use x11rb::reexports::x11rb_protocol::{parse_display::parse_display, xauth::get_auth};
 use x11rb::rust_connection::{DefaultStream, PollMode, RustConnection, Stream};
@@ -51,7 +52,7 @@ struct Server {
 
 enum State {
     Unasked,
-    Connected(Server),
+    Connected(Box<Server>),
     Silent { until: Instant },
 }
 
@@ -61,7 +62,7 @@ static STATE: Mutex<State> = Mutex::new(State::Unasked);
 pub(super) fn connect() -> bool {
     match Server::reached(FIRST_ANSWER_WITHIN) {
         Ok(server) => {
-            *STATE.lock().unwrap_or_else(|e| e.into_inner()) = State::Connected(server);
+            *STATE.lock().unwrap_or_else(|e| e.into_inner()) = State::Connected(Box::new(server));
             true
         }
         Err(error) => {
@@ -85,7 +86,7 @@ impl Server {
         let (tell, told) = std::sync::mpsc::channel();
         std::thread::Builder::new()
             .name("x11".to_owned())
-            .spawn(move || tell.send(Self::connect(within)))?;
+            .spawn(move || drop(tell.send(Self::connect(within))))?;
         told.recv_timeout(within)?
     }
 
@@ -181,6 +182,21 @@ pub(super) fn maximize(window: &Window) {
     });
 }
 
+/// Has `window`, not shown yet, come in `color`: a menu would be black until its first picture is
+/// there.
+pub(super) fn fill(window: &Window, color: egui::Color32) {
+    let Some(window) = number(window) else { return };
+    let [red, green, blue, _] = color.to_array();
+    let pixel = u32::from_be_bytes([0, red, green, blue]);
+    let filled = ChangeWindowAttributesAux::new().background_pixel(pixel);
+    ask(|server| {
+        (server
+            .connection
+            .change_window_attributes(window, &filled)?)
+        .check()
+    });
+}
+
 /// Gives `window` BAE's icon: for its title bar, and wherever its entry in the menu of programs,
 /// which has one too, is not looked at or not installed.
 pub(super) fn set_icon(window: &Window) {
@@ -196,7 +212,8 @@ fn icon() -> Option<Vec<u32>> {
     // Six bytes, then sixteen about each picture: the last eight are its length and its place.
     const FILE: &[u8] = include_bytes!("../../../../assets/icons/app/bae.ico");
     let mut all = Vec::new();
-    for about in FILE.get(6..)?.chunks_exact(16).take(usize::from(FILE[4])) {
+    let (about, _) = FILE.get(6..)?.as_chunks::<16>();
+    for about in about.iter().take(usize::from(FILE[4])) {
         let number = |at: usize| {
             about[at..at + 4]
                 .iter()
@@ -210,7 +227,8 @@ fn icon() -> Option<Vec<u32>> {
         let mut rgba = vec![0; reader.output_buffer_size()?];
         let frame = reader.next_frame(&mut rgba).ok()?;
         all.extend([frame.width, frame.height]);
-        all.extend((rgba.chunks_exact(4)).map(|p| u32::from_be_bytes([p[3], p[0], p[1], p[2]])));
+        let (pixels, _) = rgba.as_chunks();
+        all.extend((pixels.iter()).map(|[r, g, b, a]| u32::from_be_bytes([*a, *r, *g, *b])));
     }
     Some(all)
 }
@@ -255,7 +273,7 @@ fn ask<T>(question: impl FnOnce(&Server) -> Result<T, ReplyError>) -> Option<T> 
         State::Connected(_) => {}
         State::Silent { until } if Instant::now() < *until => return None,
         State::Unasked | State::Silent { .. } => match Server::reached(ANSWER_WITHIN) {
-            Ok(server) => *state = State::Connected(server),
+            Ok(server) => *state = State::Connected(Box::new(server)),
             Err(error) => {
                 silent(&mut state, &error);
                 return None;
