@@ -38,3 +38,16 @@ git worktree add ../w/gpu -b work/gpu origin/backup/gpu     # a helper's work as
 
 Snapshots are commits that nobody checked. Look through the difference to `cachyos`, finish the package by its task
 sheet, squash, run `tools/linux/check.py`, merge, then delete `backup/<name>`.
+
+## How a finished package gets into the program
+
+1. Read the workflow's result: entries, checks, repairs, last look, `untested`, `for_the_owner`, `merge_notes`.
+2. Look through the change oneself: `git diff cachyos...work/<name>` (big files, `.aex`, names of people or models, anything of
+   Adobe's, texts without Chinese, changes to macOS and Windows).
+3. In the checkout of `cachyos`, clean: `git -C /home/user/after-alter rev-parse --is-shallow-repository` must print `false`
+   (else fetch the whole history first, or removed code may silently come back). Then `git merge --no-ff work/<name>`.
+4. `tools/linux/check.py`, and the areas the package touched (`--list` names them).
+5. `docs/linux/STATUS.md`: what works now. The sheet's `untested` goes there too.
+6. Push `cachyos`, then `cachyos:main`. Take the checkout away (`tools/worktree.sh --remove <name>`).
+
+Order: `port/audit/PLAN.md`, sections 3 and 6.
