@@ -8,6 +8,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use bae_gpu::GpuContext;
 use bae_gpu::viewport::{ViewportTextureId, ViewportTextureRegistry};
@@ -361,10 +362,28 @@ impl RulerAxis {
 }
 
 struct Playing {
-    started: std::time::Instant,
+    /// When Spacebar was pressed.
+    asked: Instant,
+    /// When it was at `from`, by its clock.
+    started: Instant,
     from: Time,
     range: TimeRange,
     repeat: bool,
+}
+
+/// Longest that the picture waits for its sound at the beginning.
+const SOUND_MAX: Duration = Duration::from_secs(3);
+
+impl Playing {
+    /// The picture is where its sound is, of which `heard` was heard: what is played now is heard
+    /// later, through a wireless headset by a fraction of a second. Without any it goes by the
+    /// clock, and where it is when that ends.
+    fn follow(&mut self, now: Instant, heard: Option<Duration>) {
+        let waits = now.saturating_duration_since(self.asked) < SOUND_MAX;
+        if let Some(heard) = heard.filter(|heard| waits || !heard.is_zero()) {
+            self.started = now.checked_sub(heard).unwrap_or(now);
+        }
+    }
 }
 
 impl FootagePanel {
@@ -406,8 +425,10 @@ impl FootagePanel {
         let repeat = options.repeat;
         s.sound_footage(cx, &f.asset, from, range, repeat);
         self.time = from;
+        let now = Instant::now();
         self.playing = Some(Playing {
-            started: std::time::Instant::now(),
+            asked: now,
+            started: now,
             from,
             range,
             repeat,
@@ -423,14 +444,19 @@ impl FootagePanel {
     /// Advance the playing time; stops at the end unless the preview loops,
     /// and when the composition starts playing.
     fn advance(&mut self, ui: &Ui, session: &SharedSession, f: &Footage) {
-        let Some(play) = &self.playing else {
+        let Some(play) = &mut self.playing else {
             return;
         };
         let duration = f.duration.unwrap_or(Time::ZERO);
-        if session.lock().is_playing() || duration <= Time::ZERO {
+        let (stopped, heard) = {
+            let s = session.lock();
+            (s.is_playing(), s.footage_heard())
+        };
+        if stopped || duration <= Time::ZERO {
             self.stop(session);
             return;
         }
+        play.follow(Instant::now(), heard);
         let mut t = play.from + Time::from_seconds(play.started.elapsed().as_secs_f64());
         let range = play.range;
         if t >= range.end {
@@ -466,7 +492,7 @@ impl FootagePanel {
     }
 
     /// It began to play `by` earlier.
-    pub(crate) fn play_on(&mut self, by: std::time::Duration) {
+    pub(crate) fn play_on(&mut self, by: Duration) {
         let playing = self.playing.as_mut().unwrap();
         playing.started = playing.started.checked_sub(by).unwrap();
     }
@@ -1065,4 +1091,46 @@ fn data_view(ui: &mut Ui, rect: Rect, stage: &Stage, asset: &PrimPath) {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_picture_goes_with_its_sound() {
+        const MS: Duration = Duration::from_millis(1);
+        let start = Instant::now();
+        // Where it is after so many milliseconds, when so much was heard.
+        let run = |steps: &[(u32, Option<u32>)]| -> Vec<u128> {
+            let mut play = Playing {
+                asked: start,
+                started: start,
+                from: Time::ZERO,
+                range: TimeRange::new(Time::ZERO, Time::from_seconds(5.0)),
+                repeat: false,
+            };
+            let step = |&(now, heard): &(u32, Option<u32>)| {
+                let now = start + MS * now;
+                play.follow(now, heard.map(|heard| MS * heard));
+                (now - play.started).as_millis()
+            };
+            steps.iter().map(step).collect()
+        };
+        // Through a wireless headset; at the end the clock goes on.
+        let late = [
+            (100, Some(0)),
+            (400, Some(0)),
+            (500, Some(80)),
+            (5000, Some(4580)),
+            (5100, None),
+        ];
+        assert_eq!(run(&late), [0, 0, 80, 4580, 4680]);
+        // One that comes very late, and a movie without sound.
+        assert_eq!(
+            run(&[(2900, Some(0)), (3100, Some(0)), (4000, Some(500))]),
+            [0, 200, 500]
+        );
+        assert_eq!(run(&[(100, None), (4000, None)]), [100, 4000]);
+    }
 }
