@@ -116,21 +116,32 @@ fn known_folder(name: &str) -> Option<PathBuf> {
     use bae_platform::dirs;
     let env = |key: &str| std::env::var_os(key).map(PathBuf::from);
     let exe = std::env::current_exe().ok();
+    // Scripts do not ask whether there is one. A Linux without a desktop may have none.
+    let without = || dirs::home_dir().filter(|_| cfg!(target_os = "linux"));
     Some(match name {
         "home" => dirs::home_dir()?,
-        "desktop" => dirs::desktop_dir()?,
-        "myDocuments" => dirs::documents_dir()?,
+        "desktop" => dirs::desktop_dir().or_else(without)?,
+        "myDocuments" => dirs::documents_dir().or_else(without)?,
         "userData" => dirs::user_config_dir()?,
         // macOS: `$TMPDIR/TemporaryItems`, as AE reports it.
         "temp" if cfg!(target_os = "macos") => std::env::temp_dir().join("TemporaryItems"),
         "temp" => std::env::temp_dir(),
         "trash" if cfg!(target_os = "macos") => dirs::home_dir()?.join(".Trash"),
+        "trash" if cfg!(target_os = "linux") => dirs::user_data_dir()?.join("Trash/files"),
         "appData" | "commonFiles" if cfg!(target_os = "macos") => {
             PathBuf::from("/Library/Application Support")
+        }
+        // For everybody on this computer there, where a script may write. Here only the user's own
+        // folders are such.
+        "appData" | "commonFiles" if cfg!(target_os = "linux") => {
+            let common = bae_platform::AppDirs::resolve().ok()?.data.join("Common");
+            _ = std::fs::create_dir_all(&common);
+            common
         }
         "appData" => env("ProgramData")?,
         "commonFiles" => env("CommonProgramFiles")?,
         "system" if cfg!(target_os = "macos") => PathBuf::from("/System"),
+        "system" if cfg!(target_os = "linux") => PathBuf::from("/usr"),
         // AE 26 on Windows returns an uppercase final component (FMT starts
         // `Folder.system + "/WindowsPowerShell/v1.0/powershell.exe"`).
         "system" => env("SystemRoot")?.join("SYSTEM32"),
@@ -172,6 +183,9 @@ fn call_system(command: &str) -> Result<Value> {
     let mut cmd = {
         let mut c = std::process::Command::new("/bin/sh");
         c.arg("-c").arg(command);
+        // (Scripts take this for a Mac, and start its programs.)
+        #[cfg(target_os = "linux")]
+        c.env("PATH", bae_platform::mac_commands::path());
         c
     };
     // A panel that asks something of the system every few seconds would flash a black window
@@ -823,10 +837,25 @@ impl Desktop {
         })
     }
 
+    /// [`Desktop::resolve`] as the disk spells it, as far as it is there: on the systems scripts
+    /// are made for, `Folder.desktop + "/logo.png"` finds `Logo.PNG`.
+    pub fn on_disk(&self, path: &str) -> PathBuf {
+        let path = self.resolve(path);
+        let there = path.ancestors().find_map(|part| {
+            let rest = path.strip_prefix(part).ok()?;
+            let part = bae_model::asset::on_disk(part)?;
+            Some(match rest.as_os_str().is_empty() {
+                true => part,
+                false => part.join(rest),
+            })
+        });
+        there.unwrap_or(path)
+    }
+
     /// Where a render or a project save goes: AE does not ask for the
     /// preference for these.
     pub fn output(&self, path: &Path) -> PathBuf {
-        self.resolve(&path.to_string_lossy())
+        self.on_disk(&path.to_string_lossy())
     }
 
     /// The file a footage item (or a proxy) refers to, and where it is found.
@@ -918,7 +947,7 @@ impl Desktop {
     }
 
     fn path(&self, args: &Value) -> Result<PathBuf> {
-        Ok(self.resolve(args["path"].as_str().ok_or("expected a path")?))
+        Ok(self.on_disk(args["path"].as_str().ok_or("expected a path")?))
     }
 
     fn file(&self, op: &str, args: &Value) -> Result<Value> {
@@ -942,8 +971,13 @@ impl Desktop {
             "knownFolder" => Ok(json!(known_folder(
                 args["name"].as_str().ok_or("expected a folder name")?
             ))),
-            "absolute" => Ok(json!(self.path(args)?)),
-            "parent" => Ok(json!(self.path(args)?.parent())),
+            "absolute" | "parent" => {
+                let path = self.resolve(args["path"].as_str().ok_or("expected a path")?);
+                Ok(match op {
+                    "absolute" => json!(path),
+                    _ => json!(path.parent()),
+                })
+            }
             "exists" => {
                 let path = self.path(args)?;
                 Ok(json!(match args["folder"].as_bool() {
@@ -1056,7 +1090,7 @@ impl Desktop {
                 let to = if op == "rename" && !to.contains(['/', '\\']) {
                     from.with_file_name(to)
                 } else {
-                    self.resolve(to)
+                    self.on_disk(to)
                 };
                 let done = if op == "rename" {
                     // (The same file when only the case of its name changes.)
@@ -1092,7 +1126,7 @@ impl Desktop {
             }
             "createAlias" => {
                 self.check_write()?;
-                let to = self.resolve(args["to"].as_str().ok_or("expected a target")?);
+                let to = self.on_disk(args["to"].as_str().ok_or("expected a target")?);
                 #[cfg(unix)]
                 let done = std::os::unix::fs::symlink(&to, self.path(args)?).is_ok();
                 #[cfg(not(unix))]

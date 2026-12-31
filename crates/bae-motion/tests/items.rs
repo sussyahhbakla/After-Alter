@@ -178,3 +178,31 @@ fn dropped_items_move_to_a_new_folder_and_undo_together() {
     assert_eq!(p.name(&one), "F/Comp 1");
     assert_eq!(one.parent(), Some(f));
 }
+
+/// Footage of another computer that is missing here takes the name of the file that
+/// replaces it, however that computer writes its paths.
+#[test]
+fn replaced_footage_takes_the_new_files_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = |name: &str| {
+        let file = dir.path().join(name);
+        std::fs::write(&file, name).unwrap();
+        json!({ "path": file, "attrs": { "kind": Value::Enum("footage".into()) } })
+    };
+    let (logo, new) = (file("Logo.png"), file("Logo v3.png"));
+    for original in [
+        "/Users/joe/Film/Logo.png",
+        "C:/Users/Joe/Film/Logo.png",
+        r"C:\Users\Joe\Film\Logo.png",
+        r"\\nas\film\Logo.png",
+    ] {
+        let (mut p, _) = Project::new();
+        let item = path(&p.run("item.import", json!({ "files": [&logo] }))["items"][0]);
+        let recorded = Value::String(original.into());
+        let set = json!({"path": item, "attr": "file:original", "value": recorded});
+        p.run("attr.set", set);
+        p.run("item.replace_file", json!({"item": item, "file": new}));
+        let name = query::display_name_of(&p.stage, &item);
+        assert_eq!(name, "Logo v3.png", "{original}");
+    }
+}

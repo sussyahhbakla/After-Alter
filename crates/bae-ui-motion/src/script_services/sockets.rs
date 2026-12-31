@@ -84,7 +84,6 @@ enum Encoding {
     Utf8,
     /// Low byte first.
     Utf16,
-    #[cfg(any(windows, target_os = "macos"))]
     Page(u32),
 }
 
@@ -97,10 +96,7 @@ impl Encoding {
             "UTF-8" | "UTF8" => Self::Utf8,
             "UTF-16" | "UTF16" | "UTF-16LE" | "UCS-2" => Self::Utf16,
             "ISO-8859-1" | "LATIN1" | "WINDOWS-1252" | "CP1252" => Self::Latin,
-            #[cfg(any(windows, target_os = "macos"))]
             name => bae_platform::code_page::named(name).map_or(Self::Utf8, Self::Page),
-            #[cfg(not(any(windows, target_os = "macos")))]
-            _ => Self::Utf8,
         }
     }
 
@@ -146,7 +142,6 @@ impl Encoding {
                     _ => Some((2, NONE)),
                 }
             }
-            #[cfg(any(windows, target_os = "macos"))]
             Self::Page(page) => {
                 if first.is_ascii() {
                     return Some((1, first.into()));
@@ -187,7 +182,6 @@ impl Encoding {
             Self::Ascii => up_to(0x7f),
             Self::Latin => up_to(0xff),
             Self::Utf16 => text.encode_utf16().flat_map(u16::to_le_bytes).collect(),
-            #[cfg(any(windows, target_os = "macos"))]
             Self::Page(page) => {
                 bae_platform::code_page::encode(page, &text).unwrap_or_else(|_| up_to(0x7f))
             }

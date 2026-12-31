@@ -4,8 +4,8 @@ use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use bae_model::asset::{attrs, infer_mapping, is_absolute, join_relative, to_slash};
-use bae_model::{AssetFile, PathMapping, PrimPath, PrimType, Stage};
+use bae_model::asset::{attrs, infer_mapping, is_absolute, join_relative, on_disk, to_slash};
+use bae_model::{AssetFile, PathMapping, PrimPath, PrimType, Stage, file_key};
 
 use super::{AssetLocator, Relink, RelinkPlan};
 use crate::{AssetEntry, PackageError, SequencePattern, sequence};
@@ -170,7 +170,7 @@ impl Chosen<'_> {
             let Some(mut file) = entry.file else { continue };
             file.original = to_slash(Path::new(&file.original));
             names
-                .entry(file.file_name().to_ascii_lowercase())
+                .entry(file_key(file.file_name()))
                 .or_default()
                 .insert(file.original.clone());
             if &path != self.asset && locator.locate_recorded(&file).is_missing() {
@@ -193,8 +193,7 @@ impl Chosen<'_> {
             files.iter().map(|source| (&source.path, &source.file)),
             cancelled,
         );
-        let unique =
-            |source: &Missing| names[&source.file.file_name().to_ascii_lowercase()].len() == 1;
+        let unique = |source: &Missing| names[&file_key(source.file.file_name())].len() == 1;
         let mut left = Vec::new();
         for source in files {
             if cancelled() {
@@ -279,7 +278,7 @@ fn selected_frame(
         let name = stored.rsplit('/').next().unwrap_or_default();
         if found
             .file_name()
-            .is_some_and(|s| !s.eq_ignore_ascii_case(name))
+            .is_some_and(|s| file_key(&s.to_string_lossy()) != file_key(name))
         {
             // Selecting frame 1002 still locates the saved reference frame 1001.
             if !same_series(name, found, pattern) {
@@ -288,6 +287,7 @@ fn selected_frame(
                 ));
             }
             chosen.set_file_name(name);
+            chosen = on_disk(&chosen).unwrap_or(chosen);
         }
         if !chosen.is_file() || !has_other_frame(&chosen, pattern, cancelled) {
             return Err(PackageError::Unsupported(
@@ -319,9 +319,10 @@ impl Missing {
         basename_only: bool,
         cancelled: &impl Fn() -> bool,
     ) -> Option<AssetFile> {
-        if self.file.trim_start.is_some() || !path.is_file() {
+        if self.file.trim_start.is_some() {
             return None;
         }
+        let path = &*on_disk(path).filter(|p| p.is_file())?;
         let mut file = AssetFile::from_path(path, base, false).ok()?;
         if self.size_known && file.size != self.file.size {
             return None;

@@ -22,8 +22,8 @@ mod awake;
 pub mod background;
 pub mod cli;
 pub mod clipboard;
-#[cfg(any(windows, target_os = "macos"))]
 #[cfg_attr(target_os = "macos", path = "code_page_mac.rs")]
+#[cfg_attr(target_os = "linux", path = "code_page_linux.rs")]
 pub mod code_page;
 pub mod console;
 pub mod crash;
@@ -32,7 +32,11 @@ pub mod dirs;
 pub mod disk;
 pub mod links;
 pub mod logging;
+#[cfg(target_os = "linux")]
+pub mod mac_commands;
 pub mod memory;
+#[cfg(target_os = "linux")]
+pub mod mounts;
 pub mod plain_temp;
 pub mod process;
 pub mod registry;
@@ -162,7 +166,7 @@ fn open_address(address: &str) {
     }
 }
 
-/// Shows `path` selected in Finder / Explorer (other systems: its folder).
+/// Shows `path` selected in Finder / Explorer / the desktop's file manager.
 pub fn reveal(path: &std::path::Path) {
     if recorded(Launch::Reveal(path.to_owned())) {
         return;
@@ -183,12 +187,57 @@ pub fn reveal(path: &std::path::Path) {
             .spawn()
     };
     #[cfg(not(any(target_os = "macos", windows)))]
-    let result = std::process::Command::new("xdg-open")
-        .arg(path.parent().unwrap_or(path))
-        .spawn();
+    let result = {
+        let path = path.to_owned();
+        std::thread::Builder::new()
+            .name("bae-show-in-folder".into())
+            .spawn(move || show_in_folder(&path))
+    };
     if let Err(error) = result {
         tracing::warn!("could not reveal {}: {error}", path.display());
     }
+}
+
+/// Selects `path` in the file manager; one that cannot do that opens the folder. Waits for it:
+/// it may have to start first.
+#[cfg(not(any(target_os = "macos", windows)))]
+fn show_in_folder(path: &std::path::Path) {
+    use std::process::{Command, Stdio};
+    let done = |command: &mut Command| {
+        let command = command.stdin(Stdio::null()).stdout(Stdio::null());
+        command
+            .stderr(Stdio::null())
+            .status()
+            .is_ok_and(|s| s.success())
+    };
+    let uri = file_uri(&std::path::absolute(path).unwrap_or_else(|_| path.to_owned()));
+    let shown = done(Command::new("dbus-send").args([
+        "--session",
+        "--print-reply",
+        "--dest=org.freedesktop.FileManager1",
+        "/org/freedesktop/FileManager1",
+        "org.freedesktop.FileManager1.ShowItems",
+        &format!("array:string:{uri}"),
+        "string:",
+    ]));
+    if !shown && !done(Command::new("xdg-open").arg(path.parent().unwrap_or(path))) {
+        tracing::warn!("could not show {} in its folder", path.display());
+    }
+}
+
+/// `path` as an address, `file:///home/me/a%20b.mov`. (A comma, too: `dbus-send` parts its lists
+/// there.)
+#[cfg(not(any(target_os = "macos", windows)))]
+fn file_uri(path: &std::path::Path) -> String {
+    let mut uri = "file://".to_owned();
+    for &byte in path.as_os_str().as_encoded_bytes() {
+        match byte {
+            b'/' | b'-' | b'_' | b'.' | b'~' => uri.push(byte.into()),
+            _ if byte.is_ascii_alphanumeric() => uri.push(byte.into()),
+            _ => uri.push_str(&format!("%{byte:02X}")),
+        }
+    }
+    uri
 }
 
 /// Shows `path`, or the nearest folder above it that is there. It looks for that on a thread
