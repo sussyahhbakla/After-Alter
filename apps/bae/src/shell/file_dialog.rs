@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
+use bae_ui::theme::color::PANEL;
 use winit::event::{ElementState, Ime, WindowEvent};
 use winit::raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
 use winit::window::Window;
@@ -34,8 +35,6 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
-
-use bae_ui::theme::color::PANEL;
 
 use crate::i18n::tr;
 
@@ -85,12 +84,17 @@ impl FileDialog {
     }
 
     pub fn set_parent(mut self, parent: &Window) -> Self {
-        self.owner = of_x11(parent).map(|window| Owner {
-            window,
-            screens: parent
-                .available_monitors()
-                .map(|screen| area(screen.position().into(), screen.size().into()))
-                .collect(),
+        self.owner = of_x11(parent).map(|window| {
+            // (The X server's answer comes behind all that BAE has asked of it: a menu with a
+            // window of its own that was closed a moment ago does not stay there, over the dialog.)
+            let _ = parent.outer_position();
+            let screens = parent.available_monitors();
+            let screens =
+                screens.map(|screen| area(screen.position().into(), screen.size().into()));
+            Owner {
+                window,
+                screens: screens.collect(),
+            }
         });
         self.portal = self.portal.set_parent(parent);
         self

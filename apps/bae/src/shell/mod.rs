@@ -5920,7 +5920,8 @@ impl ApplicationHandler<UserEvent> for Shell {
     fn new_events(&mut self, _event_loop: &ActiveEventLoop, _cause: winit::event::StartCause) {
         file_dialog::events_come(self.view.as_ref().map(|v| &*v.window));
         if let Some(text) = file_dialog::none_came() {
-            let alert = Alert::ok(AlertKind::Error, text);
+            // (Who waits for a dialog may be typing into it already.)
+            let alert = Alert::ok(AlertKind::Error, text).read_first(true);
             self.workspace.alert(PendingAlert::new(alert));
             self.request_redraw();
         }
