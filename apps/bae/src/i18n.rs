@@ -540,6 +540,9 @@ const ZH: &[(&str, &str)] = &[
     ("Start in Safe Mode", "以安全模式启动"),
     ("Continue", "继续"),
     ("Save As", "另存为"),
+    // Dialogs for files on Linux, where nothing else says it.
+    ("Open", "打开"),
+    ("Select Folder", "选择文件夹"),
     ("BAE Project", "BAE 项目"),
     // Windows Explorer: the default verb of `.bae` project folders.
     ("Open in BAE", "用 BAE 打开"),
@@ -730,6 +733,10 @@ const ZH: &[(&str, &str)] = &[
     (
         crate::plugin_failures::OTHER_COMPUTER,
         "它是给别的电脑用的：32 位系统，或者另一种处理器。请安装适合这台电脑的版本。",
+    ),
+    (
+        crate::plugin_failures::NOT_ON_LINUX,
+        "这个版本的 BAE 不能运行 After Effects 插件（.aex）。",
     ),
     (
         crate::plugin_failures::FORBIDDEN,
@@ -984,6 +991,8 @@ mod tests {
                 "Exit",
                 "Open Project",
                 "Save As",
+                "Open",
+                "Select Folder",
                 "BAE Project",
                 "BAE Package",
                 "BAE Project (.bae, .baez, project.json)",
