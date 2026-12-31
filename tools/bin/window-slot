@@ -1,6 +1,7 @@
 #!/bin/bash
-# window-slot COMMAND...: runs COMMAND while holding one of two places, so that no more than two copies of the
-# program with a window (3 GB each as a debug build) are up at a time on this machine.
+# window-slot COMMAND...: runs COMMAND while holding one of three places, so that no more than three copies of the
+# program with a window (3 GB each as a debug build) are up at a time on this machine; the third one only while
+# there is memory for it. (With BAE_WARM_EFFECTS=0 a program built after 13:00 on 31 December needs 1 GB: no place needed.)
 export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"      # 2.8 GB instead of 3.2 with the software graphics driver
 # Whoever has waited longest is next.
 line=/tmp/window-line; mkdir -p "$line"; ticket="$line/$(date +%s%N).$$"; : >"$ticket"
@@ -11,7 +12,8 @@ for try in $(seq 1 1800); do
     rm -f "$first"
   done
   if [ "$first" = "$ticket" ] || [ ! -e "$ticket" ]; then
-    for n in 1 2; do
+    for n in 1 2 3; do
+      [ $n = 3 ] && [ "$(awk '/^MemAvailable/ {print int($2 / 1000000)}' /proc/meminfo)" -lt 6 ] && continue
       exec 9>/tmp/window-slot-$n
       if flock -n 9; then rm -f "$ticket"; "$@"; exit $?; fi
       exec 9>&-

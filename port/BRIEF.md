@@ -33,6 +33,11 @@ what you deliver: a fault you leave is a fault they hit. Quality before speed.
 - Memory: 15 GB for everybody, and the system ends the largest program when it is used up ("Killed", exit code 137, a
   debug BAE that is suddenly gone: look at `dmesg | tail`, it is not a fault of the program). The queue's scripts therefore
   set `MALLOC_ARENA_MAX=2` and `RUST_TEST_THREADS=2`; start a test program or BAE by hand with the first one, too.
+- `BAE_WARM_EFFECTS=0` (on `cachyos` since 31 December, 12:29 UTC): BAE does not compile every effect at its start, and is
+  ready in 7 seconds with 0.8 GB instead of 68 seconds and 3 GB; what is used is compiled when it is used. `tools/linux/window.sh`
+  and the Plasma bed's `run` set it. Who opens windows often and has an older start does well to `git merge cachyos` once
+  (nothing else is new there); BAE then needs no `window-slot` any more. For what is about the start itself leave it out.
+- The queues (`cargo`, `window-slot`) now serve whoever has waited longest; a third window has a place while 6 GB of memory are free.
 - Scratch files: `/home/user/tmp/<name>/`. Do not fill the disk (`df -h /home/user`): go on building down to 4 GB, a job
   clears up behind you; below that wait a few minutes and say so in your report.
 - You are root here, so a few tests about file permissions fail (listed in `docs/linux/audit/tests.md`, section 8, with
