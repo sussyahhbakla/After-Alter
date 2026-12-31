@@ -92,6 +92,29 @@ fn a_level_sets_the_details_and_a_detail_makes_it_custom() {
     assert_eq!(now(&dialog), ("auto".into(), 3, 8));
 }
 
+/// A processor's graphics can have a long name (the driver names the processor and its own
+/// name for the graphics): what stands after and below the list stays on the page.
+#[test]
+fn a_long_name_of_a_card_pushes_nothing_off_the_page() {
+    let long = "AMD Ryzen 9 7950X 16-Core Processor (RADV RAPHAEL_MENDOCINO)";
+    let mut h = harness("memory_cpu", &Preferences::default());
+    let dialog = &mut h.state_mut().dialog;
+    dialog.set_graphics_cards(
+        vec![
+            "AMD Radeon RX 7900 XT (RADV NAVI31)".to_owned(),
+            long.to_owned(),
+        ],
+        long,
+    );
+    h.run();
+    let buttons = h.get_by_label("OK").rect().left();
+    let word = h.get_by_label("After a restart").rect();
+    assert!(
+        word.right() < buttons,
+        "{word:?} reaches the buttons at {buttons}"
+    );
+}
+
 /// Every control of every page is in the dialog (by its label) and checkboxes
 /// show their AE default.
 #[test]
