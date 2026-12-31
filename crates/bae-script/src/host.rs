@@ -2966,7 +2966,9 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
         // is selected.
         "applyPreset" => {
             let file = string(args, "path")?;
-            let bytes = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
+            let there = bae_model::asset::on_disk(file.as_ref());
+            let bytes = std::fs::read(there.unwrap_or_else(|| (&file).into()))
+                .map_err(|e| format!("{file}: {e}"))?;
             let preset = bae_motion::preset::read_preset(&bytes, s.env.effects)
                 .map_err(|e| format!("{file}: {e}"))?;
             for effect in &preset.effects {
