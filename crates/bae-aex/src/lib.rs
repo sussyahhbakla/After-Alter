@@ -206,24 +206,65 @@ pub fn runner_exe() -> Option<PathBuf> {
 }
 
 /// The plug-ins that were found and are not used, with the search `again` that found them;
-/// without, that none can be where the program that runs them is gone.
-pub fn unused(again: Option<&Again>) -> Vec<catalog::Unused> {
+/// without, that none can be where the program that runs them is gone. Reads the folders with
+/// those `added`.
+pub fn unused(
+    again: Option<&Again>,
+    dirs: &bae_platform::AppDirs,
+    added: &[PathBuf],
+) -> Vec<catalog::Unused> {
     match again {
         Some(again) => again.known.unused(),
-        None if runner_exe().is_none() => vec![no_runner()],
+        None if runner_exe().is_none() => no_runner(dirs, added),
         None => Vec::new(),
     }
 }
 
 /// What is said where the program that runs plug-ins is not next to BAE.
-fn no_runner() -> catalog::Unused {
+#[cfg(not(target_os = "linux"))]
+fn no_runner(_: &bae_platform::AppDirs, _: &[PathBuf]) -> Vec<catalog::Unused> {
     let name = format!("bae-aex-runner{}", std::env::consts::EXE_SUFFIX);
     let path = std::env::current_exe().map(|bae| bae.with_file_name(&name));
-    catalog::Unused {
+    vec![catalog::Unused {
         path: path.unwrap_or_else(|_| name.into()),
         why: format!("{}: it is not there", bae_aex_host::ipc::NO_RUNNER),
         effects: Vec::new(),
+    }]
+}
+
+/// There is none for Linux. That is said of each plug-in that is in the folders, and to nobody
+/// who has none.
+#[cfg(target_os = "linux")]
+fn no_runner(dirs: &bae_platform::AppDirs, added: &[PathBuf]) -> Vec<catalog::Unused> {
+    let folders = plugin_folders(dirs, added).into_iter();
+    let folders: Vec<_> = folders.map(|(_, folder)| folder).collect();
+    let found = bae_aex_host::scan::for_windows(&folders).into_iter();
+    let unused = found.map(|path| catalog::Unused {
+        why: format!("{}: {}", path.display(), catalog::NOT_ON_LINUX),
+        path,
+        effects: Vec::new(),
+    });
+    unused.collect()
+}
+
+/// Those of `found` that nobody was told of yet. Each is said when it is new, not at every
+/// start; the file `told` keeps which are not.
+#[cfg(target_os = "linux")]
+fn new_ones(mut found: Vec<catalog::Unused>, told: &std::path::Path) -> Vec<catalog::Unused> {
+    let known = std::fs::read(told).unwrap_or_default();
+    let known: Vec<PathBuf> = serde_json::from_slice(&known).unwrap_or_default();
+    let all: Vec<_> = found.iter().map(|unused| unused.path.clone()).collect();
+    if all != known {
+        let kept = serde_json::to_vec_pretty(&all).map_err(std::io::Error::from);
+        if let Err(e) = kept.and_then(|all| {
+            std::fs::create_dir_all(told.parent().unwrap_or(told))?;
+            std::fs::write(told, all)
+        }) {
+            tracing::warn!("cannot keep {}: {e}", told.display());
+        }
     }
+    found.retain(|unused| !known.contains(&unused.path));
+    found
 }
 
 /// Looks for plug-ins again while the app runs (Preferences).
@@ -331,7 +372,21 @@ pub fn load_installed(app: &mut bae_app::App, reading: Reading) {
     let notices = runtime.with_host(|h| h.notices().clone());
     let Some(runner) = runner_exe() else {
         // (An antivirus program may have taken it away.)
-        notices.post(no_runner().notice());
+        let dirs = dirs.clone();
+        let tell = move || {
+            let unused = no_runner(&dirs, &added_folders());
+            #[cfg(target_os = "linux")]
+            let unused = new_ones(unused, &dirs.state_file("aex-not-run.json"));
+            for unused in unused {
+                notices.post(unused.notice());
+            }
+            bae_gpu::warm_up::request_redraw();
+        };
+        // (On a thread of its own: a folder may be on a server that is away.)
+        let thread = std::thread::Builder::new().name("bae-aex-scan".into());
+        if let Err(e) = thread.spawn(tell) {
+            tracing::warn!("nobody looks for AE plug-ins: {e}");
+        }
         return;
     };
     bae_aex_host::ipc::keep_preferences_in(&dirs.data.join("AE plug-ins/preferences.json"));
@@ -431,6 +486,55 @@ impl bae_gpu::warm_up::WarmUp for FrameWarmUp {
 mod tests {
     use super::*;
     use std::time::Duration;
+
+    /// Who has no plug-ins hears nothing of them; who has some, that they do not run here.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn plug_ins_are_spoken_of_where_there_are_some() {
+        let root = tempfile::tempdir().unwrap();
+        let dirs = bae_platform::AppDirs::under_root(root.path().join("bae"));
+        let added = root.path().join("added");
+        std::fs::create_dir_all(&added).unwrap();
+        let unused = || no_runner(&dirs, std::slice::from_ref(&added));
+        assert_eq!(unused(), []);
+
+        for folder in [&dirs.user_plugins, &added] {
+            std::fs::create_dir_all(folder).unwrap();
+            std::fs::write(folder.join("Glow.aex"), "").unwrap();
+        }
+        let unused = unused();
+        assert_eq!(unused.len(), 2, "{unused:?}");
+        for (unused, folder) in unused.iter().zip([&dirs.user_plugins, &added]) {
+            assert_eq!(unused.path, folder.join("Glow.aex"));
+            let notice = unused.notice();
+            assert_eq!(notice.plugin, "Glow.aex");
+            let why = catalog::NotLoaded::of(&notice.detail);
+            assert_eq!(why, Some(catalog::NotLoaded::NotOnLinux));
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_plug_in_that_does_not_run_is_said_when_it_is_new() {
+        let root = tempfile::tempdir().unwrap();
+        let told = root.path().join("state/aex-not-run.json");
+        let new = |names: &[&str]| -> Vec<String> {
+            let found = names.iter().map(|name| catalog::Unused {
+                path: name.into(),
+                why: String::new(),
+                effects: Vec::new(),
+            });
+            let new = new_ones(found.collect(), &told).into_iter();
+            new.map(|unused| unused.path.display().to_string())
+                .collect()
+        };
+        assert_eq!(new(&["a", "b"]), ["a", "b"]);
+        assert!(new(&["a", "b"]).is_empty());
+        assert_eq!(new(&["a", "b", "c"]), ["c"]);
+        assert!(new(&["c"]).is_empty());
+        // Taken away and put there again.
+        assert_eq!(new(&["a", "c"]), ["a"]);
+    }
 
     /// A folder on a server that is away holds the others up no longer than it may.
     #[test]
