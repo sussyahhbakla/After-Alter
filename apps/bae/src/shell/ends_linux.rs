@@ -211,6 +211,7 @@ fn end(window: &Proxy, why: &str, within: Duration) {
 fn end_here(why: &str) -> ! {
     // (If BAE was still starting: that is not what kept it from it.)
     no_start_linux::is_up();
+    crate::graphics_card::not_to_blame();
     emergency::closed(why);
     // (If BAE was on its way out already.)
     leaving::wait_put_away();

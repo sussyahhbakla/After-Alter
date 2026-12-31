@@ -58,7 +58,7 @@ if [[ -n $from ]]; then
 fi
 version="$base.r$(date -u -d "@$when" +%Y%m%d.%H%M)"
 # (The PKGBUILD that builds and packs asks for it first, and says it when it builds.)
-[[ -n $from ]] || version="${BAE_PACKAGE:-$version}"
+[[ -n $from ]] || version="${BAE_PACKAGE_VERSION:-$version}"
 [[ $version =~ ^[0-9]+(\.[0-9]+)+\.r[0-9.]+$ ]] || fail "$version is no version"
 if [[ $only == version ]]; then
   echo "$version"
@@ -74,7 +74,7 @@ if [[ -z $from ]]; then
   # Cargo.toml chooses.)
   unset RUSTFLAGS CARGO_ENCODED_RUSTFLAGS CFLAGS CXXFLAGS CPPFLAGS LDFLAGS
   # The program says it as its version.
-  export BAE_PACKAGE="$version"
+  export BAE_PACKAGE_VERSION="$version"
   # A BAE that brings itself up to date, from elsewhere.
   unset BAE_UPDATE_KEY BAE_UPDATE_RELEASES
   if [[ -z $fat ]]; then

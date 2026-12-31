@@ -114,7 +114,8 @@ impl super::Shell {
                     Some(f) => (&mut f.state, &f.window, &mut f.held),
                     None => (&mut view.egui_state, &view.window, &mut view.held),
                 };
-                let (_, before) = super::feed_event(state, window, event, held);
+                // (As into a text field: nothing is pasted into a menu.)
+                let (_, before) = super::feed_event(state, window, event, held, true);
                 let events = &mut state.egui_input_mut().events;
                 for event in events.split_off(before.min(events.len())) {
                     match event {
