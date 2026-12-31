@@ -1,6 +1,6 @@
 //! AE's Crash Repair Options: the launch after a crash asks how to go on. BAE
 //! draws it itself, the same on every platform (title, text and buttons in
-//! AE 26's words), and adds Open Project when the crash left a recovery copy.
+//! AE 26's words), and adds Open Project when the crash left a recovery copy that is there.
 
 use std::path::PathBuf;
 
@@ -31,14 +31,15 @@ pub enum Choice {
 #[derive(Debug, Clone)]
 pub struct CrashRepair {
     copy: Option<PathBuf>,
+    there: bool,
     card: bool,
 }
 
 impl CrashRepair {
-    /// `copy`: the recovery copy the crash wrote, when it is still on disk; `card`: it
-    /// was the graphics card.
-    pub fn new(copy: Option<PathBuf>, card: bool) -> Self {
-        Self { copy, card }
+    /// `copy`: the recovery copy the crash wrote; `there`: that is on disk (else its disk may
+    /// come later, and the user knows where it is); `card`: it was the graphics card.
+    pub fn new(copy: Option<PathBuf>, there: bool, card: bool) -> Self {
+        Self { copy, there, card }
     }
 
     /// Draws the dialog; the choice once a button (or Enter / Esc / the close
@@ -65,7 +66,7 @@ impl CrashRepair {
                     if button(ui, "Continue", true).clicked() {
                         choice = Some(Choice::Continue);
                     }
-                    if let Some(copy) = &self.copy
+                    if let Some(copy) = self.copy.as_ref().filter(|_| self.there)
                         && button(ui, "Open Project", false).clicked()
                     {
                         choice = Some(Choice::OpenCopy(copy.clone()));

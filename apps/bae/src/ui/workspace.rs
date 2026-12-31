@@ -1086,9 +1086,14 @@ impl Workspace {
     }
 
     /// The last session crashed: show Crash Repair Options (`copy`: the
-    /// recovery copy it wrote, when still on disk; `card`: it had no graphics card any more).
-    pub fn offer_crash_repair(&mut self, copy: Option<std::path::PathBuf>, card: bool) {
-        self.crash_repair = Some(super::crash_repair::CrashRepair::new(copy, card));
+    /// recovery copy it wrote; `there`: that is on disk; `card`: it had no graphics card any more).
+    pub fn offer_crash_repair(
+        &mut self,
+        copy: Option<std::path::PathBuf>,
+        there: bool,
+        card: bool,
+    ) {
+        self.crash_repair = Some(super::crash_repair::CrashRepair::new(copy, there, card));
     }
 
     /// A project starts opening or importing (File > Open / New / Import, a

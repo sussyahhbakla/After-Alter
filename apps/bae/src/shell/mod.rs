@@ -857,14 +857,14 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     workspace.set_extra_commands(document.command_titles());
     // The last session crashed: Crash Repair Options come first (Home after).
     let mut crash_copy = None;
+    let mut ask_about_left = true;
     if let Some(crash) = last_one {
-        let by = match crash.closed {
-            true => crate::autosave::LeftBy::Closed,
-            false => crate::autosave::LeftBy::Last,
-        };
-        crash_copy = crash.copy.clone().map(|copy| (copy, by));
+        crash_copy = crash.left;
         if !crash.closed {
-            workspace.offer_crash_repair(crash.copy, crash.card);
+            // (They offer the copy that is there.)
+            ask_about_left = crash.copy.is_none();
+            let copy = crash_copy.as_ref().map(|left| left.copy.clone());
+            workspace.offer_crash_repair(copy, crash.copy.is_some(), crash.card);
         } else if let Some(why) = crash.not_kept {
             let text = tr(crate::emergency::NOT_KEPT).replace("{error}", &why);
             workspace.alert(PendingAlert::new(Alert::ok(AlertKind::Warning, text)));
@@ -1026,9 +1026,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         }));
         if let Some(dirs) = shell.app.resource::<AppDirs>() {
             let note = dirs.state_file(crate::autosave::left::FILE_NAME);
-            // (Crash Repair Options offer theirs.)
-            shell.ask_about_left =
-                (crash_copy.as_ref()).is_none_or(|(_, by)| *by == crate::autosave::LeftBy::Closed);
+            shell.ask_about_left = ask_about_left;
             crate::autosave::own::noted_in(dirs.state_file(crate::autosave::own::FILE_NAME));
             let ended_badly = crate::session::ended_badly();
             let autosave = std::mem::take(&mut shell.autosave);

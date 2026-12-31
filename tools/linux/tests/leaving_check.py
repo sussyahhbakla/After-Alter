@@ -5,7 +5,8 @@ of work that was not saved and what the next start says.
   leaving_check.py BAE eyes.aep FOLDER [NAME...]      pictures and what the program said go to FOLDER
 
 One line for each step: "ok ..." or "FAILED ...". NAME: only the parts whose names begin so. Needs Xvfb, openbox,
-xdotool, ImageMagick. A log-out itself (the desktop asks, Cancel stops it) needs a real desktop."""
+xdotool, ImageMagick; those about a share need FUSE, too, and are "skipped" where the system refuses it. A log-out itself
+(the desktop asks, Cancel stops it) needs a real desktop."""
 import ctypes
 import glob
 import json
@@ -150,8 +151,8 @@ class Desk:
     def shot(self, name):
         subprocess.run(["import", "-window", "root", str(self.folder / f"{name}.png")], env=self.env)
 
-    def copies(self):
-        return sorted(glob.glob(f"{self.folder}/**/*crash recovery*.bae", recursive=True))
+    def copies(self, folder=None):
+        return sorted(glob.glob(f"{folder or self.folder}/**/*crash recovery*.bae", recursive=True))
 
     def boxes(self):
         said = self.folder / "boxes.txt"
@@ -161,6 +162,56 @@ class Desk:
         """What the last end left for the next start to look at."""
         names = ("session-running", "last-crash.txt")
         return [n for n in names if glob.glob(f"{self.home}/**/{n}", recursive=True)]
+
+
+class Refused(Exception):
+    pass
+
+
+def own_mounts():
+    """From here on nobody but this program and what it starts sees what it mounts. A user who is not root is root of
+    that much."""
+    user, group = os.getuid(), os.getgid()
+    try:
+        os.unshare(os.CLONE_NEWNS | (os.CLONE_NEWUSER if user else 0))
+        if user:
+            for name, text in (("setgroups", "deny"), ("uid_map", f"0 {user} 1"), ("gid_map", f"0 {group} 1")):
+                pathlib.Path("/proc/self", name).write_text(text)
+        subprocess.run(["mount", "--make-rprivate", "/"], check=True)
+    except (OSError, AttributeError, subprocess.CalledProcessError) as error:
+        raise Refused(f"no mounts of its own: {error}") from None
+
+
+class Share:
+    """The desk's project is on a share."""
+
+    are_own = False
+
+    def __init__(self, desk):
+        if not Share.are_own:
+            own_mounts()
+            Share.are_own = True
+        self.desk, self.files, self.folder = desk, desk.folder / "server", desk.folder / "share"
+        self.files.mkdir()
+        self.folder.mkdir()
+        self.mount()
+        desk.film = pathlib.Path(shutil.copy(desk.film, self.folder))
+
+    def mount(self):
+        said = open(self.desk.folder / "share.txt", "a")
+        self.server = subprocess.Popen([sys.executable, "-I", pathlib.Path(__file__).with_name("share.py"), self.files, self.folder], stderr=said)
+        self.desk.programs.append(self.server)
+        if not until(lambda: self.server.poll() is not None or os.path.ismount(self.folder), 5) or self.server.poll():
+            raise Refused((self.desk.folder / "share.txt").read_text().strip())
+
+    def unmount(self):
+        """Its folder stays, and is empty."""
+        subprocess.run(["umount", "-l", self.folder], check=True)
+        self.server.wait(5)
+
+    def stands_still(self):
+        self.server.send_signal(signal.SIGSTOP)
+        time.sleep(0.2)
 
 
 def ends(what, program, codes, within):
@@ -299,13 +350,64 @@ def library(desk):
     step("a box says so", "stopped while it was starting" in desk.boxes() and "SIGSEGV" in desk.boxes(), desk.boxes())
 
 
-for part in (nothing_unsaved, unsaved, no_screen, hangs, dialog, early, stopped, twice, crash, library):
+def share_stands_still(desk):
+    share = Share(desk)
+    program = desk.start(desk.film)
+    desk.works("Not Saved")
+    share.stands_still()
+    # As KDE's "Terminate" does it: SIGABRT, and five seconds later SIGKILL.
+    program.send_signal(signal.SIGABRT)
+    step("four seconds after SIGABRT there is a copy on this computer", until(lambda: desk.copies(desk.home), 4), desk.copies(desk.home))
+    time.sleep(1)
+    program.kill()
+    program.wait()
+    desk.start()
+    time.sleep(2)
+    desk.shot("next")
+    desk.key("Return")
+    step("the next start offers it, still without the share; Enter opens it", until(lambda: "Not Saved" in desk.comps(), 30))
+
+
+def share_is_unmounted(desk):
+    share = Share(desk)
+    program = desk.start(desk.film)
+    desk.works("Not Saved")
+    share.unmount()
+    program.terminate()
+    ends("SIGTERM after the share was unmounted", program, [0], 8)
+    left = list(share.folder.iterdir())
+    step("there is a copy on this computer, and none in the empty folder", len(desk.copies()) == 1 and not left, [desk.copies(), left])
+
+
+def share_comes_later(desk):
+    share = Share(desk)
+    program = desk.start(desk.film)
+    desk.works("Not Saved")
+    program.terminate()
+    ends("SIGTERM with the share there", program, [0], 8)
+    step("the copy is on the share, beside the project", len(desk.copies(share.files)) == 1 and not desk.copies(desk.home), desk.copies())
+    share.unmount()
+    desk.start()
+    time.sleep(2)
+    desk.shot("next")
+    share.mount()
+    desk.run(desk.film)
+    step("the share comes after the next start, and the project is opened", until(lambda: "Eyes 1" in desk.comps(), 60))
+    time.sleep(2)
+    desk.shot("asks")
+    desk.key("Return")
+    step("it offers the copy, Enter opens it", until(lambda: "Not Saved" in desk.comps(), 30))
+
+
+for part in (nothing_unsaved, unsaved, no_screen, hangs, dialog, early, stopped, twice, crash, library, share_stands_still, share_is_unmounted, share_comes_later):
     if only and not any(part.__name__.startswith(name) for name in only):
         continue
     print(f"-- {part.__name__}", flush=True)
     with Desk(part.__name__) as desk:
         try:
             part(desk)
+        except Refused as why:
+            print(f"skipped {part.__name__}: {why}", flush=True)
         except Exception as error:
             step(f"{part.__name__} goes on to its end", False, repr(error))
 sys.exit(1 if failed else 0)
