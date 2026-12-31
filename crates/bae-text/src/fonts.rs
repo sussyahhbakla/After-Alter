@@ -238,6 +238,22 @@ pub fn find_unlisted_fonts() {
     }
 }
 
+/// Where fonts are installed: fontconfig's folders, that for the user's own even where there is none yet,
+/// and those of [`FOLDERS`].
+#[cfg(target_os = "linux")]
+pub fn font_folders() -> Vec<PathBuf> {
+    let path = |name: &str| std::env::var_os(name).map(PathBuf::from);
+    let data = path("XDG_DATA_HOME").filter(|p| p.is_absolute());
+    let data = data.or_else(|| Some(path("HOME")?.join(".local/share")));
+    let mut folders = stand_in::fontconfig::folders();
+    folders.extend(data.map(|data| data.join("fonts")));
+    let more = std::env::var_os(FOLDERS).unwrap_or_default();
+    folders.extend(std::env::split_paths(&more).filter(|f| !f.as_os_str().is_empty()));
+    let mut seen = std::collections::HashSet::new();
+    folders.retain(|f| seen.insert(f.clone()));
+    folders
+}
+
 /// The installed fonts changed (the OS said so): scans them again on a
 /// thread of its own, then calls `done` there. Text is then laid out with
 /// them and drawn again; overlapping calls scan one after another.

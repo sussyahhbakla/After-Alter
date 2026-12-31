@@ -52,6 +52,9 @@ pub use layout::{
 pub use named::name_fonts;
 pub use outline::{CharOutline, char_outlines, layout_layer};
 
+#[cfg(target_os = "linux")]
+pub use fonts::font_folders;
+
 /// Emoji for text that somebody else draws: the interface.
 #[cfg(all(feature = "render", target_os = "linux"))]
 pub mod emoji {

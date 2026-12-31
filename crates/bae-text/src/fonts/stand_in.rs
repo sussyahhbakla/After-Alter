@@ -20,7 +20,7 @@ use super::{FontFace, FontMatch, FontSystem, SCRIPT_COUNT, SCRIPTS, StandIn, squ
 use known::Kind;
 use names::{BOLD, Style, Wanted, words};
 
-mod fontconfig;
+pub(super) mod fontconfig;
 mod known;
 mod names;
 
