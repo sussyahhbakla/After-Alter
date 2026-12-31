@@ -4,7 +4,7 @@ use std::fs;
 use std::os::unix::ffi::OsStrExt as _;
 
 use egui::{Key, Modifiers};
-use egui_kittest::kittest::Queryable as _;
+use egui_kittest::kittest::{NodeT as _, Queryable as _};
 
 use super::*;
 
@@ -106,6 +106,23 @@ fn a_problem_is_reported_in_a_window() {
     settle(&mut h);
     assert!(shown(&h), "nothing came of the menu's");
     assert!(h.state().workspace.modal_open(h.state().app.resources()));
+    // What is written into it is there again after Esc.
+    use egui::accesskit::Role::MultilineTextInput;
+    let says = |h: &Ui| -> String {
+        let text = h.get_by_role(MultilineTextInput);
+        text.accesskit_node().value().unwrap_or_default()
+    };
+    let began = std::time::Instant::now();
+    while says(&h).is_empty() {
+        assert!(began.elapsed().as_secs() < 60, "nothing is in it");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        settle(&mut h);
+    }
+    let text = h.get_by_role(MultilineTextInput).rect();
+    click_at(&mut h, text.left_top() + egui::vec2(20.0, 8.0));
+    h.event(egui::Event::Text("It fell over.".into()));
+    settle(&mut h);
+    assert!(says(&h).contains("It fell over."), "{}", says(&h));
     key(&mut h, Modifiers::NONE, Key::Escape);
     assert!(!shown(&h));
 
@@ -116,6 +133,12 @@ fn a_problem_is_reported_in_a_window() {
     let _ = h.state_mut().workspace.take_settings_requests();
     settle(&mut h);
     assert!(shown(&h), "nothing came of the page's");
+    let began = std::time::Instant::now();
+    while !says(&h).contains("It fell over.") {
+        assert!(began.elapsed().as_secs() < 60, "{}", says(&h));
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        settle(&mut h);
+    }
     // (The page has one as well, under it: this is in one row with the other button.)
     let copy = h.get_by_label(bae_ui::tr("Copy All")).rect().center();
     let logs = h
