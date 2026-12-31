@@ -84,6 +84,7 @@ pub mod layers;
 pub mod memory;
 pub mod model;
 pub mod params;
+pub mod paths;
 pub mod pipl;
 pub mod pixel;
 pub mod process;
