@@ -866,6 +866,11 @@ impl Workspace {
             .retain(|alert| !alert.then.iter().flatten().any(&asked_by));
     }
 
+    /// What `alert` says does not hold any more.
+    pub fn take_back(&mut self, alert: &bae_ui::dialog::Alert) {
+        self.alerts.retain(|a| a.alert != *alert);
+    }
+
     /// The alert showing, if any (the acceptance tests).
     #[cfg(test)]
     pub fn current_alert(&self) -> Option<&bae_ui::dialog::Alert> {
@@ -1086,9 +1091,20 @@ impl Workspace {
     }
 
     /// The last session crashed: show Crash Repair Options (`copy`: the
-    /// recovery copy it wrote, when still on disk; `card`: it had no graphics card any more).
-    pub fn offer_crash_repair(&mut self, copy: Option<std::path::PathBuf>, card: bool) {
-        self.crash_repair = Some(super::crash_repair::CrashRepair::new(copy, card));
+    /// recovery copy it wrote; `there`: that is on disk; `card`: it had no graphics card any more).
+    pub fn offer_crash_repair(
+        &mut self,
+        copy: Option<std::path::PathBuf>,
+        there: bool,
+        card: bool,
+    ) {
+        self.crash_repair = Some(super::crash_repair::CrashRepair::new(copy, there, card));
+    }
+
+    /// Whether Crash Repair Options are open, and Open Project in them opens the copy at `path`.
+    pub fn crash_repair_offers(&self, path: &std::path::Path) -> bool {
+        let dialog = self.crash_repair.as_ref();
+        dialog.is_some_and(|dialog| dialog.offers() == Some(path))
     }
 
     /// A project starts opening or importing (File > Open / New / Import, a

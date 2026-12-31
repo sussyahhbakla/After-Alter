@@ -939,7 +939,7 @@ fn a_dropped_app_releases_its_session() {
 fn after_crash(copy: Option<&str>) -> Ui {
     let mut g = Gui::new();
     g.workspace
-        .offer_crash_repair(copy.map(std::path::PathBuf::from), false);
+        .offer_crash_repair(copy.map(std::path::PathBuf::from), true, false);
     let mut h = gui_with(g);
     settle(&mut h);
     assert!(
@@ -990,6 +990,42 @@ fn crash_repair_options_open_the_recovery_copy() {
         .find(|inv| inv.id == bae_ui::action::ids::OPEN_PROJECT)
         .map(|inv| inv.params["path"].clone());
     assert_eq!(opened, Some(serde_json::json!(copy)));
+}
+
+/// The disk the copy is on is not there: BAE says where it is, and cannot open it.
+#[test]
+fn crash_repair_options_name_a_copy_that_is_away() {
+    let copy = "/run/media/me/DATA/BAE Auto-Save/Shots crash recovery.bae";
+    let mut g = Gui::new();
+    let offers = |g: &Gui| g.workspace.crash_repair_offers(copy.as_ref());
+    g.workspace
+        .offer_crash_repair(Some(copy.into()), true, false);
+    assert!(offers(&g));
+    g.workspace
+        .offer_crash_repair(Some(copy.into()), false, false);
+    assert!(!offers(&g));
+    let mut h = gui_with(g);
+    settle(&mut h);
+    assert!(crash_repair_open(&h));
+    assert!(find_texts(&h, |t| t.contains(copy)).len() == 1);
+    assert!(button(&h, "Open Project").is_none() && button(&h, "Continue").is_some());
+}
+
+/// The start said that the disk of a copy is not connected. The user connects it and opens the
+/// project in the file manager: only the question about the copy is there then.
+#[test]
+fn a_message_that_does_not_hold_any_more_goes() {
+    use crate::autosave::{LeftBy, Offer};
+    let copy = std::path::PathBuf::from("/run/media/me/DATA/BAE Auto-Save/Shots auto-save 1.bae");
+    let mut g = Gui::new();
+    g.workspace.alert(Offer::NotThere(copy.clone()).alert());
+    let question = Offer::Copy(copy.clone(), LeftBy::Closed).alert();
+    g.workspace.alert(question.clone());
+    let said = |g: &Gui| g.workspace.current_alert().cloned();
+    assert_ne!(said(&g), Some(question.alert.clone()));
+    let not_there = Offer::NotThere(copy).alert();
+    g.workspace.take_back(&not_there.alert);
+    assert_eq!(said(&g), Some(question.alert));
 }
 
 #[test]
@@ -1068,7 +1104,7 @@ fn opening_or_importing_closes_home_for_good() {
 #[test]
 fn crash_repair_options_come_before_home() {
     let mut g = Gui::new();
-    g.workspace.offer_crash_repair(None, false);
+    g.workspace.offer_crash_repair(None, false, false);
     g.workspace.start_without_project();
     let mut h = gui_with(g);
     settle(&mut h);

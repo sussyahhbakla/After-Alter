@@ -1,6 +1,6 @@
 //! What ends a program without asking it: `kill`, the system when it shuts down and KDE ten
 //! seconds after a log-out (SIGTERM), Ctrl+C (SIGINT), a terminal that is closed (SIGHUP), and
-//! KDE's "Terminate" for a window that does not answer (SIGABRT, and five seconds later SIGKILL,
+//! KDE's "Terminate" for a window that does not answer (SIGABRT, and four seconds later SIGKILL,
 //! which nobody hears).
 //!
 //! They are caught, not held back: a program that BAE starts would get held back ones from it and
