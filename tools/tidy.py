@@ -6,7 +6,7 @@ and nobody has used lately, the oldest first, until there is room:
   - libraries and programs made from sources that were changed since (cargo makes them again at the next build anyway),
   - below 8 GB: those made more than an hour ago of which there are two newer ones (other commands build with other options),
   - the compiler's scratch folders (target/debug/incremental) of crates not compiled for 15 minutes (8 below 12 GB, 3 below 9 GB),
-  - test programs made more than 20 minutes ago (10 below 9 GB).
+  - test programs made more than 20 minutes ago (10 below 9 GB, 5 below 6 GB).
 All but the scratch folders only in checkouts where no cargo works (one that waits in the queue has not begun; a long run of
 tests makes all its programs first and starts one after the other).
 Never what a running program uses. Deletes through the mounted folders, not under them."""
@@ -146,7 +146,7 @@ def candidates():
                 if there not in programs and there not in useless and os.lstat(path).st_nlink == 1:
                     useless.add(there)
                     yield 1, name, there, os.lstat(path).st_blocks * 512
-        old = 20 * 60 if free() >= 9 else 10 * 60
+        old = 20 * 60 if free() >= 9 else 10 * 60 if free() >= 6 else 5 * 60
         for program in glob.glob(up + '/debug/build/*/*/out/*'):
             try:
                 s = os.stat(program)
@@ -193,6 +193,3 @@ tidy()
 while time.time() < end:
     time.sleep(45)
     tidy()
-    if free() < 4:      # (Ending is how the coordinator hears of it.)
-        print(f'{time.strftime("%H:%M", time.gmtime())} only {free():.1f} GB are free, and nothing is left to delete')
-        sys.exit(3)

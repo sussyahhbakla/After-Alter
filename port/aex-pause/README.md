@@ -1,5 +1,8 @@
 # Going on with the plug-ins
 
+The build folder of `/home/user/w/aex` is packed to save room: `mkdir -p /home/user/overlay/aex/work && tar -C /home/user/overlay/aex --zstd -xpf /home/user/keep/aex-build-folder.tar.zst`,
+then `tools/mount_target.sh aex /home/user/w/aex/target`. (Its Linux libraries of our own crates were deleted, the Windows part is complete.)
+
 State: `work/aex` holds the finished foundation (part A). B1 (`aex-install`), B2 (`aex-windows`), B3 (`aex-real`) have not begun, apart from one small change of B3:
 `0001-examiner-...patch` here, on top of 14fbbcd, and its little scripts in `scripts-real/`.
 
