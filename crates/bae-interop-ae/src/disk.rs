@@ -4,13 +4,13 @@
 //! (nothing below a missing one is), each file once, and many at a time.
 
 use bae_model::ColdSort as _;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use bae_model::asset::AssetFile;
+use bae_model::asset::{AssetFile, Names};
 
 /// Questions under way at the same time.
 const AT_ONCE: usize = 16;
@@ -58,8 +58,8 @@ struct Folder {
     /// Its real path; `None` when it is not there.
     real: Option<PathBuf>,
     misses: AtomicUsize,
-    /// The names in it, in lower case, once [`MISSES`] files were not found.
-    names: OnceLock<Option<HashSet<String>>>,
+    /// The names in it, once [`MISSES`] files were not found.
+    names: OnceLock<Option<Names>>,
 }
 
 impl Folder {
@@ -71,23 +71,19 @@ impl Folder {
         }
     }
 
+    fn names(&self) -> Option<&Names> {
+        let read = || Names::read(self.real.as_deref()?).ok();
+        self.names.get_or_init(read).as_ref()
+    }
+
     /// Whether `name` may be in it.
     fn may_have(&self, name: &OsStr) -> bool {
         if self.misses.load(Ordering::Relaxed) < MISSES {
             return true;
         }
-        let names = self.names.get_or_init(|| {
-            let entries = std::fs::read_dir(self.real.as_deref()?).ok()?;
-            entries
-                .map(|e| Some(e.ok()?.file_name().to_string_lossy().to_ascii_lowercase()))
-                .collect()
-        });
         let name = name.to_string_lossy();
         // Which names other than equal ones are the same file is up to the disk.
-        match names {
-            Some(names) => !name.is_ascii() || names.contains(&name.to_ascii_lowercase()),
-            None => true,
-        }
+        (self.names()).is_none_or(|names| !name.is_ascii() || names.has(&name))
     }
 }
 
@@ -127,6 +123,35 @@ impl Disk {
             Folder::at(real)
         });
         cell
+    }
+
+    /// [`Disk::file`] for one that is not there as `path` is written: as macOS and Windows find
+    /// it, whose disks compare names without case and accents ([`bae_model::asset::on_disk`]).
+    pub(crate) fn like(&self, path: &Path, base: Option<&Path>) -> Option<AssetFile> {
+        if !cfg!(target_os = "linux") {
+            return None;
+        }
+        let dir = self.folder_like(path.parent()?)?;
+        let path = self.only(&dir, path.file_name()?)?;
+        self.file(&path, base)
+    }
+
+    fn folder_like(&self, dir: &Path) -> Option<PathBuf> {
+        // From the top: a path can have any number of parts.
+        let mut found = None;
+        for part in dir.ancestors().collect::<Vec<_>>().into_iter().rev() {
+            found = match self.folder(part) {
+                Some(real) => Some(real),
+                None => self.only(found.as_deref()?, part.file_name()?),
+            };
+        }
+        self.folder(&found?)
+    }
+
+    /// What `name` can only mean in the folder `dir`.
+    fn only(&self, dir: &Path, name: &OsStr) -> Option<PathBuf> {
+        let cell = self.look(dir);
+        Some(dir.join(cell.get()?.names()?.like(name)?))
     }
 
     /// The file at `path`, if it is one, as an asset refers to it; `base`: the
