@@ -397,7 +397,7 @@ def share_comes_later(desk):
     step("the share comes after the next start, and the project is opened", until(lambda: "Eyes 1" in desk.comps(), 60))
     time.sleep(2)
     desk.shot("asks")
-    # (The start said that the disk is not connected. That would take the key if it were still there.)
+    # (The start said that the folder is not there. That message would take the key if it still stood.)
     desk.key("Return")
     step("it offers the copy, Enter opens it", until(lambda: "Not Saved" in desk.comps(), 30))
 

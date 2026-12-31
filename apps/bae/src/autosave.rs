@@ -109,7 +109,8 @@ pub enum Offer {
     Copy(PathBuf, LeftBy),
     /// The project: it has the changes of such a session in its own folder.
     Project(PathBuf, LeftBy),
-    /// The copy of the last session is on a disk that is not there: the user knows where it is.
+    /// The copy of the last session is in a folder that is not there, perhaps with its disk: the
+    /// user knows where it is.
     NotThere(PathBuf),
 }
 
@@ -483,8 +484,13 @@ fn write(
     };
     // (By a name that no disk is asked for.)
     let there_at = slots.dir.join(format!("{}.bae", *local.name));
+    let silent = match slots.at_the_users {
+        Some(_) => COPIES_SILENT,
+        None => SILENT,
+    };
+    let silent = || Err(anyhow::anyhow!(crate::i18n::tr(silent)));
     let there = if Arc::strong_count(&writing) > 2 {
-        Err(anyhow::anyhow!(crate::i18n::tr(SILENT)))
+        silent()
     } else {
         let (tx, rx) = mpsc::channel();
         let job = job.clone();
@@ -495,8 +501,7 @@ fn write(
                 drop(writing);
                 let _ = tx.send(result);
             })?;
-        rx.recv_timeout(NO_ANSWER)
-            .unwrap_or_else(|_| Err(anyhow::anyhow!(crate::i18n::tr(SILENT))))
+        rx.recv_timeout(NO_ANSWER).unwrap_or_else(|_| silent())
     };
     let error = match there {
         Ok(copy) => return Ok(Written { copy, away: None }),
@@ -606,6 +611,8 @@ pub(crate) const FAILED_AGAIN: &str = "Auto-save failed again: {error}";
 pub(crate) const WORKS_AGAIN: &str = "Auto-save works again.";
 /// The project's folder does not answer.
 pub(crate) const SILENT: &str = "The project's folder does not answer.";
+/// The same of the folder that the user chose for all copies.
+pub(crate) const COPIES_SILENT: &str = "The folder for the copies does not answer.";
 /// The project's folder cannot be written.
 pub(crate) const ON_THIS_COMPUTER: &str = "{error} Auto-save put a copy on this computer: {path}";
 /// Asked when the project is opened ([`Offer::Away`]).
@@ -621,7 +628,7 @@ pub(crate) const CLOSED_PROJECT: &str = "BAE was closed by the system before the
 pub(crate) const EARLIER_COPY: &str = "Changes that were never saved are in a copy from an earlier session, made {time}:\n\n{path}\n\nOpen the copy? It opens as a project that is not saved yet; no file is overwritten.";
 pub(crate) const EARLIER_PROJECT: &str = "“{name}” has changes from an earlier session that were never saved:\n\n{path}\n\nOpen the project to get them back?";
 /// Said at the start ([`Offer::NotThere`]).
-pub(crate) const COPY_NOT_THERE: &str = "Changes that were not saved last time are in a copy on a disk or network drive that is not connected now:\n\n{path}\n\nConnect it, then open the project or start BAE again. BAE offers the copy then.";
+pub(crate) const COPY_NOT_THERE: &str = "Changes that were not saved last time are in a copy whose folder is not there now:\n\n{path}\n\nIf it is on a disk or network drive, connect that, then open the project or start BAE again. BAE offers the copy then.";
 /// The button that ends the question for good ([`FORGET`]).
 pub(crate) const NOT_NEEDED: &str = "Not Needed";
 /// What it runs, with the `path` of the [`Offer`].
