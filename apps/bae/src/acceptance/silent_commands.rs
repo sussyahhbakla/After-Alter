@@ -160,6 +160,7 @@ fn survey(state: &str, prepare: fn(&mut Ui)) {
                 said.join("; ")
             );
         } else {
+            println!("SAID {state} | {title} | {} {} | {}", inv.id, inv.params, h.state().status.notice);
             h = fresh();
         }
     }
