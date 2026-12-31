@@ -293,6 +293,10 @@ BEFORE = {
         'Item::P(text("appearance.skin", "Skin", "adobe"))',
         {"Skin": "皮肤"},
     ),
+    ("audio", "audio_device_class"): (
+        'Item::Only(Os::WithoutAe, &Item::Info("Sound System:", "<SoundSystem>"))',
+        {"Sound System:": "音频系统:"},
+    ),
 }
 
 zh = {}
@@ -478,6 +482,9 @@ def item(page, c):
         raise SystemExit(f"unknown control type {t} ({page}.{cid})")
     if c.get("visibleOnWindows") is False:
         return f"Item::Only(Os::Mac, &Item::P({e}))"
+    # (The classes are those of Windows.)
+    if cid == "audio_device_class":
+        return f"Item::Only(Os::WithAe, &Item::P({e}))"
     return f"Item::P({e})"
 
 
