@@ -16,7 +16,7 @@ use egui::vec2;
 use crate::i18n::tr;
 
 const TITLE: &str = "Report a Problem";
-const HOW: &str = "Write down what you did and what came of it, then copy all of it and give it to whoever looks after this copy of BAE. Nothing is sent from here.";
+const HOW: &str = "Write down what you did and what came of it, then copy all of it and give it to whoever looks after this copy of BAE. Nothing is sent from here. The names of your files are left out; names of compositions and layers can still be in it.";
 const QUESTIONS: &str = "What I did:
 
 
@@ -32,6 +32,8 @@ What happened instead:
 const COPIED: f64 = 1.5;
 /// What is taken of the log and of a crash report, in lines.
 const LINES: usize = 40;
+/// What is taken of one message in the log, in lines.
+const MESSAGE: usize = 10;
 /// So much of the log's end is looked at for them.
 const LOG_END: u64 = 512 * 1024;
 /// No line of them is longer, in characters.
@@ -43,7 +45,7 @@ pub const ZH: &[(&str, &str)] = &[
     (TITLE, "报告问题"),
     (
         HOW,
-        "写下你做了什么、出了什么问题，然后全部复制，发给维护这个 BAE 的人。这里什么都不会发出去。",
+        "写下你做了什么、出了什么问题，然后全部复制，发给维护这个 BAE 的人。这里什么都不会发出去。文件名已经去掉，但里面可能还有合成和图层的名称。",
     ),
     (
         QUESTIONS,
@@ -80,10 +82,22 @@ pub enum Pressed {
 /// The window while it is open.
 pub struct Report {
     text: String,
-    /// The text comes from a thread: it has parts of files in it.
+    /// The part of it that BAE found out, from a thread: it has parts of files in it.
     comes: Option<mpsc::Receiver<String>>,
-    /// When it was copied.
-    copied: Option<f64>,
+    known: String,
+    /// What the user wrote into the last one, until the text is there.
+    written: Option<Written>,
+    /// When it was copied, and what.
+    copied: Option<(f64, String)>,
+}
+
+/// What the user wrote into the window and did not copy before it was closed.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Written {
+    /// Above what BAE found out, which is looked up again.
+    Above(String),
+    /// In that part, too (a name taken out of it, say): all of the text, as it was left.
+    All(String),
 }
 
 /// What the text is made of.
@@ -98,7 +112,8 @@ struct Known {
 }
 
 impl Report {
-    pub fn new(ctx: &egui::Context, resources: &Resources) -> Self {
+    /// `written`: what [`Self::written`] was when the last one was closed.
+    pub fn new(ctx: &egui::Context, resources: &Resources, written: Option<Written>) -> Self {
         let scale = ctx.pixels_per_point();
         let size = ctx.content_rect().size() * scale;
         let known = Known {
@@ -112,7 +127,7 @@ impl Report {
         let thread = std::thread::Builder::new().name("bae-report".into());
         let read = move || {
             bae_platform::logging::flush();
-            let _ = say.send(tr(QUESTIONS).to_owned() + &known.text());
+            let _ = say.send(known.text());
         };
         if let Err(error) = thread.spawn(read) {
             tracing::warn!("no text for the report: {error}");
@@ -120,7 +135,34 @@ impl Report {
         Self {
             text: String::new(),
             comes: Some(comes),
+            known: String::new(),
+            written,
             copied: None,
+        }
+    }
+
+    /// The text is complete, but for what the user writes: `known` is what BAE found out.
+    fn begin(&mut self, known: String) {
+        self.text = match self.written.take() {
+            Some(Written::All(text)) => text,
+            Some(Written::Above(text)) => text + &known,
+            None => tr(QUESTIONS).to_owned() + &known,
+        };
+        (self.known, self.comes) = (known, None);
+    }
+
+    /// What the user wrote into it and did not copy, for the next one.
+    pub fn written(self) -> Option<Written> {
+        if self.comes.is_some() {
+            return self.written;
+        }
+        if self.copied.is_some_and(|(_, text)| text == self.text) {
+            return None;
+        }
+        match self.text.strip_suffix(&*self.known) {
+            Some(above) if above == tr(QUESTIONS) => None,
+            Some(above) => Some(Written::Above(above.to_owned())),
+            None => Some(Written::All(self.text)),
         }
     }
 
@@ -128,12 +170,12 @@ impl Report {
     pub fn show(&mut self, ctx: &egui::Context) -> Option<Pressed> {
         if let Some(comes) = &self.comes {
             match comes.try_recv() {
-                Ok(text) => (self.text, self.comes) = (text, None),
+                Ok(known) => self.begin(known),
                 Err(mpsc::TryRecvError::Empty) => {
                     ctx.request_repaint_after(Duration::from_millis(50));
                 }
                 // (There was no thread: the user writes all of it.)
-                Err(mpsc::TryRecvError::Disconnected) => self.comes = None,
+                Err(mpsc::TryRecvError::Disconnected) => self.begin(String::new()),
             }
         }
         let id = egui::Id::new("bae.report-a-problem");
@@ -190,14 +232,15 @@ impl Report {
         }
         if copy {
             ui.ctx().copy_text(self.text.clone());
-            self.copied = Some(ui.input(|i| i.time));
+            self.copied = Some((ui.input(|i| i.time), self.text.clone()));
         }
         pressed
     }
 
     fn say_copied(&self, ui: &mut egui::Ui) {
         let left = |at: f64| at + COPIED - ui.input(|i| i.time);
-        if let Some(left) = self.copied.map(left).filter(|left| *left > 0.0) {
+        let left = self.copied.as_ref().map(|(at, _)| left(*at));
+        if let Some(left) = left.filter(|left| *left > 0.0) {
             ui.label(egui::RichText::new(tr("Copied")).color(color::TEXT_DIM));
             ui.ctx()
                 .request_repaint_after(Duration::from_secs_f64(left));
