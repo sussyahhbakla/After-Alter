@@ -44,6 +44,15 @@ impl Wine {
         &self.program
     }
 
+    /// What tells it from another one, and from itself before an update.
+    pub(crate) fn mark(&self) -> String {
+        use std::os::unix::fs::MetadataExt as _;
+        let real = std::fs::canonicalize(&self.program).unwrap_or_else(|_| self.program.clone());
+        let file = std::fs::metadata(&real);
+        let (changed, size) = file.map_or((0, 0), |file| (file.mtime(), file.size()));
+        format!("{} {changed} {size}\n", real.display())
+    }
+
     /// `wineserver` of the same Wine: beside it, or in the PATH where `wine` is a link or a
     /// script of a distribution.
     pub(crate) fn server(&self) -> PathBuf {

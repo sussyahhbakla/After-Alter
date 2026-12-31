@@ -26,6 +26,16 @@ const ENDING: Duration = Duration::from_secs(60);
 static FAILED: Mutex<Option<(Wine, PathBuf, Instant, String)>> = Mutex::new(None);
 const ONCE_MORE_AFTER: Duration = Duration::from_secs(30);
 
+/// In BAE's own: which Wine put it in order last ([`Wine::mark`]).
+const IN_ORDER_FOR: &str = ".in-order-for-bae";
+
+/// The same for this BAE, where that cannot be written: once is enough.
+static TRIED: Mutex<Option<(String, PathBuf)>> = Mutex::new(None);
+
+/// How long to wait for the server that put it in order: the desktop it began has no display.
+/// (Other programs may need it, then the desktop is theirs.)
+const LEAVING: Duration = Duration::from_secs(15);
+
 /// How many seconds Wine's server stays after the last program that ran in a prefix of BAE's.
 /// (With it a program starts in a fiftieth of a second, without it takes up to one.)
 const STAYS: &str = "-p60";
@@ -158,15 +168,17 @@ impl Prefix {
         self.folder.ends_with("pfx") && (beside("version") || beside("pfx.lock"))
     }
 
-    /// Makes it, if it is BAE's own and not there yet: 10 to 20 s, so never on the interface's
-    /// thread. Who needs it meanwhile waits, also in another BAE.
+    /// Makes it, if it is BAE's own and not there yet, or has it put in order for another Wine
+    /// than last time: 10 to 20 s, so never on the interface's thread. Who needs it meanwhile
+    /// waits, also in another BAE.
     pub fn make(&self, wine: &Wine) -> Result<(), String> {
-        if self.is_made() {
-            return Ok(());
-        }
         let folder = self.folder.display();
         if !self.own {
-            return Err(format!("Wine's folder {folder} is gone"));
+            let gone = || format!("Wine's folder {folder} is gone");
+            return self.is_made().then_some(()).ok_or_else(gone);
+        }
+        if self.is_in_order_for(wine) {
+            return Ok(());
         }
         let said = |e: std::io::Error| format!("Wine's folder {folder} cannot be made: {e}");
         let beside = |ending: &str| {
@@ -178,7 +190,11 @@ impl Prefix {
         std::fs::create_dir_all(self.folder.parent().unwrap_or(Path::new("/"))).map_err(said)?;
         let lock = File::create(beside(".lock")).map_err(said)?;
         lock.lock().map_err(said)?;
+        if self.is_in_order_for(wine) {
+            return Ok(());
+        }
         if self.is_made() {
+            self.put_in_order(wine, &log);
             return Ok(());
         }
         let mut failed = FAILED.lock().unwrap_or_else(PoisonError::into_inner);
@@ -200,9 +216,7 @@ impl Prefix {
         let made = unfinished.make_here(wine, &log);
         if let Err(why) = made {
             let _ = std::fs::remove_dir_all(&unfinished.folder);
-            let more = last_line(&log).map(|line| format!(" ({line})"));
-            let more = more.unwrap_or_default();
-            let why = format!("Wine could not make {folder}: {why}{more}");
+            let why = format!("Wine could not make {folder}: {why}");
             let folder = self.folder.clone();
             *failed = Some((wine.clone(), folder, Instant::now(), why.clone()));
             return Err(why);
@@ -215,34 +229,89 @@ impl Prefix {
     }
 
     fn make_here(&self, wine: &Wine, log: &Path) -> Result<(), String> {
-        let said = |e: std::io::Error| e.to_string();
-        std::fs::create_dir(&self.folder).map_err(said)?;
-        let log = File::create(log).map_err(said)?;
-        let run = |command: &mut Command, within| {
-            let (out, err) = (log.try_clone()?, log.try_clone()?);
-            command.stdin(Stdio::null()).stdout(out).stderr(err);
-            run(command, within)
-        };
+        std::fs::create_dir(&self.folder).map_err(|e| e.to_string())?;
+        let booted = self.boot(wine, log);
+        // What is in the registry is written when Wine's server ends. (It ends by itself.)
+        if !self.server_ends(wine, ENDING) {
+            self.end_server(wine);
+        }
+        booted?;
+        if !self.is_made() {
+            return Err("it left no Windows there".into());
+        }
+        self.keep_the_desktop_apart();
+        self.is_now_in_order_for(wine);
+        Ok(())
+    }
+
+    /// Has Wine make its Windows here, or put it in order, without a window or a question: the
+    /// user did not start this.
+    fn boot(&self, wine: &Wine, log: &Path) -> Result<(), String> {
         let mut boot = self.command(wine, "wineboot");
         boot.arg("--init")
             .env(OVERRIDES, format!("{LEFT_OUT};{NO_QUESTIONS}"))
-            // Its window that asks to wait is not for the user, who did not start this.
             .env_remove("DISPLAY")
             .env_remove("WAYLAND_DISPLAY");
-        let booted = run(&mut boot, MAKING).map_err(said)?;
-        // What is in the registry is written when Wine's server ends. (It ends by itself.)
-        let ended = run(self.server(wine).arg("-w"), ENDING).map_err(said)?;
-        if ended.is_none() {
-            let _ = run(self.server(wine).arg("-k"), ENDING);
+        let ended = File::create(log).and_then(|log| {
+            boot.stdin(Stdio::null())
+                .stdout(log.try_clone()?)
+                .stderr(log);
+            run(&mut boot, MAKING)
+        });
+        let why = match ended.map_err(|e| e.to_string())? {
+            Some(status) if status.success() => return Ok(()),
+            Some(status) => format!("it ended with {status}"),
+            None => format!("it was not done within {} s", MAKING.as_secs()),
+        };
+        let more = last_line(log).map(|line| format!(" ({line})"));
+        Err(why + &more.unwrap_or_default())
+    }
+
+    /// Whether it is there, and no other Wine than the last one is to use it.
+    fn is_in_order_for(&self, wine: &Wine) -> bool {
+        let mark = wine.mark();
+        let last = std::fs::read_to_string(self.folder.join(IN_ORDER_FOR));
+        let tried = || {
+            let tried = TRIED.lock().unwrap_or_else(PoisonError::into_inner);
+            tried
+                .as_ref()
+                .is_some_and(|(by, folder)| (by, folder) == (&mark, &self.folder))
+        };
+        self.is_made() && (last.is_ok_and(|last| last == mark) || tried())
+    }
+
+    fn is_now_in_order_for(&self, wine: &Wine) {
+        if let Err(e) = std::fs::write(self.folder.join(IN_ORDER_FOR), wine.mark()) {
+            tracing::warn!("{}: {e}", self.folder.join(IN_ORDER_FOR).display());
         }
-        match booted {
-            None => return Err(format!("it was not done within {} s", MAKING.as_secs())),
-            Some(status) if !status.success() => return Err(format!("it ended with {status}")),
-            Some(_) if !self.is_made() => return Err("it left no Windows there".into()),
-            Some(_) => {}
+    }
+
+    /// Wine does this itself when the first program starts after an update, but then the user
+    /// is asked whether to download Mono, and every plug-in waits for the answer.
+    fn put_in_order(&self, wine: &Wine, log: &Path) {
+        let started = Instant::now();
+        let mut done = self.boot(wine, log);
+        if done.is_err() {
+            // The server of the Wine before may still run: the new one cannot speak with it.
+            self.end_server(wine);
+            done = self.boot(wine, log);
         }
-        self.keep_the_desktop_apart();
-        Ok(())
+        self.server_ends(wine, LEAVING);
+        *TRIED.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some((wine.mark(), self.folder.clone()));
+        let (folder, took) = (self.folder.display(), started.elapsed().as_secs_f32());
+        match done {
+            Ok(()) => {
+                let _ = std::fs::remove_file(log);
+                self.is_now_in_order_for(wine);
+                tracing::info!(
+                    "put {folder} in order for {} in {took:.0} s",
+                    wine.mark().trim()
+                );
+            }
+            // (A plug-in's start says whether it matters.)
+            Err(why) => tracing::warn!("Wine could not put {folder} in order: {why}"),
+        }
     }
 
     /// Wine makes the Windows desktop a link to the user's: what an installer puts there, a
@@ -277,6 +346,21 @@ impl Prefix {
         if let Err(e) = run(quiet.stderr(Stdio::null()).arg(STAYS), ENDING) {
             tracing::warn!("{}: {e}", wine.server().display());
         }
+    }
+
+    /// Whether Wine's server ends within that time. (One that is not there has.)
+    fn server_ends(&self, wine: &Wine, within: Duration) -> bool {
+        let mut server = self.server(wine);
+        let quiet = server.stdin(Stdio::null()).stdout(Stdio::null());
+        let waited = run(quiet.stderr(Stdio::null()).arg("-w"), within);
+        !matches!(waited, Ok(None))
+    }
+
+    /// Ends the server, and with it every program that runs here.
+    fn end_server(&self, wine: &Wine) {
+        let mut server = self.server(wine);
+        let quiet = server.stdin(Stdio::null()).stdout(Stdio::null());
+        let _ = run(quiet.stderr(Stdio::null()).arg("-k"), ENDING);
     }
 
     /// Wine's server of this prefix, to ask something of.

@@ -14,7 +14,8 @@ fn wine(folder: &Path, boots: &str) -> Wine {
     };
     program(
         "wineserver",
-        "[ -d \"$WINEPREFIX/drive_c\" ] && echo '#arch=win64' >\"$WINEPREFIX/system.reg\"; :",
+        "[ -d \"$WINEPREFIX/drive_c\" ] && echo '#arch=win64' >\"$WINEPREFIX/system.reg\"
+[ \"$1\" = -k ] && : >\"$WINEPREFIX/ended\"; :",
     );
     let program = program("wine", boots);
     Wine { program }
@@ -62,6 +63,61 @@ fn a_prefix_is_made_once_and_is_whole_when_it_is_there() {
         .filter(|name| !["wine", "wine.lock", "home"].contains(&name.as_str()))
         .collect();
     assert!(left.is_empty(), "{left:?}");
+}
+
+/// After an update Wine puts the folder in order when the next program starts, and asks the user
+/// whether to download Mono. BAE has that done before, once, without a window or a question.
+#[test]
+fn another_wine_puts_the_prefix_in_order_first() {
+    let there = tempfile::tempdir().unwrap();
+    let tools = there.path().join("bin");
+    let prefix = Prefix {
+        folder: there.path().join("data/wine"),
+        own: true,
+    };
+    let boots = || {
+        let said = said(&tools).into_iter();
+        said.filter(|line| line.contains("wineboot")).count()
+    };
+    let first = wine(&tools, MAKES);
+    for _ in 0..2 {
+        prefix.make(&first).unwrap();
+        assert_eq!(boots(), 1);
+    }
+    let env = prefix.folder.join("env");
+    std::fs::remove_file(&env).unwrap();
+    let updated = wine(
+        &tools,
+        "echo \"$WINEDLLOVERRIDES|$DISPLAY$WAYLAND_DISPLAY\" >\"$WINEPREFIX/env\"",
+    );
+    std::thread::scope(|scope| {
+        for _ in 0..3 {
+            scope.spawn(|| prefix.make(&updated).unwrap());
+        }
+    });
+    assert_eq!(boots(), 2);
+    let env = std::fs::read_to_string(env).unwrap();
+    assert_eq!(env.trim_end(), format!("{LEFT_OUT};{NO_QUESTIONS}|"));
+    // While programs of the one before still run, its server is in the way.
+    let other = there.path().join("other");
+    let newer = wine(&other, "[ -e \"$WINEPREFIX/ended\" ]");
+    prefix.make(&newer).unwrap();
+    let boot = "wine wineboot --init";
+    assert_eq!(said(&other), [boot, "wineserver -k", boot, "wineserver -w"]);
+    // What goes wrong is tried once: a hundred plug-ins do not each wait for it.
+    let broken = there.path().join("broken");
+    let fails = wine(&broken, "exit 1");
+    prefix.make(&fails).unwrap();
+    let tried = said(&broken).len();
+    prefix.make(&fails).unwrap();
+    assert_eq!(said(&broken).len(), tried);
+    // Nothing of that in a prefix of the user's.
+    let theirs = Prefix {
+        own: false,
+        ..prefix
+    };
+    theirs.make(&first).unwrap();
+    assert_eq!(boots(), 2);
 }
 
 /// What went wrong is said, in Wine's words where it has any, and it can be tried again.
