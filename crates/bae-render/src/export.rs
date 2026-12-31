@@ -20,7 +20,7 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use bae_gpu::transfer::padded_bytes_per_row;
@@ -757,6 +757,8 @@ impl ExportReadback {
 pub(crate) struct EncoderThread {
     sender: Option<std::sync::mpsc::SyncSender<MappedFrame>>,
     handle: Option<std::thread::JoinHandle<Result<EncoderOutput, RenderError>>>,
+    /// The render ended before the last frame.
+    failed: Arc<AtomicBool>,
 }
 
 /// Preferences ▸ Output ▸ Segment Video-Only Movies At
@@ -864,6 +866,8 @@ impl EncoderThread {
         mut segments: Option<Segments>,
     ) -> Result<Self, RenderError> {
         let (sender, receiver) = std::sync::mpsc::sync_channel::<MappedFrame>(Self::QUEUE);
+        let failed = Arc::new(AtomicBool::new(false));
+        let ends_short = failed.clone();
         let handle = std::thread::Builder::new()
             .name("bae-render.encode".into())
             .spawn(move || {
@@ -885,17 +889,23 @@ impl EncoderThread {
                     .map(|elapsed| copy += elapsed);
                     if let Err(error) = pushed {
                         // Wait for the frames before this one; keep them.
-                        let _ = encoder.finish();
+                        let _ = encoder.finish_short();
                         return Err(error);
                     }
                 }
-                let output = merged(written, encoder.finish().map_err(media_error)?);
+                let done = if ends_short.load(Ordering::Acquire) {
+                    encoder.finish_short()
+                } else {
+                    encoder.finish()
+                };
+                let output = merged(written, done.map_err(media_error)?);
                 Ok(EncoderOutput { output, copy })
             })
             .map_err(|e| RenderError::Other(format!("cannot start the encoder thread: {e}")))?;
         Ok(Self {
             sender: Some(sender),
             handle: Some(handle),
+            failed,
         })
     }
 
@@ -922,9 +932,8 @@ impl EncoderThread {
 
     /// Stops after an error: waits for the queued frames, keeps what was
     /// written.
-    pub(crate) fn close(mut self) {
-        self.sender = None;
-        let _ = self.join();
+    pub(crate) fn close(self) {
+        drop(self);
     }
 
     fn join(&mut self) -> Result<EncoderOutput, RenderError> {
@@ -942,6 +951,7 @@ impl EncoderThread {
 impl Drop for EncoderThread {
     fn drop(&mut self) {
         if self.handle.is_some() {
+            self.failed.store(true, Ordering::Release);
             self.sender = None;
             let _ = self.join();
         }

@@ -593,6 +593,12 @@ pub trait Encoder: Send {
         Ok(())
     }
 
+    /// [`Self::finish`] after the render failed: the frames there are stay, but the file does not
+    /// pass for the whole movie.
+    fn finish_short(self: Box<Self>) -> Result<EncodeOutput, MediaError> {
+        self.finish()
+    }
+
     /// `stop` is set when the user stops the render: an encoder that waits for something else
     /// (a program that no longer answers) gives up then. The frames it has are still finished.
     fn stop_with(&mut self, _stop: Arc<AtomicBool>) {}
