@@ -209,7 +209,7 @@ static FONT_REVISION: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU6
 /// The installed fonts or a project's fonts changed: text layers are laid
 /// out and drawn again (their content hashes change).
 pub fn fonts_changed() {
-    FONT_REVISION.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    FONT_REVISION.fetch_add(1, std::sync::atomic::Ordering::Release);
 }
 
 fn assumed_rate(stage: &Stage, item: &PrimPath) -> Option<bae_model::asset::AssumedRate> {
@@ -223,8 +223,9 @@ fn whole_frames(comp: &EvaluatedComp) -> Time {
     rate.snap(comp.duration.saturating_add(half))
 }
 
-fn font_revision() -> u64 {
-    FONT_REVISION.load(std::sync::atomic::Ordering::Relaxed)
+/// How often [`fonts_changed`]: a frame made before the last time may show another font.
+pub fn font_revision() -> u64 {
+    FONT_REVISION.load(std::sync::atomic::Ordering::Acquire)
 }
 
 impl AnimEvaluator {
@@ -560,6 +561,9 @@ impl AnimEvaluator {
         if depth == 0 && self.fonts != font_revision() {
             self.fonts = font_revision();
             self.customs.clear();
+            // What expressions measured of a text (`sourceRectAtTime`).
+            self.inner.clear();
+            self.attributes = AttributeCache::default();
         }
         for e in &ec.errors {
             self.warn(format!("{}.{}: {}", e.prim, e.attr, e.message));

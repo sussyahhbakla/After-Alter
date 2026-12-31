@@ -18,7 +18,7 @@ const VIEWS: usize = 16;
 
 struct View {
     viewer: u64,
-    /// Its frames know of the edits up to `key.revision`.
+    /// Its frames know of the edits up to `key.revision`, and of `key.fonts`.
     key: SceneKey,
     frames: RamFrames,
 }
@@ -74,8 +74,8 @@ impl Kept {
         all.remove(at).map(|v| v.frames)
     }
 
-    /// The frames hear of the edits up to `now`, of `stage`: those that may have changed are
-    /// checked before they are shown. What is of another project, or was drawn from files or
+    /// The frames hear of the edits up to `now`, of `stage`, and of other fonts: those that may have
+    /// changed are checked before they are shown. What is of another project, or was drawn from files or
     /// by effects that are others now, goes.
     /// (`heard`: [`super::only_heard`].)
     pub(super) fn follow(
@@ -95,7 +95,10 @@ impl Kept {
                 view.frames
                     .suspect_with(edit, |path| new_layer_span(stage, path), &heard);
             }
-            view.key.revision = now.revision;
+            if view.key.fonts != now.fonts {
+                view.frames.suspect_all();
+            }
+            (view.key.revision, view.key.fonts) = (now.revision, now.fonts);
             true
         };
         let mut all = self.all.lock().unwrap();

@@ -26,9 +26,9 @@ struct Viewer {
     gpu: Arc<bae_gpu::GpuContext>,
     registry: Arc<ViewportTextureRegistry>,
     worker: PlaybackPreview,
-    /// The display colors seen. All viewers share them: another test that
-    /// changes them makes every frame of this one be drawn again.
-    colors: std::collections::HashSet<u64>,
+    /// The display colors and the fonts seen. All viewers share them: another
+    /// test that changes them makes every frame of this one be drawn again.
+    colors: std::collections::HashSet<(u64, u64)>,
 }
 
 impl Viewer {
@@ -37,6 +37,12 @@ impl Viewer {
         let mut h = super::Harness::new();
         let mut modules = bae_app::AppBuilder::new();
         modules.add_module(bae_effects::EffectsModule);
+        modules
+            .register_arc::<dyn bae_render::SourceProvider>(
+                bae_text::TEXT_PROVIDER,
+                bae_text::render::TextProvider::shared(),
+            )
+            .unwrap();
         let mut app = modules.build();
         bae_motion::effect::register_effect_commands(&mut h.reg, app.registry());
         h.resources
@@ -86,7 +92,10 @@ impl Viewer {
     }
 
     fn poll(&mut self, (comp, step): View<'_>, frame: i64) -> bool {
-        self.colors.insert(crate::display_color::current().0);
+        self.colors.insert((
+            crate::display_color::current().0,
+            bae_render::anim::font_revision(),
+        ));
         for e in self.registry.snapshot() {
             if e.texture.is_some() {
                 self.registry.set_display_handle(e.id, Some(e.id.raw()));
@@ -371,6 +380,55 @@ fn an_edit_reaches_the_frames_that_are_not_on_screen() {
             let few = drawn.iter().zip(most).all(|(&n, most)| n <= most + 2);
             assert!(few, "{what}: {drawn:?} drawn again, {most:?} changed");
         }
+    }
+}
+
+/// A font that is installed while a project is open: the texts that miss it are drawn with it, also
+/// where they are not on screen, and what effects write. What has no text is not drawn again.
+#[test]
+fn a_new_font_reaches_every_frame_with_text() {
+    const FONT: &str = "BAEFixtureLetters-Regular";
+    let Some(mut v) = Viewer::new() else {
+        return;
+    };
+    let (a, _) = v.comp("A", [1., 0., 0., 1.]);
+    v.make(
+        "text.create",
+        json!({
+            "comp": a, "text": "AB", "position": [4., 28.], "font": FONT, "font_size": 24.,
+        }),
+    );
+    let (b, _) = v.comp("B", [0., 1., 0., 1.]);
+    let (c, square) = v.comp("C", [0., 0., 1., 1.]);
+    let effect = v.h.run(
+        "effect.apply",
+        json!({"layers": [square], "match_name": "ADBE Basic Text2"}),
+    )["effects"][0]
+        .clone();
+    let effect = PrimPath::new(effect.as_str().unwrap()).unwrap();
+    for (param, value) in [
+        ("param:0101", Value::String("AB".into())),
+        ("param:0102", Value::String(FONT.into())),
+        ("param:0001", Value::Float(16.)),
+        ("param:0002", Value::Vec2([10., 10.])),
+    ] {
+        v.set(&effect, param, value);
+    }
+    let views = [(&a, 1), (&a, 2), (&c, 1), (&b, 1)];
+    v.check(&views, "at first");
+    let mut texts = || [&a, &c].map(|comp| v.picture((comp, 1), 5));
+    let missing = texts();
+
+    let font = include_bytes!("../../../bae-text/tests/fonts/lacking.ttc");
+    bae_text::add_project_fonts([font.to_vec()]);
+    let there = texts();
+    for i in 0..2 {
+        assert!(there[i] != missing[i], "{i} is still in another font");
+    }
+    v.colors.clear();
+    let drawn = v.check(&views, "the font is there");
+    if v.colors.len() == 1 {
+        assert!(drawn[3] <= 2, "{drawn:?} drawn again");
     }
 }
 

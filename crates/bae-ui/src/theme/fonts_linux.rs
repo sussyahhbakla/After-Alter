@@ -16,6 +16,9 @@ const LATIN: &[&str] = &[
     "Cantarell",
     "Adwaita Sans",
     "DejaVu Sans",
+    // (With few fonts, fontconfig gives one of any kind for sans serif: Liberation Mono.)
+    "Open Sans",
+    "Liberation Sans",
 ];
 /// Chinese as it is written in China. (Asked for `zh`, fontconfig may give Japanese forms.)
 const CHINESE: &[&str] = &[
