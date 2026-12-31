@@ -329,6 +329,8 @@ fn volume(path: &[&str]) -> usize {
         ["", "", _, _, ..] => 4,
         ["", "Volumes" | "mnt", _, ..] => 3,
         ["", "media", _, _, ..] => 4,
+        // (Arch and Fedora.)
+        ["", "run", "media", _, _, ..] => 5,
         _ => 1,
     }
 }
@@ -393,6 +395,13 @@ mod tests {
             near("/w/film", false, "/w/film/a.mov"),
             Some("a.mov".into())
         );
+        assert_eq!(
+            bae(
+                "/run/media/me/DATA/film/A.bae",
+                "/run/media/me/DATA/footage/a.mov"
+            ),
+            Some("../../footage/a.mov".into())
+        );
         // One's own home folder is not said.
         assert_eq!(
             bae("/Users/me/Film/A.bae", "/Users/me/Desktop/a.mov"),
@@ -402,6 +411,9 @@ mod tests {
             // Other disks and shares.
             ("/Volumes/NAS/A.bae", "/Volumes/SSD/a.mov"),
             ("/Volumes/NAS/A.bae", "/Users/me/a.mov"),
+            ("/run/media/me/DATA/A.bae", "/run/media/me/SSD/a.mov"),
+            ("/run/media/me/DATA/A.bae", "/film/a.mov"),
+            ("/film/A.bae", "/run/media/me/DATA/a.mov"),
             ("D:/A.bae", "C:/a.mov"),
             ("//nas/share/A.bae", "//nas/other/a.mov"),
             // Through somebody's home folder.
