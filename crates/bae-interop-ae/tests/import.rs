@@ -1683,7 +1683,7 @@ fn footage_is_found_on_another_computers_disk() {
     static DISK: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     let dir = std::fs::canonicalize(tempdir()).unwrap();
     DISK.set(dir.join("disk")).unwrap();
-    bae_model::asset::look_also(|path| {
+    bae_model::asset::look_also(|path, _| {
         let rest = (path.strip_prefix(r"Q:\")).or_else(|| path.strip_prefix(r"R:\"));
         let there = rest.map(|rest| DISK.get().unwrap().join(rest.replace('\\', "/")));
         there.into_iter().collect()

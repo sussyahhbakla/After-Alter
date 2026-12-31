@@ -588,7 +588,7 @@ impl AssetResolver {
         if file.trim_start.is_some() || !is_absolute(&file.original) {
             return None;
         }
-        elsewhere(&file.original, file.size, self.base_dir.as_deref())
+        elsewhere(&file.original, file.size, self.base_dir.as_deref(), true)
     }
 
     /// Where the references lead, if a file is `there`.

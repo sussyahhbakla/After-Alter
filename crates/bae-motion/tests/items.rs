@@ -219,7 +219,7 @@ fn reloaded_footage_stays_recorded_where_another_computer_has_it() {
     let dir = tempfile::tempdir().unwrap();
     let dir = dir.path();
     HERE.set(dir.join("Videos")).unwrap();
-    look_also(|original| {
+    look_also(|original, _| {
         let Some(rest) = original.strip_prefix(r"X:\film\") else {
             return Vec::new();
         };

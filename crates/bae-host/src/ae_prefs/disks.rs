@@ -126,7 +126,7 @@ impl AfterEffects {
             let path = disk.join(rest.replace('\\', "/"));
             bae_model::asset::on_disk(&path).filter(|p| p.is_file())
         });
-        own.or_else(|| bae_model::asset::elsewhere(path, 0, None))
+        own.or_else(|| bae_model::asset::elsewhere(path, 0, None, true))
     }
 }
 

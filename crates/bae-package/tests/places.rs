@@ -224,7 +224,7 @@ fn a_package_has_a_changed_clip_from_another_computers_disk() {
     static DISK: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     let desk = Desk::new();
     DISK.set(desk.root.join("disk")).unwrap();
-    bae_model::asset::look_also(|path| {
+    bae_model::asset::look_also(|path, _| {
         let there = path.strip_prefix("W:/").zip(DISK.get());
         let there = there.map(|(rest, disk)| disk.join(rest));
         there.into_iter().collect()
