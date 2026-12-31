@@ -7,7 +7,7 @@
 # Options:
 #   --out FOLDER   where everything goes (<target folder>/package, which is emptied before)
 #   --fat-lto      optimizes the whole program in one piece as Cargo.toml says. Without it: in
-#                  pieces, which takes 5 GB of memory and a quarter of the time
+#                  pieces, which takes less time and memory (about 5 GB)
 # There it puts the package, the archive for systems without pacman, the file that names what a crash
 # report lists (tools/crash/symbolize.py; to be kept, not to be installed) and SHA256SUMS.
 #

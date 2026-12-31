@@ -1,7 +1,7 @@
 # Builds BetterEffects ("BAE") from the tree this file is in, and packs it:
 #   mkdir -p target/arch && cp packaging/arch/source/PKGBUILD target/arch/
 #   cd target/arch && makepkg -si
-# (Copied, because makepkg writes the version into it.) It takes 5 GB of memory and 10 GB on disk.
+# (Copied, because makepkg writes the version into it.) It takes about 5 GB of memory.
 # tools/linux/package.sh does the same without installing what is needed to build.
 _tree="$(git -C "$startdir" rev-parse --show-toplevel)"
 # The name, what it needs and what is packed: as for the program that is built already.
