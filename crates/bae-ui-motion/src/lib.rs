@@ -42,6 +42,8 @@ mod display_color;
 mod drag_feedback;
 pub mod effects;
 mod effects_in_use;
+#[cfg(target_os = "linux")]
+mod emoji_linux;
 mod essential_graphics;
 mod expr;
 mod expr_menu;
@@ -262,6 +264,8 @@ impl AppModule for MotionUiModule {
         bae_ui::i18n::register(ae_shells::ZH);
         // The Character panel's font list, scanned before it is first opened.
         ae_panels::character::prewarm();
+        #[cfg(target_os = "linux")]
+        emoji_linux::draw();
         effects::register_i18n();
         bae_ui::i18n::register(text_outlines::ZH);
         bae_ui::i18n::register(dialogs::auto_trace::ZH);

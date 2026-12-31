@@ -1212,7 +1212,12 @@ fn tessellate_glyphs(point_scale: PointScale, job: &LayoutJob, row: &mut Row, me
 
             let format = &job.sections[glyph.section_index as usize].format;
 
-            let color = format.color;
+            // BAE: an emoji has its own colors.
+            let color = if uv_rect.is_picture {
+                super::pictures::tint(format.color)
+            } else {
+                format.color
+            };
 
             if format.italics {
                 let idx = mesh.vertices.len() as u32;
@@ -1421,7 +1426,10 @@ fn segment_into_runs(font: &mut Font<'_>, text: &str, out: &mut Vec<TextRun>) {
         let byte_end = byte_offset + grapheme_str.len();
 
         let base_char = grapheme_str.chars().next().unwrap_or(' ');
-        let font_key = font.resolve_face(base_char);
+        // BAE: an emoji is looked for in the font of pictures first.
+        let font_key = font
+            .picture_face(grapheme_str)
+            .unwrap_or_else(|| font.resolve_face(base_char));
 
         if let Some(last_run) = out.last_mut()
             && last_run.font_key == font_key

@@ -899,6 +899,12 @@ fn name_fonts_for_ae(
             unknown.insert(font.to_owned());
         });
     });
+    // A Linux has no Arial, and After Effects does: nobody has to be told so with each new text. (The
+    // names are right only once all fonts are known.)
+    #[cfg(target_os = "linux")]
+    if bae_text::fonts_are_known() {
+        unknown.retain(|font| !fonts.drawn_for(font).is_some_and(|(_, as_wide)| as_wide));
+    }
     let before = source.map(|s| &s.model);
     if let Some(before) = before.filter(|_| !unknown.is_empty()) {
         each_text(&mut before.prims.clone(), &mut |doc| {

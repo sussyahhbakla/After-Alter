@@ -26,7 +26,9 @@ egui 0.36.2 的 epaint 用 skrifa 0.44 + harfrust 0.12（+ read-fonts 0.41），
 
 - `src/text/font.rs` 的 `invisible_char`（另一处 BAE 自己的改动，2026-11-21）：把 Unicode 其余的 Default_Ignorable_Code_Point 字符（变体选择符 U+FE00–FE0F、软连字符、组合字形连接符、韩文填充符、标签字符等）也当作不可见的零宽字符。界面改用系统字体后，系统字体大多没有这些字符，单独出现的 U+FE0F（比如名字开头）会画成缺字方块；原来 egui 的 Noto Emoji 字体映射了它，所以以前看不出来。同一处改动里，`src/text/text_layout.rs` 的 `layout_shaped_run` 也加了一个判断：如果一个字符簇里全是这些不可见字符，就只放一个零宽、不画的字形，不用字体给出的字形。原因是 Windows 上有字体把 U+FE0F 映射成可见字形，harfrust 排版时会保留它，只改 `invisible_char` 不够（Windows CI 上开头的 U+FE0F 仍然画了出来）。macOS 的 LastResort 字体能在本机复现这个情况。测试见 `apps/bae/src/ui_text.rs` 的 `invisible_characters_draw_nothing` 和 `invisible_characters_draw_nothing_when_a_font_maps_them`。升级 egui 时先看上游是否已经处理（egui#336），没有的话把这两处带过去。
 
-`git log -p -- vendor/epaint` 能看到：第一个提交是原样拷贝，第二个提交是回移的差异，之后是上面这处改动。
+- `src/text/pictures.rs`（新文件），以及 `src/text/mod.rs`、`src/text/font.rs`、`src/text/text_layout.rs`、`src/tessellator.rs` 里标着 `BAE:` 的几处（2026-12-31，只有 Linux 用到）：画彩色表情符号。Linux 的表情字体（Noto Color Emoji）里只有图片，没有轮廓，而 epaint 只画轮廓，所以图层名、文件名里的表情什么也看不见；macOS 和 Windows 的界面字体里有一部分表情的黑白字形，不受影响。epaint 不认识图片格式，这里也不给它加依赖：它只问外面哪些字要画成图片（`wanted`）、某个字形是不是图片（`has`）、在给定的字号下是哪些像素（`draw`）。回答的是 `crates/bae-ui-motion/src/emoji_linux.rs`，用的是 bae-text 画文字图层的同一套代码。没有调用 `pictures::set` 时（macOS、Windows）和以前完全一样。图片不染成文字的颜色：它的顶点用一个专门的白色 `pictures::WHITE`，之后统一改文字颜色的地方（`override_text_color`、bae-ui 的 `apply_appearance`）认得它，会跳过。升级 egui 时先看上游是否已经支持彩色字形，没有的话把这几处带过去。测试见 `apps/bae/src/ui_text.rs` 的 `emoji_are_pictures`。
+
+`git log -p -- vendor/epaint` 能看到：第一个提交是原样拷贝，第二个提交是回移的差异，之后是上面这两处改动。
 
 ## 验证
 
@@ -37,4 +39,4 @@ egui 0.36.2 的 epaint 用 skrifa 0.44 + harfrust 0.12（+ read-fonts 0.41），
 
 ## 什么时候删
 
-egui 组升级到包含 #8874 的版本（预计 egui 0.38，且 egui_dock 跟上）时，删掉 `vendor/epaint` 和根 `Cargo.toml` 里的 `[patch.crates-io]`/`exclude` 两处。在那之前不要在这里做别的修改（上面不可见字符那一处除外）；需要改 epaint 行为的，先提到上游。
+egui 组升级到包含 #8874 的版本（预计 egui 0.38，且 egui_dock 跟上）时，删掉 `vendor/epaint` 和根 `Cargo.toml` 里的 `[patch.crates-io]`/`exclude` 两处。在那之前不要在这里做别的修改（上面不可见字符和表情符号两处除外）；需要改 epaint 行为的，先提到上游。

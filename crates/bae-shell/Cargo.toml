@@ -80,6 +80,8 @@ rfd.workspace = true
 wry.workspace = true
 
 [target.'cfg(target_os = "linux")'.dependencies]
+# Fonts installed while BAE runs (shell/font_changes/linux.rs).
+notify.workspace = true
 # Native file dialogs through xdg-desktop-portal (no GTK dependency; zbus/wayland
 # are already in the tree through accesskit_unix and winit).
 rfd = { workspace = true, features = ["xdg-portal", "wayland"] }

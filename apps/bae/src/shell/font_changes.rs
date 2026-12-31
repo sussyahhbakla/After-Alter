@@ -1,7 +1,12 @@
 //! Fonts installed or removed while BAE runs: the OS says so (macOS posts
 //! `kCTFontManagerRegisteredFontsChangedNotification`, Windows sends
 //! `WM_FONTCHANGE` to top-level windows) and the fonts are scanned again
-//! ([`bae_ui_motion::installed_fonts_changed`]).
+//! ([`bae_ui_motion::installed_fonts_changed`]). On Linux nobody says so: `linux.rs`.
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub(super) use linux::watch;
 
 #[cfg(target_os = "macos")]
 pub(super) fn watch() {
