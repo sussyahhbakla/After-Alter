@@ -911,14 +911,16 @@ pub(super) fn events_come(window: Option<&Window>) {
 }
 
 /// Whether `event` is a click, a key or the like from when a dialog was open: as with the dialogs
-/// of other systems, BAE does not hear of those. (It does of what was let go, and that a window is
-/// to be closed: nothing is lost by that, BAE asks about what is not saved.)
+/// of other systems, BAE does not hear of those, nor of a window that was to be closed then: BAE
+/// was gone when the project had just been saved. (It hears of what was let go.)
 pub(super) fn is_of_meanwhile(event: &WindowEvent) -> bool {
     MEANWHILE.get() > 0
         && match event {
             WindowEvent::MouseInput { state, .. } => *state == ElementState::Pressed,
             WindowEvent::KeyboardInput { event, .. } => event.state == ElementState::Pressed,
-            WindowEvent::MouseWheel { .. } | WindowEvent::Ime(Ime::Commit(_)) => true,
+            WindowEvent::MouseWheel { .. }
+            | WindowEvent::Ime(Ime::Commit(_))
+            | WindowEvent::CloseRequested => true,
             _ => false,
         }
 }
@@ -1372,11 +1374,13 @@ mod tests {
         assert!(is_of_meanwhile(&press));
         events_come(None);
         assert!(is_of_meanwhile(&press));
+        // The X of a window too: whoever has saved the project goes on with it.
+        assert!(is_of_meanwhile(&WindowEvent::CloseRequested));
         // What was let go, and what is of the window itself, it hears of.
         assert!(!is_of_meanwhile(&click(ElementState::Released)));
         assert!(!is_of_meanwhile(&WindowEvent::Focused(true)));
-        assert!(!is_of_meanwhile(&WindowEvent::CloseRequested));
         events_come(None);
         assert!(!is_of_meanwhile(&press));
+        assert!(!is_of_meanwhile(&WindowEvent::CloseRequested));
     }
 }
