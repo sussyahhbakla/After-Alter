@@ -418,7 +418,7 @@ fn footage_on_another_computers_disk_is_read_again() {
     let disk = tempfile::tempdir().unwrap();
     let disk = disk.path();
     DISK.set(disk.to_owned()).unwrap();
-    bae_model::asset::look_also(|path| {
+    bae_model::asset::look_also(|path, _| {
         let there = path.strip_prefix("T:/").zip(DISK.get());
         let there = there.map(|(rest, disk)| disk.join(rest));
         there.into_iter().collect()
