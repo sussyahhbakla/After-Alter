@@ -844,19 +844,17 @@ impl Plan {
         }
     }
 
-    /// Cut the planned movies into `dir` (the output folder: `in_place`, or a
-    /// staging folder for a `.baez`), at their package names. A movie that
-    /// cannot be cut, or whose clip would not be smaller, is packed whole.
+    /// Cut the planned movies, into the output `folder` at their package names,
+    /// or for a `.baez` into the staging folder. A movie that cannot be cut, or
+    /// whose clip would not be smaller, is packed whole.
     fn cut_movies(
         &mut self,
         source: &PackSource<'_>,
         trimmer: Option<&dyn ClipTrimmer>,
         options: &TrimOptions,
         staging: &StagingDir,
-        dir: &Path,
-        in_place: bool,
+        folder: Option<&Path>,
     ) -> Result<(), PackageError> {
-        let place = |name: &str| name.split('/').fold(dir.to_owned(), |p, s| p.join(s));
         let movies = std::mem::take(&mut self.movies);
         let total = movies.len();
         let mut unsupported = Vec::new();
@@ -881,10 +879,12 @@ impl Plan {
                     pkg.materialize(entry, staging.path()?)?
                 }
             };
-            let output = place(&self.files[job.file].name);
-            if let Some(parent) = output.parent() {
-                fs::create_dir_all(parent).map_err(io_err(parent))?;
-            }
+            // Each in a folder of its own: a clip can get another extension, and with it
+            // the name of another movie.
+            let own = staging.path()?.join("trimmed").join(done.to_string());
+            fs::create_dir_all(&own).map_err(io_err(&own))?;
+            let file_name = self.files[job.file].name.rsplit('/').next();
+            let output = own.join(file_name.unwrap_or_default());
             let result = trimmer.trim(&ClipTrimRequest {
                 source: &from,
                 output: &output,
@@ -900,7 +900,7 @@ impl Plan {
                     continue;
                 }
                 Err(message) => {
-                    let _ = fs::remove_file(&output);
+                    let _ = fs::remove_dir_all(&own);
                     failed.push(format!("{}: {message}", name(self)));
                     self.untrim(&job);
                     continue;
@@ -936,18 +936,20 @@ impl Plan {
                         format!("{stem}_{n}{ext}")
                     }
                 });
-                if in_place {
-                    let dest = place(&file.name);
-                    fs::rename(&clip.output, &dest).map_err(io_err(&dest))?;
-                    file.source = FileSource::Disk(dest);
-                } else {
-                    file.source = FileSource::Disk(clip.output.clone());
-                }
-            } else {
-                file.source = FileSource::Disk(clip.output.clone());
             }
+            file.source = FileSource::Disk(match folder {
+                Some(folder) => {
+                    let dest = (file.name.split('/')).fold(folder.to_owned(), |p, s| p.join(s));
+                    if let Some(parent) = dest.parent() {
+                        fs::create_dir_all(parent).map_err(io_err(parent))?;
+                    }
+                    fs::rename(&clip.output, &dest).map_err(io_err(&dest))?;
+                    dest
+                }
+                None => clip.output.clone(),
+            });
             file.size = size;
-            file.in_place = in_place;
+            file.in_place = folder.is_some();
             let entry_name = file.name.clone();
             for &m in &job.items {
                 let item = &mut self.items[m];
@@ -1567,8 +1569,7 @@ pub fn pack(
     if let Some(trim) = &options.trim {
         let installed = installed_clip_trimmer();
         let trimmer = source.trimmer.or(installed.as_deref());
-        let dir = staging.path()?.join("trimmed");
-        plan.cut_movies(source, trimmer, trim, &staging, &dir, false)?;
+        plan.cut_movies(source, trimmer, trim, &staging, None)?;
     }
     let mut project = plan.packaged_project(source, options, "")?;
     let bytes = project_bytes(&project)?;
@@ -1618,7 +1619,7 @@ pub fn collect_files(
     if let Some(trim) = &options.trim {
         let installed = installed_clip_trimmer();
         let trimmer = source.trimmer.or(installed.as_deref());
-        plan.cut_movies(source, trimmer, trim, &staging, &folder, true)?;
+        plan.cut_movies(source, trimmer, trim, &staging, Some(&folder))?;
     }
     let mut project = plan.packaged_project(source, options, BESIDE)?;
     let bytes = project_bytes(&project)?;

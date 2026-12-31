@@ -856,8 +856,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "没有网络时：把 FFmpeg 8.1 的这四个文件放进下面的文件夹，再点“重试”：{files}",
     ),
     (
-        "Or install FFmpeg 8 or 9 with your package manager (CachyOS, Arch: sudo pacman -S ffmpeg), then click Retry.",
-        "也可以用系统的软件包管理器装 FFmpeg 8 或 9（CachyOS、Arch：sudo pacman -S ffmpeg），再点“重试”。",
+        "Without internet: install BAE's package again, it brings the decoder along. Then click Retry.",
+        "没有网络时：重新安装 BAE 的软件包，里面带有解码组件，再点“重试”。",
     ),
     ("The decoder is installed.", "解码组件装好了。"),
     (

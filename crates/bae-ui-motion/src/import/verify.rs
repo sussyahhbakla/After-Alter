@@ -34,14 +34,43 @@ impl FrameChecks {
     }
 }
 
+/// The lines of `said`, "name — reason", with a reason that many files have said once: after the
+/// names of the first of them.
+fn by_reason(said: &[String]) -> Vec<String> {
+    const NAMES: usize = 10;
+    let mut reasons: Vec<(&str, Vec<&str>)> = Vec::new();
+    for line in said {
+        // (With this dash in its name a file has a line of its own.)
+        let (name, reason) = line.split_once(" — ").unwrap_or((line, ""));
+        let known = reasons.iter_mut().find(|(is, _)| *is == reason);
+        match known.filter(|_| !reason.is_empty()) {
+            Some((_, names)) => names.push(name),
+            None => reasons.push((reason, vec![name])),
+        }
+    }
+    let line = |(reason, names): (&str, Vec<&str>)| {
+        let mut line = names[..names.len().min(NAMES)].join(", ");
+        if names.len() > NAMES {
+            let more = tr("and {n} more").replace("{n}", &(names.len() - NAMES).to_string());
+            line = format!("{line} {more}");
+        }
+        match reason {
+            "" => line,
+            reason => format!("{line} — {reason}"),
+        }
+    };
+    reasons.into_iter().map(line).collect()
+}
+
 pub(super) fn report(cx: &PanelContext<'_>, title: &str, mut result: Probed) {
+    result.notices = by_reason(&result.notices);
     if !result.failed.is_empty() {
         result.notices.insert(
             0,
             format!(
                 "{}\n{}",
                 tr("These files could not be imported because their format is not supported:"),
-                result.failed.join("\n")
+                by_reason(&result.failed).join("\n")
             ),
         );
     }
@@ -144,4 +173,36 @@ fn verify(path: &Path, name: &str, mode: SequenceMode) -> Option<String> {
         })
         .collect();
     (!bad.is_empty()).then(|| format!("{name} — {}: {}", tr("Unreadable frames"), ranges(&bad)))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_reason_of_many_files_is_said_once() {
+        let said = [
+            "readme.txt",
+            "1.heic — Install it.",
+            "a — b.heic — Install it.",
+            "2.heic — Install it.",
+            "notes.doc",
+            "c.braw — Another codec",
+        ];
+        assert_eq!(
+            by_reason(&said.map(String::from)),
+            [
+                "readme.txt",
+                "1.heic, 2.heic — Install it.",
+                "a — b.heic — Install it.",
+                "notes.doc",
+                "c.braw — Another codec",
+            ]
+        );
+        let many: Vec<_> = (0..40).map(|n| format!("{n}.heic — Install it.")).collect();
+        let said = by_reason(&many);
+        assert_eq!(said.len(), 1);
+        assert!(said[0].starts_with("0.heic, 1.heic, "));
+        assert!(said[0].ends_with(", 9.heic and 30 more — Install it."));
+    }
 }
