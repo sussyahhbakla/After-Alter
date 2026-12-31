@@ -116,21 +116,32 @@ fn known_folder(name: &str) -> Option<PathBuf> {
     use bae_platform::dirs;
     let env = |key: &str| std::env::var_os(key).map(PathBuf::from);
     let exe = std::env::current_exe().ok();
+    // Scripts do not ask whether there is one. A Linux without a desktop may have none.
+    let without = || dirs::home_dir().filter(|_| cfg!(target_os = "linux"));
     Some(match name {
         "home" => dirs::home_dir()?,
-        "desktop" => dirs::desktop_dir()?,
-        "myDocuments" => dirs::documents_dir()?,
+        "desktop" => dirs::desktop_dir().or_else(without)?,
+        "myDocuments" => dirs::documents_dir().or_else(without)?,
         "userData" => dirs::user_config_dir()?,
         // macOS: `$TMPDIR/TemporaryItems`, as AE reports it.
         "temp" if cfg!(target_os = "macos") => std::env::temp_dir().join("TemporaryItems"),
         "temp" => std::env::temp_dir(),
         "trash" if cfg!(target_os = "macos") => dirs::home_dir()?.join(".Trash"),
+        "trash" if cfg!(target_os = "linux") => dirs::user_data_dir()?.join("Trash/files"),
         "appData" | "commonFiles" if cfg!(target_os = "macos") => {
             PathBuf::from("/Library/Application Support")
+        }
+        // For everybody on this computer there, where a script may write. Here only the user's own
+        // folders are such.
+        "appData" | "commonFiles" if cfg!(target_os = "linux") => {
+            let common = bae_platform::AppDirs::resolve().ok()?.data.join("Common");
+            _ = std::fs::create_dir_all(&common);
+            common
         }
         "appData" => env("ProgramData")?,
         "commonFiles" => env("CommonProgramFiles")?,
         "system" if cfg!(target_os = "macos") => PathBuf::from("/System"),
+        "system" if cfg!(target_os = "linux") => PathBuf::from("/usr"),
         // AE 26 on Windows returns an uppercase final component (FMT starts
         // `Folder.system + "/WindowsPowerShell/v1.0/powershell.exe"`).
         "system" => env("SystemRoot")?.join("SYSTEM32"),
@@ -1533,6 +1544,30 @@ mod file_tests {
         assert!(known_folder("userData").is_some_and(|p| p.is_absolute()));
         if cfg!(windows) {
             assert!(known_folder("system").unwrap().ends_with("SYSTEM32"));
+        }
+        // (Scripts go on with each of them, `Folder.desktop.fsName`.)
+        if cfg!(target_os = "linux") {
+            for name in [
+                "home",
+                "desktop",
+                "myDocuments",
+                "userData",
+                "temp",
+                "trash",
+                "appData",
+                "commonFiles",
+                "system",
+                "startup",
+                "appPackage",
+            ] {
+                assert!(
+                    known_folder(name).is_some_and(|p| p.is_absolute()),
+                    "{name}"
+                );
+            }
+            for name in ["desktop", "myDocuments", "appData", "commonFiles", "system"] {
+                assert!(known_folder(name).unwrap().is_dir(), "{name}");
+            }
         }
     }
 
