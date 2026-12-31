@@ -267,10 +267,17 @@ pub fn context_menu(resp: &Response, add: &mut dyn FnMut(&mut Ui)) {
 /// system has it: egui alone would close it, with the click that asks for it.
 pub(crate) fn popup_at_pointer(resp: &Response) -> egui::Popup<'_> {
     let popup = egui::Popup::context_menu(resp);
-    match resp.secondary_clicked() {
-        true => popup.close_behavior(egui::PopupCloseBehavior::IgnoreClicks),
-        false => popup,
+    if !resp.secondary_clicked() {
+        return popup;
     }
+    let asked = (popup.get_id(), resp.ctx.cumulative_pass_nr());
+    resp.ctx.data_mut(|d| d.insert_temp(asked_id(), asked));
+    popup.close_behavior(egui::PopupCloseBehavior::IgnoreClicks)
+}
+
+/// The popup that the last right click asked for, and the pass of that.
+fn asked_id() -> Id {
+    Id::new("bae.native_menu.asked")
 }
 
 /// About how big `items` are drawn as an egui menu in `ui`'s style.
@@ -328,7 +335,19 @@ pub fn instead_of_popup(
 }
 
 fn items_fit(ui: &Ui, items: &[Item]) -> bool {
-    fits(ui.ctx(), menu_size(ui, items))
+    fits(ui.ctx(), menu_size(ui, items)) && !hangs_over(ui.ctx())
+}
+
+/// Whether a part of this floating window is beside its screen, where nobody sees what is drawn.
+/// Only on X11, where the windows of menus are BAE's own; the other systems stay as they are.
+fn hangs_over(ctx: &Context) -> bool {
+    let window = ctx.input(|i| i.viewport().inner_rect);
+    let window = window.filter(|_| shown_where(ctx) == Some(Where::InFloatingWindows));
+    window.is_some_and(|window| {
+        let screen = crate::dock::screen_at(ctx, window.center());
+        // (Half a point is lost by rounding at a scale of 150 %.)
+        screen.is_some_and(|screen| !screen.expand(0.5).contains_rect(window))
+    })
 }
 
 /// Shows `items` as a system menu unless they are `drawn`.
@@ -344,7 +363,11 @@ fn unless(
     let pass_now = ctx.cumulative_pass_nr();
     let fresh = |at: Instant, pass: u64| now - at < STALE_CHOICE && pass_now <= pass + STALE_PASSES;
     let id = state_id(owner);
+    // (That the click closed the menu before this one is not said of this one.)
+    let asked = Some((ui.layer_id().id, pass_now));
+    let asked = ctx.data(|d| d.get_temp::<(Id, u64)>(asked_id())) == asked;
     let state = ctx.data_mut(|d| d.get_temp::<State>(id));
+    let state = state.filter(|s| !(asked && matches!(s, State::Dismissed { .. })));
     let outcome = match state {
         Some(State::Waiting {
             items,
@@ -606,7 +629,7 @@ fn chosen(items: &[Item], path: Vec<usize>) -> Option<Chosen> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::RawInput;
+    use egui::{RawInput, pos2};
 
     fn lines(n: usize) -> Vec<Item> {
         (0..n)
@@ -689,6 +712,51 @@ mod tests {
         opened_at(vec![button(beside, left, true)]);
         opened_at(vec![button(beside, left, false)]);
         assert_eq!(opened_at(vec![]), None);
+    }
+
+    /// The button goes down and up within one frame, and the shell closed the open menu as it went
+    /// down: that was all that happened.
+    #[test]
+    fn a_quick_right_click_beside_an_open_menu_opens_the_next_one() {
+        let ctx = crate::testing::ctx_with_fonts();
+        shown_everywhere(&ctx);
+        let mut time = 0.0;
+        let mut requests = |events: Vec<egui::Event>| {
+            time += 0.1;
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0))),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut output = ctx.run_ui(input, |ui| {
+                let layer = ui.allocate_response(ui.available_size(), egui::Sense::click());
+                context(&layer, || lines(3));
+            });
+            output.textures_delta.clear();
+            take_requests(&ctx)
+        };
+        let click = |pos| {
+            let button = |pressed| egui::Event::PointerButton {
+                pos,
+                button: egui::PointerButton::Secondary,
+                pressed,
+                modifiers: egui::Modifiers::NONE,
+            };
+            vec![egui::Event::PointerMoved(pos), button(true), button(false)]
+        };
+        requests(vec![]);
+        for place in [pos2(300.0, 200.0), pos2(100.0, 50.0), pos2(100.0, 50.0)] {
+            let [request] = &requests(click(place))[..] else {
+                panic!("no menu at {place:?}");
+            };
+            assert_eq!(request.at, place);
+            requests(vec![]);
+            deliver(&ctx, request.owner, None);
+        }
+        // Closed without another click.
+        assert!(requests(vec![]).is_empty() && requests(vec![]).is_empty());
+        assert!(!egui::Popup::is_any_open(&ctx));
     }
 
     #[test]
