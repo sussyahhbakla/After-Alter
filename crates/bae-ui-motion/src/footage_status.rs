@@ -618,6 +618,15 @@ fn check(
     });
     let mut elsewhere = elsewhere.into_inner().unwrap();
     elsewhere.cold_sort_by(|(a, _), (b, _)| a.cmp(b));
+    // Where one is that was changed since is told by others from its disk: known by now.
+    elsewhere.retain(|(item, file)| {
+        let found = file.elsewhere();
+        let left = found.is_none();
+        if let Some(path) = found {
+            note(&mut all, item, path);
+        }
+        left
+    });
     let resolver = &assets.locator().resolver;
     let share = (resolver.base_dir.as_deref())
         .is_some_and(|dir| !elsewhere.is_empty() && bae_platform::disk::on_network_volume(dir));

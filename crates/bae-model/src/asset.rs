@@ -29,7 +29,7 @@ mod elsewhere;
 mod look;
 mod places;
 mod spelling;
-pub use elsewhere::{elsewhere, is_same_elsewhere, look_also, remember, remember_in};
+pub use elsewhere::{elsewhere, found_at, is_same_elsewhere, look_also, remember, remember_in};
 pub use look::FolderLook;
 pub use places::{Place, keep_in, known, named, project_is_at, shown};
 pub use spelling::{Names, is_of_windows, on_disk};
@@ -191,6 +191,16 @@ impl AssetFile {
 
     pub fn file_name(&self) -> &str {
         name_of(&self.original)
+    }
+
+    /// Where the file is if another computer has it at [`original`](Self::original)
+    /// ([`elsewhere`]). Blocks on the disks.
+    pub fn elsewhere(&self) -> Option<PathBuf> {
+        // (A trimmed copy's `original` is the untrimmed source.)
+        if self.trim_start.is_some() || !is_absolute(&self.original) {
+            return None;
+        }
+        elsewhere(&self.original, self.size)
     }
 }
 
@@ -575,10 +585,11 @@ impl AssetResolver {
             return linked;
         }
         let linked = self.linked(file, |p| spelling::spelled(&p).filter(|p| p.is_file()));
-        if !linked.is_missing() || file.trim_start.is_some() || !is_absolute(&file.original) {
+        if !linked.is_missing() {
             return linked;
         }
-        elsewhere(&file.original, file.size).map_or(Resolution::Missing, Resolution::Mapped)
+        file.elsewhere()
+            .map_or(Resolution::Missing, Resolution::Mapped)
     }
 
     /// Where the references lead, if a file is `there`.

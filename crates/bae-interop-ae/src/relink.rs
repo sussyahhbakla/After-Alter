@@ -84,7 +84,25 @@ impl<'a> ProjectSearch<'a> {
 
     /// The file of each of `assets` (their paths in the interchange file).
     pub(crate) fn find_all(&self, assets: &[(&PrimPath, &PrimTree)]) -> Vec<Option<AssetFile>> {
-        at_once(assets, |(old, t)| self.find(old, t))
+        let mut found = at_once(assets, |(old, t)| self.find(old, t));
+        // Where one is that was changed since is told by others from its disk: known by now.
+        for (file, (old, t)) in found.iter_mut().zip(assets) {
+            if file.is_none() {
+                *file = self.elsewhere(old, t);
+            }
+        }
+        found
+    }
+
+    /// The file in the place that another computer's disk, share or home folder has here.
+    fn elsewhere(&self, old: &PrimPath, t: &PrimTree) -> Option<AssetFile> {
+        let (entry, original) = recorded(old, t, self.doc)?;
+        let length = (entry.and_then(|e| e.size)).or_else(|| match t.spec.attrs.get(SIZE)?.value {
+            Some(Value::Int(n)) => u64::try_from(n).ok(),
+            _ => None,
+        });
+        let place = bae_model::asset::elsewhere(&original, length.unwrap_or(0))?;
+        self.file(&place)
     }
 
     fn find(&self, old: &PrimPath, t: &PrimTree) -> Option<AssetFile> {
@@ -95,14 +113,7 @@ impl<'a> ProjectSearch<'a> {
             .iter()
             .find_map(|p| self.file(p))
             .or_else(|| paths.iter().find_map(|p| self.like(p)))
-            .or_else(|| {
-                let length = size.or_else(|| match t.spec.attrs.get(SIZE)?.value {
-                    Some(Value::Int(n)) => u64::try_from(n).ok(),
-                    _ => None,
-                });
-                let place = bae_model::asset::elsewhere(&original, length.unwrap_or(0))?;
-                self.file(&place)
-            })
+            .or_else(|| self.elsewhere(old, t))
             .or_else(|| {
                 let name = file_name(&original);
                 if let Some(same) = self.duplicates.get(&file_key(name)) {
