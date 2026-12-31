@@ -4811,6 +4811,8 @@ impl Shell {
         if !input.events.iter().all(only_moves) {
             self.menu_items.asked();
         }
+        #[cfg(target_os = "linux")]
+        let mut open = Vec::new();
         let heard = self.heard.take();
         let before_ui = Instant::now();
         bae_ui::keymap::note_presses(&view.egui_ctx, &input);
@@ -4845,6 +4847,11 @@ impl Shell {
             }
             if native_floating {
                 bae_ui::color_picker::aim_in_window(ui.ctx());
+            }
+            #[cfg(target_os = "linux")]
+            {
+                let menu = menu_bar.as_ref().is_some_and(|(_, bar)| bar.is_open());
+                open = bae_ui::panel::open_over_panels(ui.ctx(), menu);
             }
         });
         #[cfg(not(any(target_os = "macos", windows)))]
@@ -5024,12 +5031,15 @@ impl Shell {
         }
 
         #[cfg(target_os = "linux")]
-        if self
-            .floats
-            .borrow_mut()
-            .main_window_is_typed_in(&view.egui_ctx)
         {
-            view.window.focus_window();
+            let mut floats = self.floats.borrow_mut();
+            floats.give_way(&view.window, &open);
+            let ctx = &view.egui_ctx;
+            let mut dialogs = bae_ui::dialog::open_in(ctx);
+            if dialogs.is_empty() && self.workspace.modal_open(self.app.resources()) {
+                dialogs.push(egui::ViewportId::ROOT);
+            }
+            floats.hand_keyboard(ctx, &view.window, dialogs);
         }
 
         // The same of floating windows: what each shows and who asked.
@@ -6044,6 +6054,8 @@ impl ApplicationHandler<UserEvent> for Shell {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         if matches!(event, WindowEvent::Focused(true)) {
             pointer_size::read();
+            #[cfg(target_os = "linux")]
+            self.floats.borrow_mut().keyboard_came();
         }
         if let WindowEvent::Focused(front) = event
             && let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>()

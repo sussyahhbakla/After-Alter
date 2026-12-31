@@ -14,7 +14,8 @@ use winit::window::Window;
 use x11rb::connection::{Connection as _, RequestConnection as _};
 use x11rb::errors::ReplyError;
 use x11rb::protocol::xproto::{
-    Atom, AtomEnum, ConnectionExt as _, KeyButMask, PropMode, Window as Number,
+    Atom, AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, KeyButMask, PropMode,
+    StackMode, Window as Number,
 };
 use x11rb::reexports::x11rb_protocol::{parse_display::parse_display, xauth::get_auth};
 use x11rb::rust_connection::{DefaultStream, PollMode, RustConnection, Stream};
@@ -36,6 +37,7 @@ x11rb::atom_manager! {
     Atoms: AtomsCookie {
         _MOTIF_WM_HINTS,
         _NET_FRAME_EXTENTS,
+        _NET_RESTACK_WINDOW,
         _NET_WM_ICON,
         _NET_WM_STATE,
         _NET_WM_STATE_MAXIMIZED_HORZ,
@@ -199,6 +201,31 @@ pub(super) fn belong(window: &Window, owner: &Window) {
     });
 }
 
+/// Has `window`, which belongs to `owner` ([`belong`]), lie behind that one, until [`lay_over`].
+pub(super) fn lay_behind(window: &Window, owner: &Window) {
+    let (Some(window), Some(owner)) = (number(window), number(owner)) else {
+        return;
+    };
+    ask(|server| {
+        let of = AtomEnum::WM_TRANSIENT_FOR.into();
+        server.connection.delete_property(window, of)?.check()?;
+        server.restack(window, StackMode::BELOW, owner)
+    });
+}
+
+/// Has `window` lie in front of its `owner` again, over `under`: that one or another window of it.
+pub(super) fn lay_over(window: &Window, owner: &Window, under: &Window) {
+    let (Some(window), Some(owner), Some(under)) = (number(window), number(owner), number(under))
+    else {
+        return;
+    };
+    ask(|server| {
+        let of = AtomEnum::WM_TRANSIENT_FOR;
+        server.set(window, of, AtomEnum::WINDOW, &[owner])?;
+        server.restack(window, StackMode::ABOVE, under)
+    });
+}
+
 /// Has `window`, not shown yet, come maximised.
 pub(super) fn maximize(window: &Window) {
     let Some(window) = number(window) else { return };
@@ -275,6 +302,19 @@ impl Server {
 
     fn set_state(&self, window: Number, states: &[Atom]) -> Result<(), ReplyError> {
         self.set(window, self.atoms._NET_WM_STATE, AtomEnum::ATOM, states)
+    }
+
+    /// Asks the window manager to have `window` lie on that `side` of `other`.
+    fn restack(&self, window: Number, side: StackMode, other: Number) -> Result<(), ReplyError> {
+        // (As if the user asked: Openbox does not heed the program's own wish.)
+        const SOURCE: u32 = 2;
+        let data = [SOURCE, other, side.into(), 0, 0];
+        let message = ClientMessageEvent::new(32, window, self.atoms._NET_RESTACK_WINDOW, data);
+        let manager = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
+        (self
+            .connection
+            .send_event(false, self.root, manager, message)?)
+        .check()
     }
 }
 
