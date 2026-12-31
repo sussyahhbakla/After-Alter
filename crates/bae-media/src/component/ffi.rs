@@ -12,6 +12,7 @@ use std::{
 pub type Ptr = *mut c_void;
 pub type Text = *const c_char;
 pub const EOF: i32 = -541478725;
+pub const EXIT: i32 = -1414092869;
 pub const NOPTS: i64 = i64::MIN;
 pub const CUDA: i32 = 117;
 pub const VIDEOTOOLBOX: i32 = 157;
@@ -41,9 +42,16 @@ pub struct Interrupt {
     pub callback: unsafe extern "C" fn(Ptr) -> i32,
     pub opaque: Ptr,
 }
+/// What reads one kind of file.
+#[repr(C)]
+pub struct Input {
+    pub name: Text,
+}
 #[repr(C)]
 pub struct Format {
-    _unused: [u8; 44],
+    _class: Ptr,
+    pub input: *const Input,
+    _unused: [u8; 28],
     pub count: u32,
     pub streams: *mut *mut Stream,
     _unused2: [u8; 48],
@@ -82,7 +90,8 @@ pub struct Params {
     pub format: i32,
     _unused2: [u8; 12],
     pub raw_bits: i32,
-    _unused3: [u8; 8],
+    pub profile: i32,
+    _level: i32,
     pub width: i32,
     pub height: i32,
     pub aspect: Rational,

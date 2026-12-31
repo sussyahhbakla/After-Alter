@@ -3102,6 +3102,11 @@ impl Shell {
                 bae_platform::open(std::path::Path::new(panel));
                 continue;
             }
+            #[cfg(target_os = "linux")]
+            if request == crate::ui::AUDIO_HARDWARE {
+                crate::sound_settings::open();
+                continue;
+            }
             if request == "disk.clean_database_and_cache" {
                 if let (Some(cache), Some(dirs)) = (
                     self.app
