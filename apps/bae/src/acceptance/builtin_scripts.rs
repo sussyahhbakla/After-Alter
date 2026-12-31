@@ -47,6 +47,31 @@ fn recent_script_menu_disables_missing_files_and_runs_installed_ids() {
     assert!(!h.state().menu_item("motion.file.recent_script.1").enabled);
 }
 
+/// Many scripts begin in a new project: they run without a comp, whichever panel is in front.
+#[test]
+fn a_script_runs_without_a_comp_whichever_panel_is_in_front() {
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = bae_platform::AppDirs::under_root(dir.path());
+    let scripts = dirs.data.join("Scripts");
+    std::fs::create_dir_all(&scripts).unwrap();
+    let script = "app.project.items.addFolder('Made by a script');";
+    std::fs::write(scripts.join("Folder.jsx"), script).unwrap();
+    let mut builder = AppBuilder::new();
+    builder.insert_resource(dirs);
+    let mut h = gui_with(Gui::with_app(crate::assemble_modules(builder).build()));
+    settle(&mut h);
+    let panels = h.state().workspace.open_panels();
+    assert!(panels.iter().any(|p| p.kind() == "project"), "{panels:?}");
+    for (made, panel) in panels.iter().enumerate() {
+        h.state_mut().workspace.focus_panel(panel.kind());
+        settle(&mut h);
+        assert!(h.state_mut().menu("motion.file.script.Folder.jsx"));
+        settle(&mut h);
+        let items = bae_motion::items::items(h.state().stage());
+        assert_eq!(items.len(), made + 1, "with {panel:?} in front");
+    }
+}
+
 #[test]
 fn script_editor_runs_typed_jsx_through_the_file_menu() {
     let mut h = gui();
