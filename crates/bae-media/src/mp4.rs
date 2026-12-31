@@ -342,6 +342,13 @@ pub(crate) fn video_range(moov: &[u8]) -> Option<(i64, i64)> {
     Some((ticks(start)?, ticks(duration.checked_sub(start)?)?))
 }
 
+/// How many units a second of the picture's times has.
+#[cfg(target_os = "linux")]
+pub(crate) fn video_timescale(moov: &[u8]) -> Option<u32> {
+    // (`mdhd` has it where `mvhd` does.)
+    mvhd_timescale(find_path(video_track(moov)?, &[b"mdia", b"mdhd"])?)
+}
+
 /// The samples of a track of a movie in fragments, whose header has the length of the first
 /// fragment alone, or none.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

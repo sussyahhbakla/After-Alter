@@ -31,7 +31,11 @@ fn sines(dir: &Path) -> Vec<PathBuf> {
         "sine-44100.m4a",
     ];
     // (More than an MP4's field for the rate holds: the system's decoder reads it.)
-    if cfg!(any(windows, target_vendor = "apple")) {
+    if cfg!(any(
+        windows,
+        target_vendor = "apple",
+        feature = "movie-tests"
+    )) {
         compressed.push("sine-96000.m4a");
     }
     let compressed = compressed.iter().map(|name| sound.join(name));

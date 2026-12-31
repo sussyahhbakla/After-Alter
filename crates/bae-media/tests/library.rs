@@ -270,7 +270,10 @@ fn concurrent_requests_from_threads() {
     assert_eq!(library.open_count(), 3);
 }
 
-#[cfg(target_vendor = "apple")]
+#[cfg(any(
+    target_vendor = "apple",
+    all(target_os = "linux", feature = "movie-tests")
+))]
 #[test]
 fn movie_frames_by_time() {
     use common::movie::{Codec, frame_of, write_movie};
@@ -301,7 +304,10 @@ fn movie_frames_by_time() {
 
 /// Graph prefetch can overlap a consecutive read, but speculative visits to
 /// distant playheads or different movies cannot acquire a decoder or seek.
-#[cfg(target_vendor = "apple")]
+#[cfg(any(
+    target_vendor = "apple",
+    all(target_os = "linux", feature = "movie-tests")
+))]
 #[test]
 fn prefetch_only_continues_an_admitted_movie() {
     use common::movie::{Codec, write_movie};
@@ -338,7 +344,11 @@ fn prefetch_only_continues_an_admitted_movie() {
 
 /// Adjacent layers request precisely the same native picture at two sizes.
 /// The small delivery may start read-ahead before the full-size layer runs.
-#[cfg(any(target_vendor = "apple", target_os = "windows"))]
+#[cfg(any(
+    target_vendor = "apple",
+    target_os = "windows",
+    all(target_os = "linux", feature = "movie-tests")
+))]
 #[test]
 fn sequential_movie_sizes_share_the_native_picture() {
     let Some(ctx) = common::gpu() else { return };
@@ -391,7 +401,10 @@ fn sequential_movie_sizes_share_the_native_picture() {
 /// Nine layers showing one movie a third of a second apart: each gets its own
 /// frame and its own decoder (reading on), instead of some of them seeking the
 /// decoders of the others back and forth.
-#[cfg(target_vendor = "apple")]
+#[cfg(any(
+    target_vendor = "apple",
+    all(target_os = "linux", feature = "movie-tests")
+))]
 #[test]
 fn staggered_playheads_get_their_own_decoders() {
     use common::movie::{Codec, frame_of, write_movie};
@@ -481,7 +494,10 @@ fn a_sequence_that_loops_reads_on_with_its_first_files() {
 
 /// Footage that loops: near its end the first frames of the next pass are
 /// decoded ahead, on the same decoder, and the next pass finds all of its frames.
-#[cfg(target_vendor = "apple")]
+#[cfg(any(
+    target_vendor = "apple",
+    all(target_os = "linux", feature = "movie-tests")
+))]
 #[test]
 fn a_movie_that_loops_reads_on_with_its_first_frames() {
     use common::movie::{Codec, frame_of, write_movie};
@@ -523,7 +539,10 @@ fn a_movie_that_loops_reads_on_with_its_first_frames() {
 /// decoders): many playheads stay within the decoder budget, decoders
 /// unused for a while close (also with nobody asking the library), and a
 /// movie whose decoders closed opens one again.
-#[cfg(target_vendor = "apple")]
+#[cfg(any(
+    target_vendor = "apple",
+    all(target_os = "linux", feature = "movie-tests")
+))]
 #[test]
 fn movie_decoders_stay_within_their_budget_and_close_when_idle() {
     use bae_media::DecoderLimits;
@@ -599,7 +618,10 @@ fn movie_decoders_stay_within_their_budget_and_close_when_idle() {
 /// the open decoders stay within the budget instead of one per movie seen;
 /// concurrent first reads must stay within it too.
 /// Requests for the same new playhead at once open one decoder.
-#[cfg(target_vendor = "apple")]
+#[cfg(any(
+    target_vendor = "apple",
+    all(target_os = "linux", feature = "movie-tests")
+))]
 #[test]
 fn decoders_of_many_movies_stay_within_the_budget() {
     use bae_media::DecoderLimits;
@@ -764,7 +786,10 @@ fn embedded_entries_resolve_to_extracted_files() {
     assert!(library.resolve(&bad).is_err());
 }
 
-#[cfg(target_vendor = "apple")]
+#[cfg(any(
+    target_vendor = "apple",
+    all(target_os = "linux", feature = "movie-tests")
+))]
 #[test]
 fn embedded_movie_decodes() {
     use common::movie::{Codec, frame_of, write_movie};
