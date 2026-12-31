@@ -203,6 +203,17 @@ impl MediaFormat for Movies {
         false
     }
     fn open(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
+        self.open_as(path, false)
+    }
+}
+impl Movies {
+    /// `photo`: where it does not say what its colours are they are those of photos, not of a
+    /// movie of that size.
+    pub(crate) fn open_as(
+        &self,
+        path: &Path,
+        photo: bool,
+    ) -> Result<Box<dyn MediaSource>, MediaError> {
         let cancel = Arc::new(AtomicBool::new(false));
         #[cfg(windows)]
         let try_hw = crate::media_foundation::hardware_enabled();
@@ -212,7 +223,10 @@ impl MediaFormat for Movies {
         let moov = crate::mp4::read_moov(path);
         let moov = moov.as_deref();
         let fragments = moov.and_then(|moov| crate::mp4::fragments(path, moov));
-        let info = metadata(&reader, fragments)?;
+        let mut info = metadata(&reader, fragments)?;
+        if let Some(video) = info.video.as_mut().filter(|_| photo) {
+            video.color.as_a_photo();
+        }
         let orientation = moov.and_then(crate::mp4::orientation).unwrap_or_default();
         let display = crate::orientation::Display::new(&info, orientation);
         let video = info.video.as_ref().unwrap();

@@ -132,6 +132,8 @@ pub(crate) fn read_moov(path: &Path) -> Option<Vec<u8>> {
 /// disk. Keeping their sizes leaves every chunk offset and seek unchanged.
 /// A movie in fragments names each track once more (`trex`), and is refused
 /// with more of these than tracks: those are hidden too.
+/// A damaged movie that has its sound where no file has bytes is refused: the
+/// audio parser would end the program there.
 pub(crate) struct AudioTracks {
     file: std::fs::File,
     position: u64,
@@ -144,11 +146,25 @@ impl AudioTracks {
         if let Some((_, _, moov)) = locate_moov(&mut file) {
             let base = file.stream_position()? - moov.len() as u64;
             let mut tracks = Vec::new();
-            for (at, kind, body) in child_offsets(&moov) {
-                if &kind == b"trak" && !is_sound(body) {
+            let mut in_a_file = true;
+            for (at, _, body) in child_offsets(&moov).filter(|(_, kind, _)| kind == b"trak") {
+                if is_sound(body) {
+                    in_a_file &= chunks_in_a_file(body);
+                } else {
                     hidden.push(base + at as u64 + 4);
                     tracks.extend(track_id(body));
                 }
+            }
+            if find(&moov, b"mvex").is_some() {
+                let len = file.metadata()?.len();
+                each_moof(&mut file, |at, moof| {
+                    let mut parts = children(moof).filter(|(kind, _)| kind == b"traf");
+                    in_a_file &= parts.all(|(_, part)| runs_in_a_file(part, at, len));
+                });
+            }
+            if !in_a_file {
+                let why = "damaged: the sound is said to be where no file has bytes";
+                return Err(std::io::Error::new(std::io::ErrorKind::InvalidData, why));
             }
             for (_, _, extends) in child_offsets(&moov).filter(|(_, kind, _)| kind == b"mvex") {
                 let inside = extends.as_ptr() as usize - moov.as_ptr() as usize;
@@ -197,6 +213,39 @@ impl symphonia::core::io::MediaSource for AudioTracks {
     fn byte_len(&self) -> Option<u64> {
         self.file.metadata().ok().map(|m| m.len())
     }
+}
+
+/// No file has as many bytes.
+const NO_FILE: u64 = 1 << 62;
+
+/// Whether the chunks of a track can be in a file.
+fn chunks_in_a_file(trak: &[u8]) -> bool {
+    let table = find_path(trak, &[b"mdia", b"minf", b"stbl", b"co64"]);
+    let chunks = table.and_then(|table| table.get(8..)).unwrap_or_default();
+    let mut chunks = chunks.as_chunks::<8>().0.iter();
+    chunks.all(|&at| u64::from_be_bytes(at) < NO_FILE)
+}
+
+/// Whether what a fragment has of a track (`traf`) can be in a file of `len` bytes. `moof`: where
+/// the fragment begins, which its places are counted from unless it says another.
+fn runs_in_a_file(traf: &[u8], moof: u64, len: u64) -> bool {
+    let mut base = moof;
+    children(traf).all(|(kind, body)| {
+        let says_where = be_u32(body, 0).is_some_and(|flags| flags & 1 != 0);
+        match &kind {
+            b"tfhd" if says_where => {
+                base = be_u64(body, 8).unwrap_or(base);
+                base < NO_FILE
+            }
+            b"trun" => {
+                // (A sample is a byte at least: billions would be counted for a long time.)
+                let count = be_u32(body, 4).unwrap_or(0);
+                let from_there = be_u32(body, 8).filter(|_| says_where).unwrap_or(0) as i32;
+                u64::from(count) <= len && base.checked_add_signed(from_there.into()).is_some()
+            }
+            _ => true,
+        }
+    })
 }
 
 /// The top-level `moov` box: file offset, box size and body (at most 64 MB).
@@ -260,7 +309,7 @@ fn child_offsets(body: &[u8]) -> impl Iterator<Item = (usize, [u8; 4], &[u8])> +
             0 => (body.len() - offset, 8),
             n => (n, 8),
         };
-        if size < header || offset + size > body.len() {
+        if size < header || size > body.len() - offset {
             return None;
         }
         let child = &body[offset + header..offset + size];
@@ -408,26 +457,11 @@ fn fragments_of(path: &Path, moov: &[u8], track: &[u8]) -> Option<Fragments> {
             add(be_u32(entry, 0)?, be_u32(entry, 4)?);
         }
     }
-    let mut file = std::fs::File::open(path).ok()?;
-    let len = file.metadata().ok()?.len();
-    let mut at = 0;
-    // What a recording that broke off has is what it has.
-    while let Some((kind, size, header)) = box_at(&mut file, at, len) {
-        if &kind == b"moof" && size < 64 << 20 {
-            let mut body = vec![0; (size - header) as usize];
-            if file.read_exact(&mut body).is_err() {
-                break;
-            }
-            for (_, part) in children(&body).filter(|(kind, _)| kind == b"traf") {
-                fragment_durations(part, id, usual, &mut add);
-            }
+    each_moof(&mut std::fs::File::open(path).ok()?, |_, moof| {
+        for (_, part) in children(moof).filter(|(kind, _)| kind == b"traf") {
+            fragment_durations(part, id, usual, &mut add);
         }
-        // (Of a broken file the size may be anything.)
-        let Some(next) = at.checked_add(size) else {
-            break;
-        };
-        at = next;
-    }
+    });
     let held = match first.map(u64::from) {
         Some(first) if samples > 2 && long - short <= 2 => {
             first.saturating_sub((shown - first) / (samples - 1))
@@ -440,6 +474,27 @@ fn fragments_of(path: &Path, moov: &[u8], track: &[u8]) -> Option<Fragments> {
         held: if held > 2 { held } else { 0 },
         scale,
     })
+}
+
+/// Hands over the head of each fragment of a movie (`moof`), and where it is.
+fn each_moof(file: &mut std::fs::File, mut found: impl FnMut(u64, &[u8])) {
+    let len = file.metadata().map_or(0, |file| file.len());
+    let mut at = 0;
+    // What a recording that broke off has is what it has.
+    while let Some((kind, size, header)) = box_at(file, at, len) {
+        if &kind == b"moof" && size < 64 << 20 {
+            let mut body = vec![0; (size - header) as usize];
+            if file.read_exact(&mut body).is_err() {
+                break;
+            }
+            found(at, &body);
+        }
+        // (Of a broken file the size may be anything.)
+        let Some(next) = at.checked_add(size) else {
+            break;
+        };
+        at = next;
+    }
 }
 
 /// Kind, size and header length of the box at `at`, with the cursor after its header.
@@ -532,20 +587,24 @@ fn video_track(moov: &[u8]) -> Option<&[u8]> {
     all(test, any(target_vendor = "apple", feature = "movie-tests"))
 ))]
 pub(crate) fn video_sample_sizes(moov: &[u8]) -> Option<Vec<u32>> {
-    sample_sizes(video_track(moov)?)
+    sample_sizes(video_track(moov)?).map(Iterator::collect)
 }
 
-/// The same of any track (`stsz`).
+/// The same of any track (`stsz`), one after the other: a damaged file can say that there are
+/// more than fit into the memory.
 #[cfg(any(windows, target_os = "linux", test))]
-fn sample_sizes(trak: &[u8]) -> Option<Vec<u32>> {
+fn sample_sizes(trak: &[u8]) -> Option<impl Iterator<Item = u32> + '_> {
     let stsz = find_path(trak, &[b"mdia", b"minf", b"stbl", b"stsz"])?;
     // Version and flags, one size for all samples (or 0), the count, then
     // a size each.
     let (same, count) = (be_u32(stsz, 4)?, be_u32(stsz, 8)? as usize);
-    if same != 0 {
-        return Some(vec![same; count]);
-    }
-    (0..count).map(|i| be_u32(stsz, 12 + 4 * i)).collect()
+    let (same_as_all, sizes) = match same {
+        0 => (0, stsz.get(12..count.checked_mul(4)?.checked_add(12)?)?),
+        _ => (count, Default::default()),
+    };
+    let sizes = sizes.as_chunks::<4>().0.iter();
+    let sizes = sizes.map(|&size| u32::from_be_bytes(size));
+    Some(sizes.chain(std::iter::repeat_n(same, same_as_all)))
 }
 
 /// The size of the coded pictures of a QuickTime / MPEG-4 movie, from its
@@ -972,12 +1031,18 @@ pub(crate) struct Picture {
 /// as from [`samples`].
 #[cfg(target_os = "linux")]
 pub(crate) fn pictures(moov: &[u8], rate: crate::FrameRate) -> Option<Vec<Picture>> {
+    // More than there are in a day: the file is damaged.
+    const TOO_MANY: usize = 1 << 22;
     let track = video_track(moov)?;
     let end = match first_edit(track) {
         Some(_) => video_range(moov)?.1,
         None => i64::MAX,
     };
-    let mut shown: Vec<_> = samples(moov, track)?.zip(sample_sizes(track)?).collect();
+    let all = samples(moov, track)?.zip(sample_sizes(track)?);
+    let mut shown: Vec<_> = all.take(TOO_MANY).collect();
+    if shown.len() == TOO_MANY {
+        return None;
+    }
     shown.retain(|(time, _)| (0..end).contains(&time.presentation));
     shown.sort_by_key(|(time, _)| time.presentation);
     // (Without edits the first one comes as late as the others are reordered.)
@@ -1458,6 +1523,26 @@ mod tests {
         assert_eq!(std::fs::read(&file).unwrap(), original);
     }
 
+    /// Symphonia panics when it goes to a place no file has.
+    #[test]
+    fn sound_that_can_be_in_no_file_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join("audio.mov");
+        let mut hdlr = [0_u8; 24];
+        hdlr[8..12].copy_from_slice(b"soun");
+        for (at, right) in [(4096, true), (1 << 40, true), (0xffff_ff7f << 32, false)] {
+            let mut chunks = vec![0, 0, 0, 0, 0, 0, 0, 2];
+            chunks.extend(48_u64.to_be_bytes());
+            chunks.extend(u64::to_be_bytes(at));
+            let table = boxed(b"minf", &boxed(b"stbl", &boxed(b"co64", &chunks)));
+            let media = boxed(b"mdia", &[boxed(b"hdlr", &hdlr), table].concat());
+            let movie = boxed(b"moov", &boxed(b"trak", &media));
+            std::fs::write(&file, movie).unwrap();
+            let opened = AudioTracks::open(std::fs::File::open(&file).unwrap());
+            assert_eq!(opened.is_ok(), right, "{at}");
+        }
+    }
+
     /// All fragments count, whatever the header has, and the first picture's wait for the
     /// sound's encoder (1024 samples) is not in the rate.
     #[test]
@@ -1728,13 +1813,15 @@ mod tests {
     }
 
     /// Six frames at 25 fps, B-frame order (presentation 0 3 1 2 | 4 5), one
-    /// frame of reorder delay, keyframes at samples 1 and 5.
+    /// frame of reorder delay, keyframes at samples 1 and 5, 1000 bytes each.
     fn video_trak(edits: &[(u32, i32)], ctts: bool, stss: Option<&[u32]>) -> Vec<u8> {
         let mut hdlr = vec![0_u8; 24];
         hdlr[8..12].copy_from_slice(b"vide");
         let mut mdhd = vec![0_u8; 24];
         mdhd[12..16].copy_from_slice(&25_u32.to_be_bytes());
         let mut stbl = table(b"stts", &[(6, 1)]);
+        let sizes = [1000_u32.to_be_bytes(), 6_u32.to_be_bytes()].concat();
+        stbl.extend(boxed(b"stsz", &full(0, &sizes)));
         if ctts {
             stbl.extend(table(b"ctts", &[(1, 1), (1, 3), (2, 0), (2, 1)]));
         }
@@ -1789,6 +1876,26 @@ mod tests {
         let samples: Vec<_> = video_samples(&body).unwrap().collect();
         assert!(samples.iter().all(|s| s.sync && s.decode == s.presentation));
         assert_eq!(samples[5].presentation, 5 * FRAME);
+    }
+
+    /// Four billion samples, or a box larger than the file: neither ends the program.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_damaged_header_does_not_fill_the_memory() {
+        let mut body = moov(&[video_trak(&[], false, None)]);
+        let bytes = |body: &[u8]| {
+            let all = pictures(body, crate::FrameRate::FPS_25)?;
+            Some(all.iter().map(|p| p.bytes).collect::<Vec<_>>())
+        };
+        assert_eq!(bytes(&body), Some(vec![1000; 6]));
+        // The count of both is behind the name, the version and one number more.
+        for (table, found) in [(b"stsz", Some(vec![1000; 6])), (b"stts", None)] {
+            let at = body.windows(4).position(|w| w == table).unwrap() + 12;
+            body[at..at + 4].copy_from_slice(&0xFF00_0006_u32.to_be_bytes());
+            assert_eq!(bytes(&body), found);
+        }
+        body.extend([&[0, 0, 0, 1], b"trak".as_slice(), &[0xFF; 8]].concat());
+        assert_eq!(children(&body).count(), 2);
     }
 
     #[test]

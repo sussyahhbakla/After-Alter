@@ -8,6 +8,8 @@
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
 
 use crate::export::{EncodeOutput, EncodeSettings, Encoder, VideoCodec};
 use crate::{AlphaMode, AudioBuffer, CpuFrame, MediaError, PixelFormat};
@@ -147,6 +149,10 @@ impl Encoder for MovieFile {
     fn end_audio(&mut self) -> Result<(), MediaError> {
         let result = self.inner.end_audio();
         self.told(result)
+    }
+
+    fn stop_with(&mut self, stop: Arc<AtomicBool>) {
+        self.inner.stop_with(stop);
     }
 
     fn frames_written(&self) -> u64 {
