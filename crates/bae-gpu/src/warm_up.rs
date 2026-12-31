@@ -16,7 +16,9 @@ use std::time::{Duration, Instant};
 
 use crate::GpuContext;
 
-static RUNNING: AtomicBool = AtomicBool::new(false);
+/// The number of the warm-up that is running (0: none). After a device was lost the next one
+/// gets its own, and the end of the old one's is not that of the new one's.
+static RUNNING: AtomicU64 = AtomicU64::new(0);
 
 type Redraw = Arc<dyn Fn() + Send + Sync>;
 static REDRAW: parking_lot::Mutex<Option<Redraw>> = parking_lot::Mutex::new(None);
@@ -77,7 +79,7 @@ pub fn give_way() {
 /// be done on the UI thread meanwhile (skip the frame instead). Without the
 /// tasks that wait for the user ([`WarmUp::waits`]).
 pub fn is_running() -> bool {
-    RUNNING.load(Ordering::Acquire)
+    RUNNING.load(Ordering::Acquire) != 0
 }
 
 /// One piece of warm-up work.
@@ -103,10 +105,16 @@ pub trait WarmUp: Send + Sync {
 
 /// Runs `tasks` in priority order on a new low-priority thread, those that
 /// wait for the user last, logs the time of each and the total, and requests a
-/// redraw after each task.
+/// redraw after each task. Ends early when the device is lost: the next one has
+/// a warm-up of its own, and this one would keep the old one's memory until then.
 pub fn spawn(gpu: Arc<GpuContext>, mut tasks: Vec<Arc<dyn WarmUp>>) {
+    static STARTED: AtomicU64 = AtomicU64::new(0);
     tasks.sort_by_key(|t| (t.waits(), t.priority()));
-    RUNNING.store(true, Ordering::Release);
+    let number = STARTED.fetch_add(1, Ordering::Relaxed) + 1;
+    RUNNING.store(number, Ordering::Release);
+    let through = move || {
+        let _ = number; RUNNING.store(0, Ordering::Release);
+    };
     let spawned = std::thread::Builder::new()
         .name("bae-warm-up".into())
         .spawn(move || {
@@ -115,8 +123,12 @@ pub fn spawn(gpu: Arc<GpuContext>, mut tasks: Vec<Arc<dyn WarmUp>>) {
             let mut times = Vec::with_capacity(tasks.len());
             for task in &tasks {
                 if task.waits() {
-                    RUNNING.store(false, Ordering::Release);
+                    through();
                     give_way();
+                }
+                if gpu.is_lost() && tasks.is_empty() {
+                    tracing::info!("warm-up: the device was lost");
+                    break;
                 }
                 let t = Instant::now();
                 if let Err(e) = task.run(&gpu) {
@@ -125,7 +137,7 @@ pub fn spawn(gpu: Arc<GpuContext>, mut tasks: Vec<Arc<dyn WarmUp>>) {
                 times.push(format!("{} {:.0?}", task.name(), t.elapsed()));
                 request_redraw();
             }
-            RUNNING.store(false, Ordering::Release);
+            through();
             tracing::info!(
                 "warm-up done in {:.0?} ({})",
                 start.elapsed(),
@@ -134,7 +146,7 @@ pub fn spawn(gpu: Arc<GpuContext>, mut tasks: Vec<Arc<dyn WarmUp>>) {
             request_redraw();
         });
     if let Err(e) = spawned {
-        RUNNING.store(false, Ordering::Release);
+        through();
         tracing::warn!("warm-up thread: {e}");
     }
 }
@@ -192,6 +204,8 @@ pub fn lower_priority() {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use parking_lot::Mutex;
+    use std::sync::mpsc;
 
     /// Playing holds background work back until it ends, input for a second.
     #[test]
@@ -215,5 +229,83 @@ mod tests {
         let took = waited(&|| {});
         assert!(took >= Duration::from_millis(900), "{took:?}");
         assert!(!user_is_busy());
+    }
+
+    /// Says that it began, then waits until it may end.
+    struct Work {
+        begun: mpsc::Sender<&'static str>,
+        end: Mutex<mpsc::Receiver<()>>,
+        name: &'static str,
+        priority: u8,
+    }
+
+    impl WarmUp for Work {
+        fn name(&self) -> &str {
+            self.name
+        }
+        fn priority(&self) -> u8 {
+            self.priority
+        }
+        fn run(&self, _: &Arc<GpuContext>) -> Result<(), String> {
+            self.begun.send(self.name).unwrap();
+            // (An error: nobody holds it back.)
+            let _ = self.end.lock().recv();
+            Ok(())
+        }
+    }
+
+    /// The warm-up of a lost device does no more than it has begun, lets go of the device,
+    /// and its end is not taken for the end of the next one's.
+    #[test]
+    fn the_warm_up_of_a_lost_device_ends() {
+        if crate::testing::shared_context().is_none() {
+            return;
+        }
+        let device = || GpuContext::new_headless(crate::GpuContextDescriptor::default().with_env());
+        let (begun, begins) = mpsc::channel();
+        let work = |name, priority| {
+            let (end, ends) = mpsc::channel();
+            let (begun, ends) = (begun.clone(), Mutex::new(ends));
+            let work = Work {
+                begun,
+                end: ends,
+                name,
+                priority,
+            };
+            (Arc::new(work) as Arc<dyn WarmUp>, end)
+        };
+        let next = || begins.recv_timeout(Duration::from_secs(20));
+        let soon = |what: &str, is_so: &dyn Fn() -> bool| {
+            let start = Instant::now();
+            while !is_so() {
+                assert!(start.elapsed() < Duration::from_secs(20), "{what}");
+                std::thread::sleep(Duration::from_millis(10));
+            }
+        };
+
+        let old = device().unwrap();
+        let (first, end_first) = work("first", 1);
+        let (second, _) = work("second", 2);
+        spawn(old.clone(), vec![second, first]);
+        assert_eq!(next(), Ok("first"));
+        assert!(is_running());
+        old.device().destroy();
+        soon("the device is lost", &|| old.is_lost());
+
+        // The next device comes while the old one's work is under way.
+        let (other, end_other) = work("other", 1);
+        spawn(old.recreate().unwrap(), vec![other]);
+        assert_eq!(next(), Ok("other"));
+        let old = {
+            let weak = Arc::downgrade(&old);
+            drop(old);
+            weak
+        };
+        drop(end_first);
+        soon("the old device is let go", &|| old.strong_count() == 0);
+        assert!(is_running(), "the new one's warm-up is not through");
+        drop(end_other);
+        soon("it is through", &|| !is_running());
+        assert!(begins.try_recv().is_err(), "nothing else was begun");
     }
 }

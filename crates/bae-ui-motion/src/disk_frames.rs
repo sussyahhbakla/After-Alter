@@ -221,6 +221,9 @@ enum Task {
 
 /// A frame waiting to be written.
 struct PendingSave {
+    /// The device it is on. (Another one comes after a lost card, and then the threads here go
+    /// on with that one's frames.)
+    gpu: Arc<GpuContext>,
     epoch: u64,
     key: u64,
     image: SaveImage,
@@ -255,6 +258,8 @@ pub(crate) type TargetFn = Box<dyn FnOnce([u32; 2]) -> OutputTarget + Send>;
 pub(crate) type ReadDone = Box<dyn FnOnce(Option<(OutputTarget, IRect, Vec<u8>)>) + Send>;
 
 struct ReadTask {
+    /// The device it is uploaded to.
+    gpu: Arc<GpuContext>,
     key: u64,
     target: TargetFn,
     done: ReadDone,
@@ -351,16 +356,30 @@ impl DiskFrames {
                         > READ_MARGIN * s.speed.estimate(e.pixel_bytes, e.compressed)
                 })
     }
-    /// Reads `key` on the reader thread into `target(size)` and hands it to `done`.
-    pub(crate) fn read_async(&self, key: u64, target: TargetFn, done: ReadDone) {
-        if let Err(mpsc::SendError(task)) = self.reads.send(ReadTask { key, target, done }) {
+    /// Reads `key` on the reader thread into `target(size)`, which is on `gpu`, and hands it
+    /// to `done`.
+    pub(crate) fn read_async(
+        &self,
+        gpu: &Arc<GpuContext>,
+        key: u64,
+        target: TargetFn,
+        done: ReadDone,
+    ) {
+        let task = ReadTask {
+            gpu: gpu.clone(),
+            key,
+            target,
+            done,
+        };
+        if let Err(mpsc::SendError(task)) = self.reads.send(task) {
             (task.done)(None);
         }
     }
-    /// Stores a frame that took `cost` to render when that is clearly longer than
+    /// Stores a frame of `gpu` that took `cost` to render when that is clearly longer than
     /// reading it back and than the frame lasts (`frame`). Returns whether it is queued.
     pub(crate) fn save(
         &self,
+        gpu: &Arc<GpuContext>,
         key: u64,
         image: SaveImage,
         rect: IRect,
@@ -389,6 +408,7 @@ impl DiskFrames {
             return false;
         }
         let save = PendingSave {
+            gpu: gpu.clone(),
             epoch: state.epoch,
             key,
             image,
@@ -407,7 +427,7 @@ impl WarmUp for DiskFrames {
     fn priority(&self) -> u8 {
         85
     }
-    fn run(&self, gpu: &Arc<GpuContext>) -> Result<(), String> {
+    fn run(&self, first: &Arc<GpuContext>) -> Result<(), String> {
         let Some(rx) = self.rx.lock().unwrap().take() else {
             return Ok(());
         };
@@ -419,19 +439,20 @@ impl WarmUp for DiskFrames {
             .map_or(0, |t| t.as_nanos() as u64);
         let _ = self.binary_stamp.set(stamp);
         if let Some(reads) = self.reads_rx.lock().unwrap().take() {
-            let (state, gpu) = (self.state.clone(), gpu.clone());
+            let (state, gpu) = (self.state.clone(), first.clone());
             std::thread::Builder::new()
                 .name("bae-disk-read".into())
                 .spawn(move || {
                     bae_gpu::warm_up::lower_priority();
                     let mut buf = Vec::new();
                     for task in reads {
-                        (task.done)(load(&state, &gpu, task.key, task.target, &mut buf));
+                        let frame = load(&state, &gpu, task.key, task.target, &mut buf);
+                        (task.done)(frame);
                     }
                 })
                 .map_err(|e| e.to_string())?;
         }
-        let (state, pending, gpu) = (self.state.clone(), self.pending.clone(), gpu.clone());
+        let (state, pending, gpu) = (self.state.clone(), self.pending.clone(), first.clone());
         std::thread::Builder::new()
             .name("bae-disk-preview".into())
             .spawn(move || {
@@ -488,6 +509,10 @@ fn load(
             .map_err(|e| io::Error::other(e.to_string()))?;
         Ok((frame, header))
     });
+    // The card went meanwhile: the picture is not on it, but nothing is wrong with the file.
+    if gpu.is_lost() {
+        return None;
+    }
     let mut s = state.lock().unwrap();
     let current = s.epoch == epoch;
     match result {
@@ -812,6 +837,7 @@ mod tests {
             .unwrap();
             gpu.queue().submit([]);
             assert!(cache.save(
+                &gpu,
                 key,
                 SaveImage::Texture {
                     texture,
@@ -871,6 +897,7 @@ mod tests {
         // slower than its frame but faster than the prior read estimate.
         let (t, hold) = frame([3840, 2160]);
         assert!(!cache.save(
+            &gpu,
             1,
             SaveImage::Texture {
                 texture: t,
@@ -882,6 +909,7 @@ mod tests {
         ));
         let (t, hold) = frame([3840, 2160]);
         assert!(!cache.save(
+            &gpu,
             2,
             SaveImage::Texture {
                 texture: t,
@@ -893,6 +921,7 @@ mod tests {
         ));
         let (t, hold) = frame([2, 2]);
         assert!(cache.save(
+            &gpu,
             3,
             SaveImage::Texture {
                 texture: t,
@@ -906,6 +935,65 @@ mod tests {
         assert!(cache.worth_reading(3));
         cache.state.lock().unwrap().speed.per_byte = [1.0; 2];
         assert!(!cache.worth_reading(3), "reading got slower than rendering");
+    }
+
+    /// After a lost card the frames of the next device are stored and read, nothing keeps the
+    /// old one, and a read that comes too late for its device costs no stored frame.
+    #[test]
+    fn a_lost_device_leaves_the_stored_frames_to_the_next_one() {
+        if bae_gpu::testing::shared_context().is_none() {
+            return;
+        }
+        let descriptor = bae_gpu::GpuContextDescriptor::default().with_env();
+        let old = GpuContext::new_headless(descriptor).unwrap();
+        let lose = |gpu: &GpuContext| {
+            gpu.device().destroy();
+            wait(|| gpu.is_lost().then_some(()));
+        };
+        let tmp = tempfile::tempdir().unwrap();
+        let mut prefs = Preferences::default();
+        prefs.set(bae_prefs::keys::DISK_LIMIT_GB, 1);
+        let cache = DiskFrames::new(tmp.path().to_owned(), &PrefsStore::new(prefs));
+        cache.run(&old).unwrap();
+        wait(|| cache.enabled().then_some(()));
+        lose(&old);
+        let new = old.recreate().unwrap();
+        cache.run(&new).unwrap();
+        let gone = Arc::downgrade(&old);
+        drop(old);
+        wait(|| (gone.strong_count() == 0).then_some(()));
+
+        let rgba = [17, 42, 63, 73, 255, 29, 1, 255];
+        let target = OutputTarget::new(new.device(), [2, 1]);
+        let texture = target.view().texture().clone();
+        let all = transfer::TextureRegion::full(&texture);
+        transfer::upload_texture(&new, &texture, all, &rgba).unwrap();
+        new.queue().submit([]);
+        let image = SaveImage::Texture {
+            texture,
+            _hold: Arc::new(target),
+        };
+        let rect = IRect::new(0, 0, 2, 1);
+        assert!(cache.save(&new, 1, image, rect, SLOW, FRAME));
+        wait(|| (cache.stored() == 1).then_some(()));
+        let read = || {
+            let (gpu, (read, reads)) = (new.clone(), mpsc::channel());
+            cache.read_async(
+                &new,
+                1,
+                Box::new(move |size| OutputTarget::new(gpu.device(), size)),
+                Box::new(move |frame| {
+                    let _ = read.send(frame.map(|(target, ..)| target));
+                }),
+            );
+            reads.recv_timeout(Duration::from_secs(10)).unwrap()
+        };
+        let frame = read().expect("it is stored");
+        let pixels = transfer::read_texture(&new, frame.view().texture()).unwrap();
+        assert_eq!(pixels.data, rgba);
+        lose(&new);
+        assert!(read().is_none(), "there is no picture on a lost device");
+        assert_eq!(cache.stored(), 1);
     }
 
     #[test]
