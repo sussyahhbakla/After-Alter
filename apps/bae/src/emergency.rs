@@ -16,6 +16,7 @@
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
@@ -26,6 +27,7 @@ use bae_prefs::Preferences;
 
 use crate::autosave::CopyName;
 use crate::document::{CopyJob, CrashSnapshot, Document};
+use crate::i18n::tr;
 
 /// How long the panic hook waits for the recovery copy.
 const WAIT: Duration = Duration::from_secs(10);
@@ -35,12 +37,31 @@ const WAIT: Duration = Duration::from_secs(10);
 const WAIT_LOCAL: Duration = Duration::from_secs(5);
 
 /// The last session crashed: the next launch shows AE's Crash Repair Options,
-/// offering the recovery copy the crash wrote when it is still on disk. An App
-/// resource from startup to the shell.
+/// offering the recovery copy the crash wrote when it is still on disk.
 pub struct PreviousCrash {
     pub copy: Option<PathBuf>,
     /// BAE ended by itself, for want of a graphics card.
     pub card: bool,
+    /// It was no crash, something else ended BAE ([`closed`]).
+    pub closed: bool,
+    /// Why there is no copy.
+    pub not_kept: Option<String>,
+}
+
+impl PreviousCrash {
+    pub fn read(report: &Path) -> Self {
+        let text = std::fs::read_to_string(report).unwrap_or_default();
+        let outcomes = crash::report_outcomes(&text);
+        PreviousCrash {
+            copy: recovery_copy(report),
+            card: card_was_gone(report),
+            closed: text.contains(&format!("\nmessage:\n{CLOSED}")),
+            not_kept: match outcomes.iter().find(|outcome| outcome.name == SAVE_NAME) {
+                Some(outcome) => outcome.result.clone().err(),
+                None => Some(tr(NOT_FINISHED).to_owned()),
+            },
+        }
+    }
 }
 
 /// How the message of a report begins that is no crash: BAE had no graphics card any more.
@@ -51,15 +72,21 @@ pub const CARD: &str = "graphics card";
 pub const CARD_STOPPED: &str = "stopped";
 
 /// Whether that is what a report is of, or a crash after the card was lost.
-pub fn card_was_gone(report: &Path) -> bool {
+fn card_was_gone(report: &Path) -> bool {
     std::fs::read_to_string(report).is_ok_and(|text| {
         text.contains(&format!("\nmessage:\n{CARD_GONE}"))
             || text.contains(&format!("\n{CARD}: {CARD_STOPPED}\n"))
     })
 }
 
+/// How the message of a report begins when something else ended BAE, with changes that were not
+/// saved ([`closed`]).
+const CLOSED: &str = "BAE was closed from outside";
+
+pub const NOT_FINISHED: &str = "BAE was ended before the copy was finished.";
+
 /// The recovery copy a crash report names, when it still exists.
-pub fn recovery_copy(report: &Path) -> Option<PathBuf> {
+fn recovery_copy(report: &Path) -> Option<PathBuf> {
     let text = std::fs::read_to_string(report).ok()?;
     crash::report_outcomes(&text)
         .into_iter()
@@ -79,6 +106,49 @@ const NOTHING_OPEN: &str = "no project snapshot";
 pub fn of_the_project(outcomes: &[crash::EmergencyOutcome]) -> Option<&Result<String, String>> {
     let project = outcomes.iter().find(|outcome| outcome.name == SAVE_NAME)?;
     (project.result != Err(NOTHING_OPEN.to_owned())).then_some(&project.result)
+}
+
+/// Whether the open project has something that is saved nowhere, and that its user did not give up:
+/// for the threads that may have to end BAE. The window's says so in every turn of its loop.
+static UNSAVED: AtomicBool = AtomicBool::new(false);
+
+pub fn set_unsaved(unsaved: bool) {
+    UNSAVED.store(unsaved, Ordering::Release);
+}
+
+pub fn is_unsaved() -> bool {
+    UNSAVED.load(Ordering::Acquire)
+}
+
+static IS_CLOSED: AtomicBool = AtomicBool::new(false);
+
+/// Whether BAE is being ended from outside ([`closed`]): whatever goes wrong now is no crash to
+/// tell of.
+pub fn is_closed() -> bool {
+    IS_CLOSED.load(Ordering::Acquire)
+}
+
+/// BAE is being ended from outside, for the reason `why`: what is not saved goes into a copy, and
+/// the next start offers that and speaks of no crash. Once: whoever comes meanwhile, from whatever
+/// thread, waits until it is done. The caller ends the process.
+pub fn closed(why: &str) {
+    static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+    let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
+    if IS_CLOSED.swap(true, Ordering::AcqRel) {
+        return;
+    }
+    // (Others may crash of the same reason.)
+    crash::hold_other_crashes();
+    if !is_unsaved() {
+        tracing::info!("{CLOSED}, and everything was saved: {why}");
+    } else if let Some(Err(error)) =
+        of_the_project(&crash::report_closed(&format!("{CLOSED}: {why}")))
+    {
+        // (The next start looks for the last automatic copy instead.)
+        tracing::error!("no copy of what was not saved: {error}");
+        return;
+    }
+    crate::session::end();
 }
 
 /// `BAE_DEBUG_PANIC=ui|thread`: panic on the UI thread, or on another
