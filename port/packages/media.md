@@ -19,3 +19,8 @@ Decisions:
 Later, not yours: hardware decoding and encoding (`media-2`, `media-8`). Leave the places where they will go in good shape.
 
 Files you own: `crates/bae-media`, `crates/bae-audio` (or whatever holds the sound output), the import/decoder and export dialogs' media parts, Preferences > Audio.
+
+## Seen on a real Plasma 6 (added 13:55 UTC)
+
+Arch has FFmpeg 9.1 today (`libavcodec.so.63`). The program from before this package opened no movie there and said "This computer has no decoder for these files. Install FFmpeg 8 with your package manager (… sudo pacman -S ffmpeg), then click Retry", which can never help.
+Read every text that names a version of FFmpeg again: what it advises must work on a CachyOS of today and of next year. The details are in `/home/user/port/audit/plasma6.md` (media-1, picture 10).

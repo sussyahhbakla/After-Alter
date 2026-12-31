@@ -16,8 +16,11 @@ export CARGO_SLOT=1 CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}"
 # The machine's memory (15 GB for everybody) ended test programs of 6 GB: two tests at a time instead of four, and two of the C
 # library's memory pools instead of one for each thread (the software graphics driver fills them all).
 case "$1" in test|t|run|r|bench) export RUST_TEST_THREADS="${RUST_TEST_THREADS:-2}" MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}";; esac
-# Whoever has waited longest is next.
-line=/tmp/cargo-line; mkdir -p "$line"; ticket="$line/$(date +%s%N).$$"; : >"$ticket"
+# Whoever has waited longest is next. Checks of merges (the checkout aa) count as if they had come a quarter of an hour earlier, what the
+# owner's first version does not wait for (../later, a name on each line) as if it had come a quarter of an hour later.
+name=${PWD#/home/user/w/}; name=${name%%/*}; since=$(date +%s%N)
+case "$PWD/" in /home/user/wt/aa/*) since=$((since - 900000000000));; /home/user/w/*) grep -qsx -- "$name" /home/user/tools/later && since=$((since + 900000000000));; esac
+line=/tmp/cargo-line; mkdir -p "$line"; ticket="$line/$since.$$"; : >"$ticket"
 trap 'rm -f "$ticket"' EXIT
 while :; do
   for first in "$line"/*; do

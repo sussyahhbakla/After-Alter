@@ -20,8 +20,12 @@ workflow that runs one: `port/port_package.js`. What a helper has so far, finish
 | deblur | the missing effect Camera-Shake Deblur |
 | manual | English manual, step 1 (the pages): **merged** 31 December, 12:47 UTC. Step 2 (F1 opens it, checked again against the merged program) comes last |
 | session | file dialogs in front, nothing replaced without a question (step 1; step 2 is `leaving`) |
+| leaving | being asked at log-out and shutdown, a copy whatever ends the program, start errors. Begun at 13:55 UTC on 6d57c5d, a trial merge of `cachyos` with `desktop`, `window` and `session` as they were then; it merges `cachyos` when those are in |
 
-Beside them a real Plasma 6 to test on (`port/packages/plasma.md`, `tools/plasma/`).
+The real Plasma 6 to test on is ready (`tools/plasma/`, its README and section 6 of `port/audit/plasma6.md` say how), and what it showed is sorted into the task sheets. **`leaving` is needed for the first
+version**: at a log-out unsaved work is lost.
+
+Builds wait in one line (`tools/bin/cargo`): what the first version does not need (`tools/later`) counts as if it had come a quarter of an hour later.
 
 `port/audit/PLAN.md` puts everything together: section 4 has the packages, section 6 the order, what the first version for the owner
 needs, and how to merge. In short: the first round, then `leaving`, then a first package tried on Plasma 6; after it `frames`,

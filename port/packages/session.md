@@ -17,3 +17,13 @@ Not in this step, because `window` and `desktop` are changing those files now: `
 Files you own: `apps/bae/src/shell/dialogs.rs` (the package `footage` adds about ten lines for `import`: it is merged first), the new `shell/file_dialog.rs`, `apps/bae/src/files.rs`, `crates/bae-ui/src/{menu_bar.rs,clicks.rs}`, the notice in `crates/bae-aex/src/lib.rs`.
 
 The package will depend on `kdialog`; say it in your report, the package list belongs to `desktop`.
+
+## Seen on a real Plasma 6 (added 13:55 UTC)
+
+`/home/user/port/audit/plasma6.md` is finished (what the program from before this package did there; it goes before the notes). For this package:
+
+- `shell-7`: with KDE's box "Automatically select filename extension" off, the type chosen in the dialog is lost as well: `.aep` chosen, a name without extension, and `.bae` was written. KDE remembers that the box is off. Look whether `kdialog` tells the chosen type
+  in any way; if not, a name without extension should get the extension of the type that was offered first (the present type of the project), never silently another one than the project has, and the title bar shows it afterwards.
+- With the box on, another existing `.aep` was asked about twice, by KDE and by BAE: once is right.
+- `plasma-2`: a file window open, a click on BAE's close button: after 8 seconds Plasma offered to end BAE. It must not come, with `kdialog` and without it (the portal's dialog, where `kdialog` is not installed).
+- A folder that does not exist (Create Proxy and "Output To:" propose one): the dialog has to open in the nearest folder that does. Whenever no dialog can be shown at all, a message says so (`man-3` in `docs/linux/audit/manual-faults.md`).

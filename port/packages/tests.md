@@ -24,3 +24,8 @@ add what is missing (dialogs through a stand-in portal, a Wayland window, movies
 One process that runs all 227 `acceptance::` tests with the software graphics driver grows to more than 5 GB, also with `--test-threads=1` (seen three times: ended by the system for lack of memory). `check.py` has to run them in
 parts, a new process for each module or for each 40 tests, so that it stays below 2 GB each; and somebody should look once whether what stays in memory is the driver's (a device for each test) or BAE's own (a cache kept for
 each device in a static): in the program itself there is one device, but after a lost card there is a second one.
+
+## The Plasma 6 test bed belongs into the repository (added 14:00 UTC)
+
+`/home/user/tools/plasma` (with `files/`, the small programs that stand in for BAE or ask KWin) starts a real Arch Linux with KDE Plasma 6 in a container and tries BAE on it. It was the best source of faults of the whole port. Put it into `tools/linux/plasma/` with its README, so that a later session can use it: without anybody's
+binaries (it downloads them: `make-root.sh`, which was not run again from the start since its last changes: do that once), without absolute paths of this machine, and with one command that does the usual round: start from the menu, file windows, a panel out and in, a file from Dolphin, scale, log-out with unsaved work.

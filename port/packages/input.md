@@ -33,3 +33,7 @@ A ready script that opens the program, makes a 3D layer and a camera and presses
 `man-27` to `man-30` in `docs/linux/audit/manual-faults.md` belong to this package: letters by their place on an American keyboard win over the letter that is printed on the key (German keyboard: Ctrl+Y undoes, Y takes the Zoom tool), Shift with the
 number pad while NumLock is on, two names for the same key, a row of the table that is out of date. Whoever repairs `man-27` has to keep what works on an American keyboard and on AZERTY; Windows' and macOS' way of the same rule is in the code beside it.
 After that look at `docs/user/en/shortcuts.md`, "Shortcuts that do nothing here", and make it true again.
+
+## Seen on a real Plasma 6 (added 13:55 UTC; `/home/user/port/audit/plasma6.md`, "Keys, complete")
+
+Exactly four of KDE's 110 keys clash with BAE's: Ctrl+Alt+T, Alt+`, Alt+Shift+`, Ctrl+F12. Ctrl+F7, F9 and F10 are free, other than `ui-18` says. Ctrl+V does nothing while the clipboard is empty or holds a picture although a layer was copied (`ui-3`): confirmed there.

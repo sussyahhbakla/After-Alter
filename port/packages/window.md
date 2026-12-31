@@ -18,3 +18,13 @@ Decisions:
 Later, not yours: files dropped from other programs (`windowing-5`, `ui-2`), native Wayland's list in `windowing.md` section 4, pen pressure.
 
 Files you own: `apps/bae/src/shell/*` where it is about windows, `crates/bae-ui/src/dock`, `crates/bae-ui/src/native_menu.rs`, `crates/bae-platform/src/single_instance.rs`.
+
+## Seen on a real Plasma 6 (added 13:55 UTC)
+
+`/home/user/port/audit/plasma6.md` is finished: what the program from before this package did on Plasma 6.8.4. It goes before the notes. For this package:
+
+- **plasma-6** (the window sank by its title bar at every start, undocked panels sank by themselves, docking by the tab failed 4 of 4 times): said to be repaired here, only read so far. Whoever checks this package tries exactly that on the bed:
+  four starts at the same place; a panel out, the mouse over it for five seconds, same place; docked again by its tab, several times; at 100 and at 150 %. Section 6 of the report has the commands and the places to click.
+- Maximised has to come back at the next start (`windowing-7`; the property before mapping, or the message right after it: both worked there).
+- **plasma-5**: the title bar is light on KDE's default colours while the program is dark. A property on the window does it (section 3 of the report), small, with the X11 connection of `x11.rs`; again when BAE's own theme changes. It belongs to this package.
+- plasma-1 (a change of the scale while BAE runs) is not yours: it needs the patched winit of `drops`.

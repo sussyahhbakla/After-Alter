@@ -81,7 +81,10 @@ untested, what you changed outside your package, new dependencies, what the owne
   { label: `${p.name}: build`, phase: 'Build' },
 )
 
-const range = `\`git -C ${wt} diff $(git -C ${wt} merge-base cachyos work/${p.name})..work/${p.name}\``
+// (With p.base: a package begun on a trial merge of others that were not on cachyos yet. Only its own commits are to be checked.)
+const range = p.base
+  ? `made of the commits that \`git -C ${wt} log --first-parent --no-merges ${p.base}..work/${p.name}\` lists (what came in with merges is other people's work and is checked by itself)`
+  : `\`git -C ${wt} diff $(git -C ${wt} merge-base cachyos work/${p.name})..work/${p.name}\``
 const about = `An engineer has finished the package "${p.name}". ${rules} ${where}
 The change is ${range}. The engineer's report follows; it is a claim, not a proof:
 <report>

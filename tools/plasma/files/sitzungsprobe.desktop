@@ -1,0 +1,7 @@
+[Desktop Entry]
+Type=Application
+Name=Sitzungsprobe
+Exec=python3 /home/tester/bed/xsmp.py menu ok 4
+Icon=utilities-terminal
+Terminal=false
+Categories=Utility;
