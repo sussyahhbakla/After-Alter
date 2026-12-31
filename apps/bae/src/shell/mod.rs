@@ -30,6 +30,8 @@ mod cep_views;
 mod dialog_area;
 mod dialogs;
 #[cfg(target_os = "linux")]
+mod ends_linux;
+#[cfg(target_os = "linux")]
 mod file_dialog;
 mod floating;
 #[cfg(any(target_os = "macos", windows))]
@@ -349,6 +351,9 @@ enum UserEvent {
     /// macOS wants BAE to quit, and there is something to ask ([`mac_quit`]).
     #[cfg(target_os = "macos")]
     Quit,
+    /// The desktop's session ends, or a signal ends BAE.
+    #[cfg(target_os = "linux")]
+    Ends(ends_linux::Told),
     /// An agent's tool calls wait in the MCP mailbox (`agent_host`).
     Agent,
     /// Illustrator's transfer panel wants something of the document.
@@ -612,6 +617,13 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     };
     #[cfg(target_os = "linux")]
     window_system::chosen(&event_loop);
+    // Before anything of this session can go wrong.
+    let last_one = (dirs.as_ref().filter(|_| global.smoke_test.is_none()))
+        .and_then(crate::session::begin);
+    #[cfg(target_os = "linux")]
+    if global.smoke_test.is_none() {
+        ends_linux::watch_display(&event_loop);
+    }
     let proxy = event_loop.create_proxy();
     #[cfg(any(target_os = "macos", windows))]
     {
@@ -832,9 +844,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     workspace.set_extra_commands(document.command_titles());
     // The last session crashed: Crash Repair Options come first (Home after).
     let mut crash_copy = None;
-    if global.smoke_test.is_none()
-        && let Some(crash) = app.remove_resource::<crate::emergency::PreviousCrash>()
-    {
+    if let Some(crash) = last_one {
         crash_copy.clone_from(&crash.copy);
         workspace.offer_crash_repair(crash.copy, crash.card);
     }
@@ -944,6 +954,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         dismissed_plugin_waits: Default::default(),
         misplaced: None,
         #[cfg(target_os = "linux")]
+        ends: Default::default(),
+        #[cfg(target_os = "linux")]
         kde_keys: None,
         #[cfg(target_os = "linux")]
         kde_keys_to_tell: false,
@@ -1009,6 +1021,10 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         shell.emergency = Some(crate::emergency::Emergency::install(
             crate::headless::recovery_dir(&shell.app),
         ));
+        #[cfg(target_os = "linux")]
+        {
+            shell.ends = ends_linux::Ends::listen(&shell.proxy);
+        }
     }
     if let Err(error) = event_loop.run_app(&mut shell) {
         tracing::error!("event loop error: {error}");
@@ -1733,6 +1749,10 @@ impl Shell {
         };
         match inv.id.as_str() {
             ids::QUIT => {
+                #[cfg(target_os = "linux")]
+                if self.has_answered(event_loop, &inv) {
+                    return;
+                }
                 self.quit(event_loop, &inv);
                 return;
             }
@@ -4461,6 +4481,10 @@ impl Shell {
                 return;
             }
         }
+        #[cfg(target_os = "linux")]
+        if self.is_ready_for_the_session(inv) {
+            return;
+        }
         self.save_window_state();
         event_loop.exit();
         self.restart = flag("restart") && event_loop.exiting();
@@ -6315,6 +6339,8 @@ impl ApplicationHandler<UserEvent> for Shell {
             // Said by the idle time that is next, or when nothing else is.
             UserEvent::Misplaced(found) => self.misplaced = Some(found),
             #[cfg(target_os = "linux")]
+            UserEvent::Ends(told) => self.told_of_an_end(event_loop, told),
+            #[cfg(target_os = "linux")]
             UserEvent::KdeKeys(held, told) => self.kde_keys_read(&held, &told),
             UserEvent::AepDefault(state) => {
                 self.workspace.set_aep_default(&state);
@@ -6591,6 +6617,8 @@ impl ApplicationHandler<UserEvent> for Shell {
         if let Some(emergency) = self.emergency.as_mut() {
             emergency.track(&self.document, &self.prefs.current());
         }
+        #[cfg(target_os = "linux")]
+        self.follow_the_ends();
         // Every project change goes through the dispatch above.
         self.sync_window_title();
         if let Some((at, busy)) = &mut self.to_show
@@ -6707,6 +6735,8 @@ impl ApplicationHandler<UserEvent> for Shell {
     }
 
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        #[cfg(target_os = "linux")]
+        self.loop_is_over();
         self.save_window_state();
         self.take_windows_away();
         leaving::begins(self.what_is_left());
