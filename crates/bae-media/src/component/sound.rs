@@ -32,6 +32,7 @@ impl Sound {
             .audio_info(reader.stream())
             .ok_or_else(|| MediaError::decode(path, "invalid audio stream"))?;
         let late = (reader.after_picture() * f64::from(info.sample_rate)).round() as i64;
+        let late = late - reader.lead();
         info.frame_count = (info.frame_count).map(|n| n.saturating_add_signed(late));
         Ok(Self {
             late,
@@ -184,6 +185,9 @@ mod tests {
             ("late-picture.mkv", 0.48),
             ("late-sound.ts", 1.0),
             ("late-picture.ts", 0.48),
+            // (As from the system's decoders, tests/audio.rs.)
+            ("late-sound-he.mp4", 1.044),
+            ("late-picture-he.mp4", 0.524),
         ] {
             let mut sound = Sound::open(&fixtures.join(file)).unwrap();
             let whole = sound.read_window(0, 144_000).unwrap().to_vec();

@@ -122,12 +122,13 @@ pub fn of(path: &Path, room: [u32; 2]) -> Option<Small> {
 type Picture = (Small, Option<std::sync::Arc<[u8]>>);
 
 /// A probe returns the oriented dimensions and ICC, without the pixel buffer.
+#[cfg(not(target_os = "linux"))]
 pub(crate) fn photo(path: &Path, probe: bool) -> Option<Picture> {
     system::decoded(path, None, true, probe)
 }
 
 /// The largest size of the proportions of `size` inside `room`; never larger than it is.
-fn fit([w, h]: [u32; 2], room: [u32; 2]) -> [u32; 2] {
+pub(crate) fn fit([w, h]: [u32; 2], room: [u32; 2]) -> [u32; 2] {
     let (w, h) = (f64::from(w.max(1)), f64::from(h.max(1)));
     let scale = (f64::from(room[0]) / w)
         .min(f64::from(room[1]) / h)
@@ -702,14 +703,20 @@ mod system {
     }
 }
 
+/// Linux: photos inside a room. The others are decoded whole ([`crate::still`]).
 #[cfg(not(any(windows, target_vendor = "apple")))]
 mod system {
     pub(super) fn decoded(
-        _: &std::path::Path,
-        _: Option<[u32; 2]>,
-        _: bool,
+        path: &std::path::Path,
+        room: Option<[u32; 2]>,
+        photo: bool,
         _: bool,
     ) -> Option<super::Picture> {
+        #[cfg(target_os = "linux")]
+        if photo && let Some(room) = room {
+            return Some((crate::linux_heif::small(path, room)?, None));
+        }
+        let _ = (path, room, photo);
         None
     }
 }

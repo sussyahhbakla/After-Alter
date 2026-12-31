@@ -1209,7 +1209,8 @@ impl ExportFormat {
             Self::H264 | Self::Hevc | Self::QuickTimeH264 | Self::QuickTimeHevc
         );
         let rgb = self == Self::QuickTimeAnimation;
-        if !(rgb || self.is_prores() || system && cfg!(any(windows, target_vendor = "apple"))) {
+        let tagged = cfg!(any(windows, target_vendor = "apple", target_os = "linux"));
+        if !(rgb || self.is_prores() || system && tagged) {
             return None;
         }
         let gamut = space.gamut()?;
@@ -3740,6 +3741,13 @@ mod ahead_tests {
             format.embedded_space(&working, false, name, None, None)
         };
         assert!(tags(ExportFormat::ProRes, "Rec.2100 PQ").is_some());
+        for format in [ExportFormat::Hevc, ExportFormat::QuickTimeH264] {
+            for space in ["Rec.2100 PQ", "Rec.2020 Gamma 2.4", "Rec.709 Gamma 2.4"] {
+                assert!(tags(format, space).is_some(), "{format:?}, {space}");
+            }
+            let wide = tags(format, "image P3").is_some();
+            assert_eq!(wide, !cfg!(windows), "{format:?}");
+        }
         assert!(tags(ExportFormat::QuickTimeAnimation, "image P3").is_some());
         assert!(tags(ExportFormat::ProRes, "Adobe RGB (1998)").is_none());
         assert!(tags(ExportFormat::Wav, "Rec.709 Gamma 2.4").is_none());
