@@ -419,7 +419,8 @@ pub fn format_available(format: ExportFormat) -> bool {
         #[cfg(windows)]
         return bae_media::media_foundation::audio_available(format == ExportFormat::Mp3, false);
         #[cfg(not(windows))]
-        return cfg!(target_os = "macos") && format == ExportFormat::M4a;
+        return cfg!(target_os = "linux")
+            || cfg!(target_os = "macos") && format == ExportFormat::M4a;
     }
     #[cfg(target_os = "macos")]
     if matches!(format, ExportFormat::Hevc | ExportFormat::QuickTimeHevc) {
@@ -440,13 +441,15 @@ pub fn format_available(format: ExportFormat) -> bool {
 }
 
 /// What this computer lacks to write `format`, though it is offered
-/// ([`format_available`]): English, for [`tr`]. Linux writes movies with the
-/// `ffmpeg` of its distribution, which not everybody has.
+/// ([`format_available`]): English, for [`tr`]. Linux writes movies and compressed
+/// sound with the `ffmpeg` of its distribution, which not everybody has.
 pub(crate) fn cannot_encode(format: ExportFormat) -> Option<&'static str> {
     use bae_media::VideoCodec;
     let codec = match format {
         ExportFormat::H264 | ExportFormat::QuickTimeH264 => VideoCodec::H264,
         ExportFormat::Hevc | ExportFormat::QuickTimeHevc => VideoCodec::Hevc,
+        ExportFormat::M4a => return bae_media::missing_sound_encoder("aac"),
+        ExportFormat::Mp3 => return bae_media::missing_sound_encoder("mp3"),
         // (ProRes is written by BAE itself.)
         _ => return None,
     };

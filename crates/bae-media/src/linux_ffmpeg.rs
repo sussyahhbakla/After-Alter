@@ -1,7 +1,7 @@
-//! Movies written and cut on Linux, by an `ffmpeg` program: the distribution's, or one that
-//! came with BAE ([`candidates`]). It runs as a process of its own, so any version of it
-//! works, and nothing of it is in BAE. Movies are read by the decoder component, as on the
-//! other systems ([`crate::component`]).
+//! Movies written and cut on Linux, and compressed sound files, by an `ffmpeg` program: the
+//! distribution's, or one that came with BAE ([`candidates`]). It runs as a process of its
+//! own, so any version of it works, and nothing of it is in BAE. Movies are read by the
+//! decoder component, as on the other systems ([`crate::component`]).
 
 use std::io::{self, BufWriter, PipeWriter, Read as _, Write as _};
 use std::os::fd::AsRawFd as _;
@@ -17,8 +17,8 @@ use parking_lot::Mutex;
 
 use crate::audio::AudioBuffer;
 use crate::export::{
-    EncodeOutput, EncodeSettings, EncodeStats, Encoder, EncoderFormat, ProResProfile, VideoCodec,
-    check_frame_size, convert_frame_cow,
+    AudioEncodeSettings, EncodeOutput, EncodeSettings, EncodeStats, Encoder, EncoderFormat,
+    ProResProfile, VideoCodec, check_frame_size, convert_frame_cow,
 };
 use crate::frame::{CpuFrame, FrameRequest, PixelFormat};
 use crate::meta::{AlphaMode, MatrixCoefficients, MediaInfo, MediaKind};
@@ -75,12 +75,33 @@ fn encoders(codec: VideoCodec) -> &'static [&'static str] {
     }
 }
 
+/// The same for the sound of a file: `codec` as in [`AudioEncodeSettings`].
+fn sound_encoders(codec: &str) -> &'static [&'static str] {
+    match codec {
+        "aac" => &["aac"],
+        "mp3" => &["libmp3lame"],
+        _ => &[],
+    }
+}
+
 /// Every encoder BAE asks for.
-const ENCODERS: [&str; 4] = ["libx264", "libopenh264", "libx265", "prores_ks"];
+const ENCODERS: [&str; 6] = [
+    "libx264",
+    "libopenh264",
+    "libx265",
+    "prores_ks",
+    "aac",
+    "libmp3lame",
+];
 
 /// What is missing to write `codec`, as far as is known.
 pub(crate) fn missing(codec: VideoCodec) -> Option<&'static str> {
     lacking(encoders(codec))
+}
+
+/// What is missing to write a sound file with `codec`, as far as is known.
+pub(crate) fn missing_for_sound(codec: &str) -> Option<&'static str> {
+    lacking(sound_encoders(codec))
 }
 
 /// Asked in every frame, so the programs are started on a thread.
@@ -463,6 +484,10 @@ fn sound_pipe(command: &mut Command) -> Result<mpsc::Sender<Vec<u8>>, MediaError
     Ok(sender)
 }
 
+/// How `ffmpeg`'s AAC encoder chooses: the other way, usual in some versions, is a hundred
+/// times less exact.
+const AAC: [&str; 2] = ["-aac_coder", "twoloop"];
+
 /// What `ffmpeg` is told for the movie `settings`: frames of `layout` on its
 /// standard input, sound on descriptor 3.
 fn arguments(command: &mut Command, settings: &EncodeSettings, layout: Layout, encoder: &str) {
@@ -523,8 +548,7 @@ fn arguments(command: &mut Command, settings: &EncodeSettings, layout: Layout, e
             .args(["-ac", &sound.channels.to_string(), "-i", "pipe:3"])
             .args(["-map", "0:v", "-map", "1:a", "-c:a", &sound.codec]);
         if sound.codec == "aac" {
-            // (The other way to choose, usual in some versions, is a hundred times less exact.)
-            command.args(["-b:a", "192k", "-aac_coder", "twoloop"]);
+            command.args(["-b:a", "192k"]).args(AAC);
         }
     }
     if !settings.pixel_aspect.is_square() {
@@ -716,6 +740,61 @@ impl Encoder for FfmpegEncoder {
         let path = self.settings.path.clone();
         drop(self);
         let _ = std::fs::remove_file(path);
+    }
+}
+
+// ---- sound files -----------------------------------------------------------
+
+/// An M4A (AAC) or MP3 file, as the encoders of the other systems write it.
+pub(crate) struct AudioFile {
+    running: Running,
+    samples: Option<ChildStdin>,
+    path: PathBuf,
+}
+
+impl AudioFile {
+    pub fn new(
+        path: &Path,
+        settings: &AudioEncodeSettings,
+        bits_per_second: u32,
+    ) -> Result<Self, MediaError> {
+        let encoders = sound_encoders(&settings.codec);
+        let programs = Programs::get(encoders);
+        let (program, encoder) = programs.with(encoders).map_err(MediaError::NoEncoder)?;
+        tracing::info!("the sound is written by {} ({encoder})", program.display());
+        let mut command = ffmpeg(program);
+        command
+            .args(["-f", "f32le", "-ar", &settings.sample_rate.to_string()])
+            .args(["-ac", &settings.channels.to_string(), "-i", "pipe:0"])
+            .args(["-c:a", encoder, "-b:a", &bits_per_second.to_string()]);
+        if encoder == "aac" {
+            command.args(AAC).args(["-movflags", "+faststart"]);
+        }
+        let mut running = Running::start(command.arg(named(path)).stdin(Stdio::piped()))?;
+        Ok(Self {
+            samples: running.child.stdin.take(),
+            running,
+            path: path.to_owned(),
+        })
+    }
+
+    pub fn append(&mut self, audio: &AudioBuffer) -> Result<(), MediaError> {
+        let bytes: Vec<u8> = audio.samples.iter().flat_map(|s| s.to_le_bytes()).collect();
+        let sent = match &mut self.samples {
+            Some(samples) => samples.write_all(&bytes),
+            None => Err(io::ErrorKind::BrokenPipe.into()),
+        };
+        sent.or_else(|error| {
+            // It ended: why is in what it said.
+            self.samples = None;
+            self.running.end(&self.path)?;
+            Err(MediaError::write(&self.path, error))
+        })
+    }
+
+    pub fn finish(mut self, path: &Path) -> Result<(), MediaError> {
+        self.samples = None;
+        self.running.end(path)
     }
 }
 

@@ -180,6 +180,17 @@ pub fn missing_encoder(codec: VideoCodec) -> Option<&'static str> {
     }
 }
 
+/// The same for a sound file of `codec`, `aac` or `mp3`.
+pub fn missing_sound_encoder(codec: &str) -> Option<&'static str> {
+    #[cfg(target_os = "linux")]
+    return linux_ffmpeg::missing_for_sound(codec);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = codec;
+        None
+    }
+}
+
 /// The trimmers compiled into this crate for the current platform.
 pub fn builtin_trimmers() -> Vec<Arc<dyn Trimmer>> {
     #[allow(unused_mut)]
