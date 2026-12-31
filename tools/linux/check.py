@@ -45,6 +45,12 @@ AREAS = {
     "program": ["program", ("the program's own", [("bae-shell", "*"), ("bae", "*"), ("bae-host", "*"), ("bae-platform", "*"), ("bae-agent", "*"), ("bae-app", "*")]), "window", "leaving"],
     "rest": [("model and tools", [(c, "*") for c in "bae-model bae-motion bae-anim bae-color bae-track bae-package bae-delta bae-ipc bae-gpu xtask".split()]),
              ("plug-ins and sharing", [(c, "*") for c in "bae-sync bae-hub bae-market bae-update bae-plugin bae-plugin-sdk bae-aex bae-aex-host bae-cep bae-ui-collab bae-ui-market bae-vision".split()])],
+    "lint": ["form of the code", "linter"],
+}
+# What reads the code only: nothing is built that runs.
+LINT = {
+    "form of the code": ["cargo", "fmt", "--check"],
+    "linter": ["cargo", "clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings"],
 }
 # Longer than this and something hangs, in seconds.
 LIMIT = 1500
@@ -226,6 +232,19 @@ def window(name):
     return end == 0 and not bad and good > 0, f"{good} steps right" + "".join("\n      " + l for l in bad)
 
 
+def lint(name):
+    said(name).unlink(missing_ok=True)
+    end = run(name, LINT[name], env=dict(os.environ), limit=2 * 3600)
+    text = said(name).read_text(errors="replace")
+    # The formatter names a file, the linter what is wrong and in the next line where.
+    files = sorted(set(re.findall(r"^Diff in (.+?):\d+:$", text, re.M)))
+    faults = [" ".join(found) for found in re.findall(r"^error(?:\[\w+\])?: (.+)\n +--> (\S+)", text, re.M)]
+    bad = [os.path.relpath(f, ROOT) for f in files] + faults
+    if end != 0 and not bad:
+        bad = [f"it ended with {end}, see {said(name).relative_to(ROOT)}"]
+    return end == 0, "clean" if end == 0 else f"{len(bad)} places" + "".join("\n      " + b for b in bad[:30])
+
+
 def unpacked(name):
     """A project of the tests, unpacked."""
     import gzip
@@ -242,7 +261,7 @@ def as_on_a_card():
     return dict(line.split("=", 1) for line in lines[1:] if "=" in line) if shown == 0 else None
 
 
-PARTS = {"program": program, "whole projects": projects, "window": window, "leaving": window}
+PARTS = {"program": program, "whole projects": projects, "window": window, "leaving": window, **dict.fromkeys(LINT, lint)}
 
 
 def main():
