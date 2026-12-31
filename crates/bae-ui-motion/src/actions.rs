@@ -3752,6 +3752,8 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
                 {
                     crate::import::import_paths(cx, &paths, None);
                 }
+            } else if inv.params.get("folder").is_some() {
+                crate::import::import_whole_folder(cx, session);
             } else {
                 crate::import::import_file(cx, session);
             }

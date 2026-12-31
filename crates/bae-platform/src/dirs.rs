@@ -74,6 +74,12 @@ pub fn user_config_dir() -> Option<PathBuf> {
     directories::BaseDirs::new().map(|b| b.config_dir().to_path_buf())
 }
 
+/// Where applications keep the user's data: `~/Library/Application Support`, `%APPDATA%`,
+/// `$XDG_DATA_HOME` or `~/.local/share`.
+pub fn user_data_dir() -> Option<PathBuf> {
+    directories::BaseDirs::new().map(|b| b.data_dir().to_path_buf())
+}
+
 /// Environment variable that relocates every directory under one root.
 pub const HOME_ENV: &str = "BAE_HOME";
 

@@ -14,11 +14,13 @@ use std::sync::Arc;
 pub(crate) mod auto_reload;
 mod decoder;
 pub(crate) mod locate;
+pub(crate) mod options;
 mod recent;
 mod svg;
 mod verify;
 pub(crate) use decoder::Decoder;
 pub use decoder::DecoderDialog;
+pub use options::OptionsDialog;
 pub use recent::RecentFootage;
 pub(crate) use verify::FrameChecks;
 
@@ -377,20 +379,23 @@ fn choose_import(
     let Some(picker) = cx.resources.get::<SharedFilePicker>() else {
         return false;
     };
-    let selection = picker.0.import(request);
+    let (selection, asked) = (picker.0.import(request), picker.0.asks_how());
     if selection.paths.is_empty() {
         return false;
     }
-    import_into(
-        cx,
-        &selection.paths,
-        folder,
-        None,
-        chosen_mode(&selection),
-        create_comp || selection.create_comp,
-        selection.photoshop_kind,
-    );
+    let comp = create_comp;
+    options::go_on(cx, selection, asked, options::For::Import { folder, comp });
     true
+}
+
+/// File > Import > Folder, where the window of File > Import takes files only: its pictures are
+/// sequences, as those of a folder that is dropped.
+pub(crate) fn import_whole_folder(cx: &mut PanelContext<'_>, session: &SharedSession) {
+    let into = import_folder(cx, session);
+    let picker = cx.resources.get::<SharedFilePicker>();
+    if let Some(chosen) = picker.and_then(|p| p.0.pick_folder(tr("Import Folder"))) {
+        import_paths(cx, &[chosen], into);
+    }
 }
 
 /// How the panel's check boxes say the chosen pictures are read.
@@ -404,19 +409,22 @@ fn chosen_mode(selection: &ImportSelection) -> SequenceMode {
     }
 }
 
-/// One file for an item that is there already, and how it is read: a numbered
+/// One file for items that are there already, and how it is read: a numbered
 /// picture as its sequence or alone, as File > Import asks it (AE).
-fn choose_one(cx: &PanelContext<'_>, title: String) -> Option<(PathBuf, SequenceMode)> {
+fn choose_one(cx: &mut PanelContext<'_>, title: String, what: options::For) {
     let request = OpenRequest {
         title,
         filters: Vec::new(),
         multiple: false,
         folders: false,
     };
-    let picker = cx.resources.get::<SharedFilePicker>()?;
-    let selection = picker.0.import(&request);
-    let mode = chosen_mode(&selection);
-    Some((selection.paths.into_iter().next()?, mode))
+    let Some(picker) = cx.resources.get::<SharedFilePicker>() else {
+        return;
+    };
+    let (selection, asked) = (picker.0.import(&request), picker.0.asks_how());
+    if !selection.paths.is_empty() {
+        options::go_on(cx, selection, asked, what);
+    }
 }
 
 /// The footage item File > Replace Footage acts on: the one selected in the
@@ -631,9 +639,11 @@ pub(crate) fn set_proxy_file(cx: &mut PanelContext<'_>, session: &SharedSession)
         why::say(cx, ids::SET_PROXY_FILE, why::NO_FOOTAGE);
         return;
     }
-    let Some((path, mode)) = choose_one(cx, tr("Set Proxy File").to_owned()) else {
-        return;
-    };
+    let title = tr("Set Proxy File").to_owned();
+    choose_one(cx, title, options::For::Proxy(items));
+}
+
+fn set_proxy(cx: &mut PanelContext<'_>, items: &[PrimPath], path: PathBuf, mode: SequenceMode) {
     let defaults = ImportDefaults::of(&crate::prefs::current(cx.resources));
     let mut probed = probe_selected(&[path], &defaults, mode);
     if let Some(file) = probed.files.pop() {
@@ -712,9 +722,10 @@ pub(crate) fn choose_replacement(cx: &mut PanelContext<'_>, item: PrimPath) {
     let name = cx.stage.prim(&item).map(|v| query::display_name(&v));
     let title = tr("Replace Footage File");
     let title = name.map_or_else(|| title.to_owned(), |name| format!("{title} ({name})"));
-    let Some((path, mode)) = choose_one(cx, title) else {
-        return;
-    };
+    choose_one(cx, title, options::For::Replace(item));
+}
+
+fn replace_with(cx: &mut PanelContext<'_>, item: PrimPath, path: PathBuf, mode: SequenceMode) {
     if locate::start(cx, &item, &path, mode) {
         return;
     }
@@ -910,6 +921,11 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "已跳过的 SVG 元素或属性",
     ),
     ("Import File", "导入文件"),
+    ("Import Folder", "导入文件夹"),
+    ("Sequence Options", "序列选项"),
+    ("{} Sequence", "{} 序列"),
+    ("{n} pictures", "{n} 张图片"),
+    ("{n} pictures, {m} missing", "{n} 张图片，缺少 {m} 张"),
     ("After Effects Project...", "After Effects 项目..."),
     ("Import Multiple Files", "导入多个文件"),
     ("File", "文件"),

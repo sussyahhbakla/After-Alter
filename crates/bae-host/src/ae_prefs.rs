@@ -4,11 +4,17 @@
 //! panels that write files or reach the network in After Effects also do in BAE.
 //! Nothing here writes a file of After Effects.
 
+mod disks;
+
 use std::io;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 use bae_model::ColdSort as _;
 use bae_prefs::ae::{MEDIA_CACHE, Place, Shortcut, Values, shortcuts};
+
+#[cfg(target_os = "linux")]
+pub use disks::on_other_disks;
 
 const SCRIPTING: [&str; 4] = [
     "scripting_expressions.allow_scripts_to_write_files",
@@ -42,10 +48,11 @@ pub struct AfterEffects {
 
 /// The After Effects that have run on this computer, the newest first.
 pub fn on_this_computer() -> Vec<AfterEffects> {
-    root().map(|adobe| all_in(&adobe)).unwrap_or_default()
+    let all = root().map(|adobe| all_in(&adobe, true));
+    all.unwrap_or_default()
 }
 
-fn all_in(adobe: &Path) -> Vec<AfterEffects> {
+fn all_in(adobe: &Path, here: bool) -> Vec<AfterEffects> {
     let mut all = Vec::new();
     for program in folders(adobe) {
         // (`After Effects` and `After Effects (Beta)`.)
@@ -55,7 +62,7 @@ fn all_in(adobe: &Path) -> Vec<AfterEffects> {
         for version in folders(&program) {
             // (Its folders are named for their versions, copies somebody made are not.)
             if numbers(name(&version)).is_some() {
-                all.extend(settings(&version, more.contains("Beta"), true));
+                all.extend(settings(&version, more.contains("Beta"), here));
             }
         }
     }
@@ -68,12 +75,24 @@ fn newest_first(all: &mut [AfterEffects]) {
 }
 
 /// The settings in `chosen`, a folder copied from another computer: that of a version, one
-/// with those of several, or one with nothing but files of workspaces.
+/// with those of several, or one with nothing but files of workspaces. The disk of such a
+/// computer, too, or the folder of a user on it.
 pub fn in_folder(chosen: &Path) -> Vec<AfterEffects> {
+    /// The user waits, and in a folder with something else there can be any number of folders.
+    const LOOK_FOR: Duration = Duration::from_secs(3);
+    let found = disks::on_disk(chosen);
+    if !found.is_empty() {
+        return found;
+    }
+    let until = Instant::now() + LOOK_FOR;
     let mut level = vec![chosen.to_owned()];
     for _ in 0..4 {
         let (mut found, mut below) = (Vec::new(), Vec::new());
         for folder in &level {
+            if Instant::now() > until {
+                tracing::warn!("{}: not looked through", chosen.display());
+                break;
+            }
             found.extend(settings(folder, false, false));
             below.extend(folders(folder));
         }
@@ -299,7 +318,7 @@ mod tests {
     }
 
     fn found(root: &Path) -> Vec<String> {
-        let all = all_in(root);
+        let all = all_in(root, true);
         let files = all.first().map(|ae| &*ae.files).unwrap_or_default();
         let names = files.iter().map(|f| f.file_name().unwrap().to_str());
         let mut names: Vec<_> = names.map(|n| n.unwrap().to_owned()).collect();
@@ -355,7 +374,7 @@ mod tests {
         };
         let is = |name: &str, here| (name.to_owned(), here);
         assert_eq!(
-            names(&all_in(root)),
+            names(&all_in(root, true)),
             [
                 is("After Effects (Beta) (26.4)", true),
                 is("After Effects 2026 (26.2)", true),
@@ -394,7 +413,7 @@ mod tests {
         let table = |key: &str| format!("[\"CSwitchboard\"]\r\t\"CompSettings\" = \"({key})\"\r");
         std::fs::write(keys.join("After Effects 默认值.txt"), table("Cmd+K")).unwrap();
         let read = || {
-            let ae = all_in(root).remove(0);
+            let ae = all_in(root, true).remove(0);
             let (values, unread) = ae.read();
             assert!(unread.is_empty());
             ae.shortcuts(&values)
