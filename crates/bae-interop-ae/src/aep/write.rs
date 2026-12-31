@@ -7,6 +7,7 @@ use super::{
 };
 use crate::mapping::mesh;
 use crate::{Error, Interchange, names};
+use bae_model::asset::in_reach;
 use bae_model::{AttrSpec, FrameRate, Interpolation, Keyframe, PrimTree, PrimType, Time, Value};
 use std::collections::{BTreeMap, HashMap};
 
@@ -235,8 +236,12 @@ fn is_in_order(t: &PrimTree) -> bool {
 /// The frames of the sequence in alphabetical order whose first is the file at `path`, as they
 /// are played; none where its folder cannot be read.
 fn names_in_order(path: &str) -> Vec<String> {
-    let frames = bae_model::asset::alphabetical_frames(std::path::Path::new(path));
-    (frames.unwrap_or_default().iter())
+    let path = std::path::Path::new(path);
+    let frames = match in_reach(path) {
+        true => bae_model::asset::alphabetical_frames(path).unwrap_or_default(),
+        false => Vec::new(),
+    };
+    (frames.iter())
         .filter_map(|f| Some(f.file_name()?.to_str()?.to_owned()))
         .collect()
 }
@@ -2126,7 +2131,8 @@ fn psd_layers(path: &str) -> Option<PsdLayers> {
     thread_local! {
         static LAST: std::cell::RefCell<Option<Seen>> = const { std::cell::RefCell::new(None) };
     }
-    let meta = std::fs::metadata(path).ok()?;
+    let meta = in_reach(path.as_ref()).then(|| std::fs::metadata(path));
+    let meta = meta?.ok()?;
     let (len, modified) = (meta.len(), meta.modified().ok());
     LAST.with_borrow_mut(|last| {
         if last
@@ -2163,6 +2169,8 @@ fn asset(
         size(t)
     };
     let file = string(t, "file:original").filter(|f| !f.is_empty());
+    // A save does not wait for a share that is off: its files are as good as gone.
+    let here = file.filter(|f| in_reach(f.as_ref()));
     let after = |out: &mut Chunks| {
         let mut ftgi = [0; 16];
         word(&mut ftgi, 4, 1);
@@ -2301,7 +2309,7 @@ fn asset(
             Some(Value::Int(ms)) => Some(*ms),
             // (As it was written.)
             _ if one_frame => None,
-            _ => modified(path),
+            _ => here.and_then(modified),
         };
         if let Some(ms) = known {
             word(&mut s, 118, (ms.div_euclid(1000) + super::MAC_EPOCH) as u32);
@@ -2309,11 +2317,12 @@ fn asset(
         // Whether the file (a sequence: its folder) is there as the project
         // is saved, as AE records it. AE looks every file up again when it
         // opens the project and does not go by this (AE 26.2.1).
-        let present = if sequence {
-            !one_frame && folder.is_some_and(|f| std::path::Path::new(f).exists())
-        } else {
-            std::path::Path::new(path).exists()
-        };
+        let present = here.is_some()
+            && if sequence {
+                !one_frame && folder.is_some_and(|f| std::path::Path::new(f).exists())
+            } else {
+                std::path::Path::new(path).exists()
+            };
         s[115] = u8::from(!present);
         opt = importer.options(w, h, file_name, name(t));
         // One layer of a PSD: its index in the importer's options (AE finds
@@ -2494,7 +2503,7 @@ fn asset(
     };
     let code: [u8; 4] = s[22..26].try_into().expect("4 bytes");
     // (A sequence's file is its first frame.)
-    let icc = file.and_then(|f| footage_colors::embedded(f, &code));
+    let icc = here.and_then(|f| footage_colors::embedded(f, &code));
     let ocio = ocio.and_then(|config| {
         let chosen = string(t, "color_space").filter(|c| !c.is_empty());
         let chosen = chosen.and_then(|c| config.space_json(c));

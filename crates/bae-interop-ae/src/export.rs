@@ -17,6 +17,7 @@ use bae_model::ColdSort as _;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Component, Path, PathBuf};
 
+use bae_model::asset::in_reach;
 use bae_model::font_axis::{self, Axis};
 use bae_model::schema::TEXT_AXIS_PREFIX;
 use bae_model::{
@@ -1501,7 +1502,7 @@ impl Exporter {
         let beside = || {
             let base = self.options.project_dir.as_ref()?;
             let path = bae_model::asset::join_relative(base, &attr("file:relative")?);
-            path.is_file().then(|| slashes(&path))
+            (in_reach(&path) && path.is_file()).then(|| slashes(&path))
         };
         let file = known.or_else(beside).or(original);
         if let Some(file) = &file {
@@ -1538,7 +1539,8 @@ impl Exporter {
             prim: path.into(),
             path_absolute: Some(slashes(&absolute)),
             path_relative: relative,
-            missing: !absolute.exists(),
+            // (A share that is off would hold up the opening and the save.)
+            missing: !(in_reach(&absolute) && absolute.exists()),
             ..AssetEntry::default()
         });
     }
@@ -1851,6 +1853,35 @@ mod tests {
             let relative = format!("../shot/footage/{name}");
             assert_eq!(says("file:relative"), Some(&*relative), "{kind}");
             assert!(!doc.assets[0].missing, "{kind}");
+        }
+    }
+
+    /// A look at a share that is off would hold up the opening, which keeps what it read for the
+    /// next save, and the save itself.
+    #[test]
+    fn nobody_looks_at_a_share_that_is_off() {
+        let tmp = tempfile::tempdir().unwrap();
+        bae_model::asset::remember_in(&tmp.path().join("folders.json"), |path, _| {
+            !path.iter().any(|folder| folder == "off")
+        });
+        for (share, off) in [("on", false), ("off", true)] {
+            let file = tmp.path().join(share).join("clip.png");
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "clip").unwrap();
+            let st = stage(serde_json::json!([
+                {"name": "assets", "prim_type": "Folder", "children": [
+                    {"name": "item", "prim_type": "Asset", "attrs": {
+                        "kind": {"value": {"type": "enum", "value": "footage"}},
+                        "file:original": {"value": {"type": "string", "value": slashes(&file)}}}}]}
+            ]));
+            let doc = export(&st, &ExportOptions::default());
+            assert_eq!(doc.assets[0].missing, off);
+            let effects = |_: &str| None::<bae_model::EffectDef>;
+            let written = crate::aep::encode(&doc, &effects).unwrap();
+            let at = written.windows(4).position(|name| name == b"sspc").unwrap() + 8;
+            // Whether it is there, and when it was changed.
+            assert_eq!(written[at + 115], u8::from(off));
+            assert_eq!(written[at + 118..at + 122] == [0; 4], off);
         }
     }
 
