@@ -28,6 +28,7 @@ use x11rb::protocol::xproto::{AtomEnum, ConfigureWindowAux, ConnectionExt as _, 
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
+use super::ends_linux::OpenDialog;
 use crate::i18n::tr;
 
 /// A dialog that is not there by then does not come any more.
@@ -338,6 +339,7 @@ fn run(
         });
     }
     let mut child = command.spawn()?;
+    OpenDialog::shown_by(child.id());
     let began = Instant::now();
     let ended = loop {
         if let Some(ended) = child.try_wait()? {
@@ -477,6 +479,7 @@ x11rb::atom_manager! {
 
 /// BAE for as long as a dialog is open, when it answers nobody.
 struct Open {
+    _waits: OpenDialog,
     server: Option<Server>,
     /// What each of BAE's windows takes part in, to be told again.
     protocols: Vec<(u32, Vec<u32>)>,
@@ -506,7 +509,12 @@ impl Open {
                 protocols.push((window, all));
             }
         }
-        Open { server, protocols }
+        let _waits = OpenDialog::opens();
+        Open {
+            _waits,
+            server,
+            protocols,
+        }
     }
 
     /// Whether the dialog is there by now: a window of `process`, or another's that belongs to

@@ -35,6 +35,7 @@ pub mod logging;
 pub mod memory;
 #[cfg(target_os = "linux")]
 pub mod message;
+pub mod own_program;
 pub mod plain_temp;
 pub mod process;
 pub mod registry;

@@ -82,6 +82,13 @@ wheel)
   xdotool click --repeat "${4:-1}" --delay 60 "$button"
   ;;
 log) grep -v "^ALSA lib" "$state/said.txt" || true ;;
-stop) end bae; end manager; end screen; rm -f "$state"/{bae,manager,screen,display,number,window} ;;
+stop)
+  if running bae; then
+    end bae
+    # (What was not saved is given up here. It keeps a copy, and the next start would ask about it.)
+    rm -f "$state/home/logs/crashes/last-crash.txt" "$state/home/state/unsaved-copies.json"
+  fi
+  end manager; end screen; rm -f "$state"/{bae,manager,screen,display,number,window}
+  ;;
 *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
