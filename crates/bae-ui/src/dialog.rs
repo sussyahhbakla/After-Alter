@@ -457,26 +457,39 @@ pub fn center(ctx: &egui::Context, id: Id) -> Option<Pos2> {
     ctx.data(|d| d.get_temp(id.with("center")))
 }
 
-/// The last dialog of the main window (`main`), or of a floating one: its window, and the main
-/// window's pass that showed it.
-fn shown_in(main: bool) -> Id {
-    Id::new(("bae-ui.dialog.shown-in", main))
+/// The windows a dialog was shown in, in the order they opened one, each with the main window's
+/// pass that showed it last.
+type ShownIn = Vec<(egui::ViewportId, u64)>;
+
+fn shown_in() -> Id {
+    Id::new("bae-ui.dialog.shown-in")
 }
 
 /// A dialog is open in this window.
 pub(crate) fn note_open(ctx: &egui::Context) {
-    let shown = (ctx.viewport_id(), main_pass(ctx));
-    ctx.data_mut(|d| d.insert_temp(shown_in(shown.0 == egui::ViewportId::ROOT), shown));
+    let (window, now) = (ctx.viewport_id(), main_pass(ctx));
+    ctx.data_mut(|d| {
+        let shown: &mut ShownIn = d.get_temp_mut_or_default(shown_in());
+        shown.retain(|(_, pass)| pass + 1 >= now);
+        match shown.iter_mut().find(|(there, _)| *there == window) {
+            Some((_, pass)) => *pass = now,
+            None => shown.push((window, now)),
+        }
+    });
 }
 
-/// The windows with an open dialog: the main one before a floating one. A panel draws those of its
-/// own (a marker's in the Timeline, the Color Picker) in the window it is in.
+/// The windows with an open dialog: the main one, then the floating ones in the order they opened
+/// theirs. A panel draws those of its own (a marker's in the Timeline, the Color Picker) in the
+/// window it is in.
 pub fn open_in(ctx: &egui::Context) -> Vec<egui::ViewportId> {
     let now = main_pass(ctx);
-    let last = |main| ctx.data(|d| d.get_temp::<(egui::ViewportId, u64)>(shown_in(main)));
-    let shown = [true, false].into_iter().filter_map(last);
-    let shown = shown.filter(|(_, pass)| pass + 1 >= now);
-    shown.map(|(window, _)| window).collect()
+    let shown: ShownIn = (ctx.data(|d| d.get_temp(shown_in()))).unwrap_or_default();
+    let still = shown.into_iter().filter(|(_, pass)| pass + 1 >= now);
+    let (mut open, floating): (Vec<_>, Vec<_>) = still
+        .map(|(window, _)| window)
+        .partition(|window| *window == egui::ViewportId::ROOT);
+    open.extend(floating);
+    open
 }
 
 /// The layer of [`block_background`] for the dialog `id`.
@@ -1587,6 +1600,45 @@ mod tests {
         assert_eq!(show(settings, marker), [main, panel]);
         assert_eq!(show(None, marker), [panel]);
         assert_eq!(show(None, None), []);
+    }
+
+    /// With a dialog in each of two floating panels only the one drawn last was known: a click in
+    /// the other one gave the keyboard to that.
+    #[test]
+    fn every_window_with_a_dialog_is_known() {
+        use crate::testing::{panel_window, pass_with_panel};
+        let ctx = crate::testing::ctx_with_fonts();
+        for _ in 0..5 {
+            ctx.run_ui(Default::default(), |_| {})
+                .textures_delta
+                .clear();
+        }
+        let (main, panel) = (egui::ViewportId::ROOT, panel_window());
+        let other = egui::ViewportId::from_hash_of("the other panel");
+        let draw = |ui: &mut Ui, there: &[egui::ViewportId]| {
+            if there.contains(&ui.ctx().viewport_id()) {
+                window(ui.ctx(), Id::new("marker"), "Marker", |ui| {
+                    ui.label("Comment")
+                });
+            }
+        };
+        let open = |there: &[egui::ViewportId]| {
+            for _ in 0..3 {
+                let main = |ui: &mut Ui| {
+                    draw(ui, there);
+                    let builder = egui::ViewportBuilder::default();
+                    let ctx = ui.ctx().clone();
+                    ctx.show_viewport_immediate(other, builder, |ui, _| draw(ui, there));
+                };
+                pass_with_panel(&ctx, Default::default(), main, |ui| draw(ui, there));
+            }
+            open_in(&ctx)
+        };
+        assert_eq!(open(&[panel]), [panel]);
+        assert_eq!(open(&[other, panel]), [panel, other], "as they opened");
+        assert_eq!(open(&[main, other, panel]), [main, panel, other]);
+        assert_eq!(open(&[other]), [other]);
+        assert_eq!(open(&[]), []);
     }
 
     /// Esc closes an open list and then the dialog, in the window of a floating panel as in the
