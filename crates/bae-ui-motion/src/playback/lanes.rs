@@ -253,6 +253,10 @@ impl Evaluate {
             sync_engine(&mut self.engine, scene);
             self.forget_samples();
         }
+        if old.fonts != new.fonts {
+            // What expressions measured of a text (`sourceRectAtTime`).
+            self.eval.clear();
+        }
         self.anim.set_preview_files(scene.files.files.clone());
         self.scene = scene.clone();
     }
