@@ -12,6 +12,8 @@ use std::sync::OnceLock;
 use winit::event_loop::{EventLoop, EventLoopBuilder};
 use winit::window::WindowAttributes;
 
+use super::x11::Found;
+
 const ASKED_ENV: &str = "BAE_DISPLAY";
 /// The file name of BAE's entry in the menu of programs (`assets/linux`), without its end.
 const ENTRY: &str = "io.github.felixdad.bae";
@@ -35,7 +37,15 @@ pub(super) fn choose<T>(builder: &mut EventLoopBuilder<T>, prefs: &bae_prefs::Pr
         variable.as_deref(),
         prefs.str(bae_prefs::keys::WINDOW_SYSTEM),
     );
-    let taken = take(asked, is_there);
+    // (Also where it is not wanted: egui's clipboard asks it in any case.)
+    let x11 = super::x11::connect();
+    if x11 == Found::Silent {
+        start_without_x11();
+    }
+    let taken = take(asked, |system| match system {
+        System::X11 => x11 == Found::Works && opens(X11_LIBRARIES),
+        System::Wayland => opens(WAYLAND_LIBRARIES) && wayland_listens(),
+    });
     if let Some(asked) = asked.filter(|asked| Some(*asked) != taken) {
         tracing::warn!("{asked:?} was asked for and is not there");
     }
@@ -45,6 +55,29 @@ pub(super) fn choose<T>(builder: &mut EventLoopBuilder<T>, prefs: &bae_prefs::Pr
         // winit says what is missing.
         None => {}
     }
+}
+
+/// Starts BAE afresh without the X server that takes connections and never answers. The clipboard
+/// and the graphics driver ask it as well, on Wayland, too, and would wait for good. (Threads
+/// that read the environment run by now: it cannot be changed here.)
+fn start_without_x11() {
+    use std::os::unix::process::CommandExt as _;
+    const DISPLAY: &str = "DISPLAY";
+    let display = std::env::var_os(DISPLAY).unwrap_or_default();
+    eprintln!(
+        "{}: the X server at {} does not answer",
+        bae_platform::BINARY_NAME,
+        display.display()
+    );
+    // (This start did not end badly.)
+    crate::session::end();
+    let failed = std::env::current_exe().map(|program| {
+        let mut afresh = std::process::Command::new(program);
+        afresh.args(std::env::args_os().skip(1));
+        afresh.env_remove(DISPLAY).exec()
+    });
+    let failed = failed.unwrap_or_else(|error| error);
+    tracing::error!("BAE does not start without the X server that does not answer: {failed}");
 }
 
 /// The event loop is there: from now on it is known what its windows are.
@@ -103,13 +136,6 @@ fn take(asked: Option<System>, is_there: impl Fn(System) -> bool) -> Option<Syst
         Some(System::Wayland) => [System::Wayland, System::X11],
     };
     order.into_iter().find(|system| is_there(*system))
-}
-
-fn is_there(system: System) -> bool {
-    match system {
-        System::X11 => opens(X11_LIBRARIES) && super::x11::connect(),
-        System::Wayland => opens(WAYLAND_LIBRARIES) && wayland_listens(),
-    }
 }
 
 /// The libraries winit opens when it starts: without one of them it gives up, or ends BAE.
@@ -181,18 +207,6 @@ mod tests {
             }
             assert_eq!(take(asked, |_| false), None);
         }
-    }
-
-    /// XWayland starts with the first program that asks for it.
-    #[test]
-    fn the_other_one_is_left_alone_where_the_first_is_there() {
-        let looked = std::cell::RefCell::new(Vec::new());
-        let look = |system| {
-            looked.borrow_mut().push(system);
-            true
-        };
-        take(Some(Wayland), look);
-        assert_eq!(looked.take(), [Wayland]);
     }
 
     #[test]

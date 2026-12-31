@@ -3872,9 +3872,10 @@ impl Shell {
             f.typing,
         );
         // The app's shortcuts work with a floating panel window in front
-        // (AE): its keys reach the main pass too, unless a text field in it
-        // has the keyboard.
+        // (AE): its keys reach the main pass too, unless a text field or a
+        // dialog in it has the keyboard.
         if !f.typing
+            && !bae_ui::dialog::open_in(&view.egui_ctx).contains(&viewport)
             && matches!(
                 event,
                 WindowEvent::KeyboardInput { .. } | WindowEvent::ModifiersChanged(_)
@@ -3882,7 +3883,7 @@ impl Shell {
         {
             let keys: Vec<egui::Event> = f.state.egui_input().events[before..]
                 .iter()
-                .filter(|e| matches!(e, egui::Event::Key { .. }))
+                .filter(|e| is_for_shortcuts(e))
                 .cloned()
                 .collect();
             view.egui_state.egui_input_mut().events.extend(keys);
@@ -5920,6 +5921,18 @@ fn look_for_control_space(
     }
 }
 
+/// Whether the main window's shortcuts hear `event` of a floating panel.
+fn is_for_shortcuts(event: &egui::Event) -> bool {
+    use egui::Event::{Copy, Cut, Key, Paste};
+    match event {
+        Key { .. } => true,
+        // egui-winit has Ctrl+C, X and V as these, with Shift or Alt held, too. The other systems'
+        // menu bar takes them before.
+        Copy | Cut | Paste(_) => cfg!(not(any(target_os = "macos", windows))),
+        _ => false,
+    }
+}
+
 /// Gives `event` to a window's egui state, with the shell's key fixes
 /// (Shift+numpad keys, numpad keys of their own); returns egui-winit's
 /// response and where the event's egui events start in the state's input.
@@ -5945,6 +5958,29 @@ fn feed_event(
             position: winit::dpi::PhysicalPosition::new(at.x.into(), at.y.into()),
         };
         let _ = state.on_window_event(window, &moved);
+    }
+    // On X11 the window of a panel that is pulled out opens under the pointer, which leaves this
+    // one for it. The button that went down here goes up here all the same.
+    #[cfg(target_os = "linux")]
+    if let WindowEvent::MouseInput {
+        device_id,
+        state: button,
+        ..
+    } = *event
+        && !state.is_pointer_in_window()
+        && let Some(position) = x11::pointer_in(window)
+    {
+        let moved = WindowEvent::CursorMoved {
+            device_id,
+            position,
+        };
+        let _ = state.on_window_event(window, &moved);
+        if !button.is_pressed() {
+            let before = state.egui_input().events.len();
+            let response = state.on_window_event(window, event);
+            let _ = state.on_window_event(window, &WindowEvent::CursorLeft { device_id });
+            return (response, before);
+        }
     }
     let before = state.egui_input().events.len();
     // egui reads the clipboard itself when a paste shortcut is pressed.
@@ -6380,11 +6416,12 @@ impl ApplicationHandler<UserEvent> for Shell {
         }
         if matches!(event, WindowEvent::Focused(true)) {
             #[cfg(target_os = "linux")]
-            {
-                title_bar::read();
-                self.floats.borrow_mut().keyboard_came();
-            }
+            title_bar::read();
             pointer_size::read();
+        }
+        #[cfg(target_os = "linux")]
+        if let WindowEvent::Focused(came) = event {
+            self.floats.borrow_mut().keyboard_came(came);
         }
         if let WindowEvent::Focused(front) = event
             && let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>()
@@ -6467,6 +6504,15 @@ impl ApplicationHandler<UserEvent> for Shell {
         {
             let console = bae_ui_motion::quick_apply_console_is_open(self.app.resources());
             look_for_control_space(&event, view, &self.workspace, console, &self.proxy);
+        }
+        // X11 tells only the window with the keyboard which of Ctrl, Shift and Alt are down. The
+        // one under the pointer has to know, too, and the main one, whose shortcuts they are.
+        #[cfg(target_os = "linux")]
+        if matches!(event, WindowEvent::ModifiersChanged(_)) {
+            if view.window.id() != id {
+                let _ = view.egui_state.on_window_event(&view.window, &event);
+            }
+            self.floats.borrow_mut().tell_others(id, &event);
         }
         if view.native && view.window.id() != id {
             self.float_event(event_loop, id, event);
@@ -7052,6 +7098,22 @@ fn extended_display(space: wgpu::SurfaceColorSpace) -> Option<bae_ui_motion::Ext
             Some(bae_ui_motion::ExtendedDisplay::DisplayP3)
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use egui::Event::{Copy, Cut, Paste, Text};
+
+    /// Ctrl+C, X and V, and every shortcut with these letters, did nothing while a floating panel
+    /// had the keyboard: egui-winit has them as events of their own.
+    #[test]
+    fn the_shortcuts_hear_copy_cut_and_paste_of_a_panel() {
+        let own_menu_bar = cfg!(not(any(target_os = "macos", windows)));
+        for event in [Copy, Cut, Paste("text".into())] {
+            assert_eq!(super::is_for_shortcuts(&event), own_menu_bar, "{event:?}");
+        }
+        assert!(!super::is_for_shortcuts(&Text("c".into())));
     }
 }
 

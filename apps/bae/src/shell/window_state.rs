@@ -56,6 +56,19 @@ impl WindowState {
     /// Smallest window we restore (anything smaller is treated as corrupt).
     const MIN_SIZE: [f64; 2] = [640.0, 400.0];
 
+    /// The size to open with, at most the `largest`.
+    fn size_within(&self, largest: [f64; 2]) -> [f64; 2] {
+        let [w, h] = self.size;
+        if w.is_finite() && h.is_finite() {
+            [
+                w.min(largest[0]).max(Self::MIN_SIZE[0]),
+                h.min(largest[1]).max(Self::MIN_SIZE[1]),
+            ]
+        } else {
+            Self::default().size
+        }
+    }
+
     /// Window attributes restoring this state. A saved position is only used if
     /// it is still on a connected monitor (displays change between sessions).
     pub fn apply(
@@ -63,12 +76,10 @@ impl WindowState {
         mut attributes: WindowAttributes,
         event_loop: &ActiveEventLoop,
     ) -> WindowAttributes {
-        let [w, h] = self.size;
-        let size = if w.is_finite() && h.is_finite() {
-            [w.max(Self::MIN_SIZE[0]), h.max(Self::MIN_SIZE[1])]
-        } else {
-            Self::default().size
-        };
+        #[cfg(target_os = "linux")]
+        let size = self.size_within(largest(event_loop));
+        #[cfg(not(target_os = "linux"))]
+        let size = self.size_within([f64::INFINITY; 2]);
         attributes = attributes
             .with_inner_size(LogicalSize::new(size[0], size[1]))
             .with_min_inner_size(LogicalSize::new(Self::MIN_SIZE[0], Self::MIN_SIZE[1]))
@@ -125,6 +136,16 @@ impl WindowState {
             window.set_outer_position(PhysicalPosition::new(x, y));
         }
     }
+}
+
+/// How large a window may be that BAE opens, in points: as all screens together. winit ends BAE
+/// where X11 cannot have it so large, and a file that says so is read again at the next start.
+#[cfg(target_os = "linux")]
+pub(super) fn largest(event_loop: &ActiveEventLoop) -> [f64; 2] {
+    let screens = event_loop.available_monitors();
+    let screens = screens.map(|m| m.size().to_logical::<f64>(m.scale_factor()));
+    let all = screens.reduce(|a, b| LogicalSize::new(a.width + b.width, a.height + b.height));
+    all.map_or(WindowState::default().size, |all| [all.width, all.height])
 }
 
 /// Where `window` is on the desktop, its title bar included.
@@ -197,6 +218,21 @@ mod tests {
         file.save(&state).unwrap();
         assert_eq!(file.load().value, state);
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// On X11 a width of 70000 in the file ended BAE at every start.
+    #[test]
+    fn a_window_opens_with_a_size_that_makes_sense() {
+        let opened = |w, h| {
+            let state = WindowState {
+                size: [w, h],
+                ..Default::default()
+            };
+            state.size_within([4480.0, 1440.0])
+        };
+        assert_eq!(opened(1200.0, 800.0), [1200.0, 800.0]);
+        assert_eq!(opened(70000.0, 10.0), [4480.0, 400.0]);
+        assert_eq!(opened(f64::NAN, 800.0), WindowState::default().size);
     }
 
     /// Maximised on the second monitor, it came back on the first.

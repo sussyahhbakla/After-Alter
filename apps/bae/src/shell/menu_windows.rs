@@ -11,7 +11,7 @@ use winit::window::WindowId;
 use super::menu::shell_chord;
 
 /// On its way from one window of BAE to another the keyboard is in none.
-const ON_ITS_WAY: Duration = Duration::from_millis(200);
+pub(super) const ON_ITS_WAY: Duration = Duration::from_millis(200);
 
 #[derive(Default)]
 pub(super) struct Menus {
@@ -50,6 +50,8 @@ fn means(event: &WindowEvent, owner: bool) -> Means {
         {
             Means::Closes
         }
+        // The user took it by its title bar, whose clicks nobody hears of, or with Alt+Tab.
+        WindowEvent::Focused(true) if !owner => Means::Closes,
         WindowEvent::KeyboardInput { .. } => Means::Key,
         WindowEvent::MouseWheel { .. } => Means::Lost,
         _ => Means::Nothing,
@@ -183,5 +185,10 @@ mod tests {
         assert_eq!(means(&resized, true), Means::Closes);
         assert_eq!(means(&resized, false), Means::Nothing);
         assert_eq!(means(&WindowEvent::RedrawRequested, true), Means::Nothing);
+        // A panel comes to the front with its menu; another window instead of it.
+        let chosen = WindowEvent::Focused(true);
+        assert_eq!(means(&chosen, true), Means::Nothing);
+        assert_eq!(means(&chosen, false), Means::Closes);
+        assert_eq!(means(&WindowEvent::Focused(false), false), Means::Nothing);
     }
 }

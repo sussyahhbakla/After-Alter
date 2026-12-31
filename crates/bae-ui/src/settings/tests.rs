@@ -213,6 +213,23 @@ fn the_list_shows_the_page_that_is_open() {
     assert!(in_sight(&h, first.title) && !in_sight(&h, last.title));
 }
 
+/// Esc closed the whole dialog, with all that was changed in it, when a list was open.
+#[test]
+fn escape_closes_an_open_list_first() {
+    let mut h = harness("memory_cpu", &Preferences::default());
+    let list = h.query_all_by_role(egui::accesskit::Role::ComboBox).next();
+    list.expect("a list").click();
+    h.run();
+    assert!(egui::Popup::is_any_open(&h.ctx));
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert!(!egui::Popup::is_any_open(&h.ctx));
+    assert!(h.state().dialog.is_open());
+    h.key_press(egui::Key::Escape);
+    h.run();
+    assert_eq!(h.state().outcomes, [Outcome::Cancel]);
+}
+
 #[test]
 fn escape_cancels() {
     let mut h = harness("startup_repair", &Preferences::default());
