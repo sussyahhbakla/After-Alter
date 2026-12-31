@@ -719,7 +719,13 @@ impl Surface {
 
 impl Drop for Surface {
     fn drop(&mut self) {
-        if let Some(present) = self.presentation.lock().take() {
+        if let Some(mut present) = self.presentation.lock().take() {
+            // BAE: the device was lost after this texture was acquired, and neither `present` nor
+            // `discard` took it. It has semaphores that `unconfigure` wants back: upstream ends
+            // the program there.
+            if let Some(texture) = present.acquired_texture.take() {
+                texture.destroy();
+            }
             for (&backend, surface) in &self.surface_per_backend {
                 if backend == present.device.backend() {
                     unsafe { surface.unconfigure(present.device.raw()) };
