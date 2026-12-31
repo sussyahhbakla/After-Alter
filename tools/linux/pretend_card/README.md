@@ -34,7 +34,11 @@ The variables that change them (`PRETEND_VRAM_MB`, `PRETEND_VRAM_OTHERS_MB`, `PR
   follows them.
 - `PRETEND_LOSE=/tmp/lose`, then `touch /tmp/lose` while it draws: the window comes back, also with `PRETEND_LOST_FOR=3`,
   where the driver makes no new device for three seconds.
+- The same with a word in the file: `acquire`, `submit`, `present` or `swapchain` is then the call that says first that the
+  card is gone, as each driver has its own way. (`echo submit > /tmp/new; mv /tmp/new /tmp/lose`, for an empty file is taken
+  at once.) With `PRETEND_LOST_FOR=3` there is time to write `swapchain` into a second one: the new device is lost as well.
 - The same with `twins` and `PRETEND_LOST_FOR=60`: the lost card stays away, and after eight seconds BAE goes on with the
   other one and says so.
 
-`crates/bae-gpu/tests/pretended_cards.rs` does the first ones by itself, where there is a C compiler.
+`crates/bae-gpu/tests/pretended_cards.rs` does the first ones by itself, where there is a C compiler, and loses a card at each
+of those calls with a window that needs no screen (`PRETEND_NO_SCREEN`).

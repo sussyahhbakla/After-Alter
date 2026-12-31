@@ -26,6 +26,8 @@ BAE 里所有线程共用一个设备，后台预览、预热、导出随时在�
 
 第七处：`src/device/resource.rs` 的 `Device::release_gpu_resources`。设备丢了，第一个发现的线程把设备上的缓冲和贴图全都放掉，一直占着 `trackers`；可每放一个都要 `snatchable_lock` 的写锁，得等占着读锁的线程。正在 `write_texture` 的线程就占着读锁（拷一张大图要好几毫秒），拷完了要 `trackers`。两边互相等，后来的线程也都排在写锁后面：读素材的线程正在传图时丢了设备，窗口就再也不动，轮不到换新设备。wgpu 自己定的先后（`src/lock/rank.rs`）是 `snatchable_lock` 在前，这里反了。每个系统上都一样。
 
+第八处：`src/instance.rs` 里 `Surface` 的释放。窗口的一张画面取出来了（`get_current_texture`），还没交出去（`present`），这时丢了设备：`present` 和 `discard` 看到设备不能用就返回，取出来的那张留在 `Surface` 里。它拿着交换链的信号量，wgpu-hal 放交换链时要收回，收不回就 panic。丢了以后有人 `poll` 过就没事（`release_gpu_resources` 会放掉它）。BAE 的界面每画完一次都 `poll`，所以碰不到；但不该少了这一次程序就没了。
+
 ## 改了什么
 
 第一个提交是 crates.io 上 30.0.2 的原样拷贝（只去掉了 `Cargo.lock`），后面的提交是补丁：
@@ -51,6 +53,8 @@ BAE 里所有线程共用一个设备，后台预览、预热、导出随时在�
 
 - `Device::release_gpu_resources`：占着 `trackers` 只记下有哪些，放开以后再一个个放掉。
 
+- `Surface` 释放时，先放掉取出来还没交出去的那张画面，再放交换链。
+
 `git log -p -- vendor/wgpu-core` 能看到原样拷贝和每个补丁。
 
 ## 验证
@@ -60,7 +64,8 @@ BAE 里所有线程共用一个设备，后台预览、预热、导出随时在�
 - `crates/bae-gpu/tests/waits.rs`：显卡读一张贴图约 0.25 秒，一个线程等它，另一个线程这时删掉这张贴图，马上新建几张同样大小、内容不同的。删的那个线程不用跟着等；显卡读完以前 wgpu 一直留着这张贴图，读完就放；读到的一直是原来的内容。跑 30 轮。只比内容看不出提前释放（显卡按顺序做，新贴图要等旧活做完才写），所以直接看它还在不在：把上面第三处说的“挂到提交上”改成立刻释放，测试第一轮就失败。
 - `crates/bae-gpu/tests/pretended_cards.rs` 的 `a_card_that_goes_ends_nothing`（只在 Linux 上跑）：`tools/linux/pretend_card` 里的假显卡在活还没做完时丢掉，驱动从此对什么都回答 `VK_ERROR_DEVICE_LOST`。等着的都要收到回话，读回要报错，界面照写它的顶点，然后换一个新设备，三次。没有补丁时第一次就 panic。没有在真的显卡上试过。
 - 同一个文件的 `threads_that_write_get_out_of_a_lost_device`：三个线程不停写贴图，第四个一直提交、等显卡；这时丢掉设备，每个线程都要能出来，丢四次。没有第七处的补丁时第一次就互相等下去。
+- 同一个文件的 `a_card_that_goes_while_a_window_is_drawn_ends_nothing`：画一个没有屏幕的窗口，让驱动分别在取画面、提交、交出画面、换交换链时才说设备丢了，中间不 `poll` 就放掉窗口，再用新设备画同一个窗口，各三次。没有第八处的补丁时，“提交”那次 panic。假显卡照 Vulkan 的规范，一个窗口同时只给一个交换链（lavapipe 自己不管），旧的没放掉，新的就建不成。
 
 ## 升级 wgpu 时
 
-看上游 `wgpu-core/src/device/resource.rs` 的 `configure_surface` 出错返回之前是不是已经会执行 `user_callbacks`，`device/queue.rs` 的 `submit` 是不是在处理命令缓冲区之前就锁住 `pending_writes`，`Device::poll` 是不是等完显卡才拿 `snatchable_lock`（2026-12-23 的 trunk 还没有），改窗口大小（trunk 已挪到 `instance.rs` 的 `Surface::configure`）时 Metal 是不是不再等显卡（2026-12-23 的 trunk：别的线程提交已经不算失败，但仍然等整个设备）。`StagingBuffer::new` 要不到内存时是不是不再丢设备。`Device::maintain` 在 Vulkan 丢了设备时是不是不再返回错误（或者 wgpu 的 `Device::poll` 不再为它 panic），`write_buffer_with` 是不是总给一块能写的内存（或者 egui-wgpu 不再 `expect`）。`release_gpu_resources` 是不是放开 `trackers` 以后才 `destroy`。七处都改好了就删掉这份拷贝；否则把没改的补丁带到新版本的拷贝上。四个测试都留着。
+看上游 `wgpu-core/src/device/resource.rs` 的 `configure_surface` 出错返回之前是不是已经会执行 `user_callbacks`，`device/queue.rs` 的 `submit` 是不是在处理命令缓冲区之前就锁住 `pending_writes`，`Device::poll` 是不是等完显卡才拿 `snatchable_lock`（2026-12-23 的 trunk 还没有），改窗口大小（trunk 已挪到 `instance.rs` 的 `Surface::configure`）时 Metal 是不是不再等显卡（2026-12-23 的 trunk：别的线程提交已经不算失败，但仍然等整个设备）。`StagingBuffer::new` 要不到内存时是不是不再丢设备。`Device::maintain` 在 Vulkan 丢了设备时是不是不再返回错误（或者 wgpu 的 `Device::poll` 不再为它 panic），`write_buffer_with` 是不是总给一块能写的内存（或者 egui-wgpu 不再 `expect`）。`release_gpu_resources` 是不是放开 `trackers` 以后才 `destroy`。`Surface` 释放时是不是先放掉取出来的画面。八处都改好了就删掉这份拷贝；否则把没改的补丁带到新版本的拷贝上。四个测试文件都留着。

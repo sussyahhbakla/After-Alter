@@ -9,7 +9,10 @@
 use std::process::Command;
 use std::sync::OnceLock;
 
-use bae_gpu::{BufferInit as _, level, testing::shared_context, wgpu};
+use bae_gpu::{
+    BufferInit as _, GpuContext, GpuContextDescriptor, SurfaceOptions, WindowSurface, level,
+    testing::shared_context, wgpu,
+};
 
 const WITH: &str = concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -552,5 +555,97 @@ fn another_device_comes_after_the_lost_one() {
         assert!(!gpu.notice_loss());
         gpu.wait_idle().unwrap();
         assert_eq!(gpu.uncaptured_error_count(), 0);
+    }
+}
+
+/// Which call says that the card is gone (`PRETEND_LOSE`).
+const SAYS_IT: &str = "BAE_TEST_LOST_AT";
+
+/// The card goes while a window is drawn. Every driver says so in another call, and in each of
+/// them BAE has something else of the window's in its hands. wgpu ended the program where it was
+/// the submission: the picture that was fetched for it kept what goes back with the window.
+#[test]
+fn a_card_that_goes_while_a_window_is_drawn_ends_nothing() {
+    let file = file_that_takes_it_away("drawn");
+    for at in ["acquire", "submit", "present", "swapchain"] {
+        let settings = [
+            ("PRETEND_LOSE", &*file),
+            (SAYS_IT, at),
+            ("PRETEND_NO_SCREEN", "1"),
+        ];
+        on(&[("nvidia", &settings)], "the_window_is_drawn_again");
+    }
+}
+
+/// A window without a screen: with `PRETEND_NO_SCREEN` nobody asks what is behind its handles.
+struct Window;
+
+impl wgpu::rwh::HasWindowHandle for Window {
+    fn window_handle(&self) -> Result<wgpu::rwh::WindowHandle<'_>, wgpu::rwh::HandleError> {
+        let window = wgpu::rwh::XcbWindowHandle::new(std::num::NonZeroU32::MIN);
+        // SAFETY: see above.
+        Ok(unsafe { wgpu::rwh::WindowHandle::borrow_raw(window.into()) })
+    }
+}
+
+impl wgpu::rwh::HasDisplayHandle for Window {
+    fn display_handle(&self) -> Result<wgpu::rwh::DisplayHandle<'_>, wgpu::rwh::HandleError> {
+        let server = wgpu::rwh::XcbDisplayHandle::new(Some(std::ptr::NonNull::dangling()), 0);
+        // SAFETY: see above.
+        Ok(unsafe { wgpu::rwh::DisplayHandle::borrow_raw(server.into()) })
+    }
+}
+
+/// Draws the window as the program does. Whether it got a picture to draw on.
+fn draw(gpu: &GpuContext, window: &mut WindowSurface) -> bool {
+    let Ok(Some(frame)) = window.acquire() else {
+        return false;
+    };
+    let mut encoder = gpu.device().create_command_encoder(&Default::default());
+    drop(encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
+        color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+            view: frame.view(),
+            depth_slice: None,
+            resolve_target: None,
+            ops: wgpu::Operations::default(),
+        })],
+        ..Default::default()
+    }));
+    gpu.queue().submit([encoder.finish()]);
+    frame.present();
+    true
+}
+
+#[test]
+#[ignore = "another test starts it with a card that goes"]
+fn the_window_is_drawn_again() {
+    if std::env::var_os(HERE).is_none() {
+        return;
+    }
+    let go = std::env::var_os("PRETEND_LOSE").expect("the file that takes it away");
+    let at = std::env::var(SAYS_IT).expect("where it says so");
+    // Somebody still has the lost device when there is a new one, but the window is free: it
+    // has one swapchain at a time.
+    let mut lost = Vec::new();
+    for _ in 0..3 {
+        let (gpu, surface) =
+            GpuContext::new_with_surface(GpuContextDescriptor::default().with_env(), Window)
+                .expect("the card is there");
+        let options = SurfaceOptions::default();
+        let mut window = WindowSurface::new(&gpu, surface, 640, 360, options).unwrap();
+        for _ in 0..4 {
+            assert!(draw(&gpu, &mut window), "{:?}", gpu.lost_info());
+        }
+        assert_eq!(gpu.uncaptured_error_count(), 0);
+
+        std::fs::write(&go, &at).unwrap();
+        if at == "swapchain" {
+            window.resize(720, 405);
+        }
+        draw(&gpu, &mut window);
+        assert!(gpu.is_lost());
+        // (Nobody asked the device for anything since.)
+        drop(window);
+        lost.push(gpu);
     }
 }
