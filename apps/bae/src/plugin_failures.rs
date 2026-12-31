@@ -214,7 +214,10 @@ mod tests {
         let none = "Wine is not installed";
         failures.collect(&mut vec![
             without("Glow.aex", none),
-            without("Broken.aex", "Wine did not run it (could not load kernel32.dll)"),
+            without(
+                "Broken.aex",
+                "Wine did not run it (could not load kernel32.dll)",
+            ),
             without("Warp.aex", none),
         ]);
         assert_eq!(failures.notice().0, "3 plug-ins could not be loaded");
