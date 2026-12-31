@@ -1684,26 +1684,49 @@ fn footage_is_found_on_another_computers_disk() {
     let dir = std::fs::canonicalize(tempdir()).unwrap();
     DISK.set(dir.join("disk")).unwrap();
     bae_model::asset::look_also(|path| {
-        let rest = path.strip_prefix(r"Q:\");
+        let rest = (path.strip_prefix(r"Q:\")).or_else(|| path.strip_prefix(r"R:\"));
         let there = rest.map(|rest| DISK.get().unwrap().join(rest.replace('\\', "/")));
         there.into_iter().collect()
     });
     let footage = dir.join("disk/footage");
     std::fs::create_dir_all(&footage).unwrap();
     let doc_path = dir.join("Film/demo.bae-interchange.json");
-    for (name, length) in [("clip.mov", 16), ("another.mov", 15)] {
+    // The second one was changed since. That this is the disk is known by the first one only.
+    for (name, length, found) in [
+        ("changed.mov", 15, false),
+        ("clip.mov", 16, true),
+        ("changed.mov", 15, true),
+    ] {
         let file = footage.join(name);
         std::fs::write(&file, vec![1u8; length]).unwrap();
         let recorded = format!(r"Q:\footage\{name}");
         clip_recorded_at(&doc_path, &recorded, None);
         let mut r = Run::new();
         r.import(&doc_path);
-        let found = match length {
-            16 => bae_model::asset::to_slash(&file),
-            _ => recorded,
+        let place = match found {
+            true => bae_model::asset::to_slash(&file),
+            false => recorded,
         };
-        assert_eq!(imported_original(&r), Some(found), "{length}");
+        assert_eq!(imported_original(&r), Some(place), "{length}");
     }
+    // In one project: the sequence tells where the clip is that is asked for before it.
+    std::fs::create_dir_all(footage.join("seq")).unwrap();
+    for n in 1..=3 {
+        let frame = footage.join(format!("seq/frame_{n:04}.png"));
+        std::fs::write(frame, vec![1u8; 2048]).unwrap();
+    }
+    clip_recorded_at(&doc_path, r"R:\footage\changed.mov", None);
+    let text = std::fs::read_to_string(&doc_path).unwrap();
+    let there = text.replace("/Users/test/footage/seq/", r"R:\\footage\\seq\\");
+    assert_ne!(text, there);
+    std::fs::write(&doc_path, there).unwrap();
+    let mut r = Run::new();
+    let report = r.import(&doc_path);
+    let changed = bae_model::asset::to_slash(&footage.join("changed.mov"));
+    assert_eq!(imported_original(&r), Some(changed));
+    // It is read again once the project is open.
+    let clip = PrimPath::new("/demo_aep/Footage/clip_mov").unwrap();
+    assert_eq!(report.changed_footage, [clip]);
     std::fs::remove_dir_all(&dir).ok();
 }
 

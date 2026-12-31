@@ -38,11 +38,12 @@ impl AssetFiles {
         Self::from_locator(AssetLocator::new(base_dir, Vec::new()), None)
     }
 
-    /// The files of an open project: its base directory, path mappings and, when
-    /// it was opened from a `.baez`, the embedded assets.
+    /// The files of a project open without a window: its base directory, path mappings and,
+    /// when it was opened from a `.baez`, the embedded assets.
     pub fn for_project(project: &Project) -> Result<Self, RenderError> {
         let locator =
             AssetLocator::for_project(project).map_err(|e| RenderError::Other(e.to_string()))?;
+        locator.ask_for_all(&project.stage);
         Ok(Self::from_locator(locator, project.location()))
     }
 
@@ -197,6 +198,50 @@ fn forget_old(dir: &Path) {
 mod tests {
     use super::*;
     use bae_model::{BaezAsset, Stage};
+
+    /// Footage of another computer: a clip that was rendered again since is found, whichever of
+    /// its disk is asked for first.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_changed_clip_is_found_before_the_first_frame() {
+        static DISK: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+        let disk = DISK.get_or_init(|| tempfile::tempdir().unwrap()).path();
+        bae_model::asset::look_also(|path| {
+            let there = path.strip_prefix("V:/").zip(DISK.get());
+            let there = there.map(|(rest, disk)| disk.path().join(rest));
+            there.into_iter().collect()
+        });
+        std::fs::write(disk.join("a.png"), "rendered again").unwrap();
+        std::fs::write(disk.join("b.png"), "b").unwrap();
+        let mut stage = Stage::new();
+        for name in ["a", "b"] {
+            let path = PrimPath::new(&format!("/{name}")).unwrap();
+            let file = AssetFile {
+                relative: None,
+                original: format!("V:/{name}.png"),
+                size: 1,
+                mtime_ms: None,
+                hash: None,
+                trim_start: None,
+            };
+            let made = bae_model::Op::CreatePrim {
+                path: path.clone(),
+                prim_type: Some(bae_model::PrimType::ASSET),
+                specifier: bae_model::Specifier::Def,
+                index: None,
+            };
+            let ops = std::iter::once(made).chain(file.to_ops_as_is(&path));
+            let author = bae_model::AuthorId::system();
+            let add = |tx: &mut bae_model::Transaction<'_>| -> Result<(), _> {
+                ops.into_iter().try_for_each(|op| tx.apply(op).map(drop))
+            };
+            stage.transact(&author, "asset", add).unwrap();
+        }
+        let project = Project::from_stage(stage);
+        let files = AssetFiles::for_project(&project).unwrap();
+        let clip = project.stage.prim(&PrimPath::new("/a").unwrap()).unwrap();
+        assert_eq!(files.file(&clip).unwrap(), Some(disk.join("a.png")));
+    }
 
     /// Another file saved under the same name and of the same size is not
     /// mistaken for the one taken out before.

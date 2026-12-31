@@ -619,6 +619,15 @@ fn check(
     let mut elsewhere = elsewhere.into_inner().unwrap();
     elsewhere.cold_sort_by(|(a, _), (b, _)| a.cmp(b));
     let resolver = &assets.locator().resolver;
+    // Where one is that was changed since is told by others from its disk, found by now.
+    elsewhere.retain(|(item, file)| {
+        let found = resolver.elsewhere(file);
+        let left = found.is_none();
+        if let Some(path) = found {
+            note(&mut all, item, path);
+        }
+        left
+    });
     let share = (resolver.base_dir.as_deref())
         .is_some_and(|dir| !elsewhere.is_empty() && bae_platform::disk::on_network_volume(dir));
     let pause = if share { RECHECK_SHARE } else { Duration::ZERO };
@@ -1115,6 +1124,47 @@ mod tests {
         assert_eq!(next.items.get(&p("/b")), None);
         assert_eq!(next.files.get(&p("/b")), Some(&b));
         assert!(next.stamps.contains_key(&b));
+    }
+
+    /// Footage of another computer that is on its disk here: a clip that was rendered again since
+    /// is known by the other one, in the same look.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_changed_clip_from_another_computer_is_not_missing() {
+        static DISK: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+        let disk = DISK.get_or_init(|| tempfile::tempdir().unwrap()).path();
+        bae_model::asset::look_also(|path| {
+            let there = path.strip_prefix("U:/").zip(DISK.get());
+            let there = there.map(|(rest, disk)| disk.path().join(rest));
+            there.into_iter().collect()
+        });
+        std::fs::write(disk.join("a.png"), "rendered again").unwrap();
+        std::fs::write(disk.join("b.png"), "b").unwrap();
+        let p = |s: &str| PrimPath::new(s).unwrap();
+        let look = |names: &[&str]| {
+            let of = |name: &&str| {
+                let file = AssetFile {
+                    relative: None,
+                    original: format!("U:/{name}.png"),
+                    size: 1,
+                    mtime_ms: None,
+                    hash: None,
+                    trim_start: None,
+                };
+                (p(&format!("/{name}")), Some(file))
+            };
+            let inputs = Inputs {
+                files: names.iter().map(of).collect(),
+                ..Inputs::default()
+            };
+            check(&inputs, None, &mut FolderLook::default())
+        };
+        // Alone it could be any file of that name.
+        let missing = Some(&Unavailable::Missing);
+        assert_eq!(look(&["a"]).items.get(&p("/a")), missing);
+        let both = look(&["a", "b"]);
+        assert!(both.items.is_empty(), "{:?}", both.items);
+        assert_eq!(both.files.get(&p("/a")), Some(&disk.join("a.png")));
     }
 
     /// The window gives the panels no media library of its own: footage the
