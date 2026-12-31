@@ -15,7 +15,7 @@ pub use bae_aex_host::ipc::{NOT_HERE, NOT_PROVIDED};
 use bae_aex_host::model::effect_def;
 use bae_aex_host::pipl::{MatchName, PluginDescriptor};
 use bae_aex_host::scan::{
-    Found, Installed, LEADS_NOWHERE, NO_CODE, NO_EFFECT, SHUT, is_adobes, scan,
+    Found, Installed, LEADS_NOWHERE, NO_CODE, NO_EFFECT, NOT_ON_LINUX, SHUT, is_adobes, scan,
 };
 use bae_app::Owner;
 use bae_plugin::{AppEffectRegistries, Notice, NoticeKind, Notices};
@@ -188,6 +188,8 @@ pub enum NotLoaded<'a> {
     Outdated,
     /// It is for other computers: of 32 bits, or for another processor.
     OtherComputer,
+    /// BAE runs none on Linux.
+    NotOnLinux,
     /// The system or an antivirus program does not let it run.
     Forbidden,
     /// It may not be read, or its folder.
@@ -239,6 +241,7 @@ impl<'a> NotLoaded<'a> {
             (SILENT, NotLoaded::Silent),
             (NO_RUNNER, NotLoaded::Runner),
             (NO_CODE, NotLoaded::OtherComputer),
+            (NOT_ON_LINUX, NotLoaded::NotOnLinux),
             (NO_EFFECT, NotLoaded::NoEffect),
             (LEADS_NOWHERE, NotLoaded::LeadsNowhere),
             (CLOSED, NotLoaded::Closed),

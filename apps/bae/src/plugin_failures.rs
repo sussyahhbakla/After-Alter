@@ -28,6 +28,7 @@ pub const RUNTIME: &str = "This computer does not have Microsoft's libraries it 
 pub const FILES: &str = "These files it needs are missing: {files}. If you copied the plug-in, copy the files that were next to it too, or install it with its installer. Then click Search Again in Preferences > Plug-in & Script Folders, or restart BAE.";
 pub const OUTDATED: &str = "A library it needs is there, but too old. Install the newest \"Microsoft Visual C++ Redistributable\" (x64) and update Windows, then restart BAE.";
 pub const OTHER_COMPUTER: &str = "It was made for other computers: for a 32-bit system or another processor. Install the version for this computer.";
+pub const NOT_ON_LINUX: &str = "This version of BAE cannot run After Effects plug-ins (.aex).";
 pub const FORBIDDEN: &str = "Windows or an antivirus program does not let it run. Allow it there (on Windows 11 also look at Smart App Control), then click Search Again in Preferences > Plug-in & Script Folders, or restart BAE.";
 pub const NO_ACCESS: &str = "BAE may not read it. Give your account the right to read this file or folder, then click Search Again in Preferences > Plug-in & Script Folders.";
 pub const LEADS_NOWHERE: &str = "It is an alias, and what it stands for is not there now. Connect its disk or server, then click Search Again in Preferences > Plug-in & Script Folders.";
@@ -108,6 +109,7 @@ pub fn reason(detail: &str) -> String {
         Some(NotLoaded::Files(files)) => tr(FILES).replace("{files}", files),
         Some(NotLoaded::Outdated) => tr(OUTDATED).to_owned(),
         Some(NotLoaded::OtherComputer) => tr(OTHER_COMPUTER).to_owned(),
+        Some(NotLoaded::NotOnLinux) => tr(NOT_ON_LINUX).to_owned(),
         Some(NotLoaded::Forbidden) => tr(FORBIDDEN).to_owned(),
         Some(NotLoaded::NoAccess) => tr(NO_ACCESS).to_owned(),
         Some(NotLoaded::LeadsNowhere) => tr(LEADS_NOWHERE).to_owned(),
