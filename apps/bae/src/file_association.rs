@@ -15,7 +15,8 @@
 //! Preferences ▸ Startup & Repair ▸ File Association (BAE's group) shows the
 //! app that opens `.aep` files and changes it when the user asks: on macOS
 //! through LaunchServices (`file_association.m`), on Windows through the
-//! system's "Open with" chooser (the user picks and confirms there).
+//! system's "Open with" chooser (the user picks and confirms there), on Linux
+//! through `xdg-mime` (`file_association/linux.rs`).
 
 use std::path::Path;
 
@@ -25,6 +26,11 @@ pub const SET_BAE: &str = "startup_repair.aep_set_bae";
 pub const RESTORE_AE: &str = "startup_repair.aep_restore_ae";
 /// Reads the state again (when Preferences opens).
 pub const QUERY: &str = "startup_repair.aep_query";
+/// The buttons that are not there: on Linux there is no After Effects to give the files back to.
+pub const BUTTONS_OUT: &[&str] = match cfg!(target_os = "linux") {
+    true => &[RESTORE_AE],
+    false => &[],
+};
 /// The placeholder the group's line shows the app's name in.
 pub const DEFAULT_APP: &str = "<AepDefaultApp>";
 
@@ -101,7 +107,11 @@ pub fn query() -> AepDefault {
     {
         win::query()
     }
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(target_os = "linux")]
+    {
+        linux::query()
+    }
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
     {
         AepDefault::default()
     }
@@ -115,9 +125,16 @@ fn set_default(to_ae: bool, parent: Option<isize>) {
     }
     #[cfg(windows)]
     win::choose(to_ae, parent);
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(target_os = "linux")]
+    if !to_ae {
+        linux::set_default();
+    }
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
     let _ = to_ae;
 }
+
+#[cfg(target_os = "linux")]
+mod linux;
 
 #[cfg(target_os = "macos")]
 mod mac {

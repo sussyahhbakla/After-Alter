@@ -212,9 +212,11 @@ fn need(inv: &Invocation) -> Option<Need> {
         | ids::SET_FOCUS_TO_LAYER
         | ids::ORBIT_NULL
         | ids::CONTROL_LIGHT
-        | ids::STEREO_RIG
-        | ids::APPLY_PRESET => Layers,
+        | ids::STEREO_RIG => Layers,
         ids::LAYER_SWITCH => Layers,
+        // (Without one it makes a layer of its own, as in Effects & Presets.)
+        ids::APPLY_PRESET if inv.params["new_layer"] == true => Comp,
+        ids::APPLY_PRESET => Layers,
         // (Shift+Alt and the like: every layer of the comp and of those in it.)
         ids::QUALITY if inv.params["nested"] != true => Layers,
         crate::effects::APPLY

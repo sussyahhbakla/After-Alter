@@ -1,16 +1,18 @@
 [Desktop Entry]
 Type=Application
-Name=BAE
+Version=1.5
+Name=BetterEffects
 GenericName=Motion Graphics
 GenericName[zh_CN]=动效制作
-Comment=Motion graphics and compositing
-Comment[zh_CN]=动效与合成
+Comment=Motion graphics and compositing; opens After Effects projects
+Comment[zh_CN]=动效与合成，能打开 After Effects 项目
 Exec=bae %F
-Icon=bae
+Icon=io.github.felixdad.bae
 Terminal=false
 Categories=AudioVideo;Video;AudioVideoEditing;Graphics;
-Keywords=animation;compositing;motion;video;After Effects;
-Keywords[zh_CN]=动画;合成;动效;视频;After Effects;
-StartupWMClass=bae
+Keywords=BAE;animation;compositing;motion;video;After Effects;aep;
+Keywords[zh_CN]=BAE;动画;合成;动效;视频;After Effects;aep;
+StartupWMClass=io.github.felixdad.bae
 StartupNotify=true
-MimeType=application/x-bae-project;application/x-bae-package;application/x-after-effects-project;application/x-after-effects-project+xml;
+SingleMainWindow=true
+MimeType=application/x-bae-project;application/x-bae-package;application/x-bae-plugin;application/x-after-effects-project;application/x-after-effects-project+xml;application/x-after-effects-preset;application/x-motion-graphics-template;
