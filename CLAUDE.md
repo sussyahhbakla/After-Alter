@@ -37,7 +37,8 @@ anything from it elsewhere.
 `docs/ARCHITECTURE.md` (Chinese) explains the design. What matters most: every change to a project is a
 command of `bae-model`/`bae-motion`, so that undo, scripts and agents all work; interface crates only call
 commands. Frames stay on the graphics card. Every text a user sees is written in English in the code and
-gets its Chinese translation in the crate's table (a test complains when one is missing).
+gets its Chinese translation in the crate's table (`i18n.rs` or `const ZH`; tests of several crates complain
+when one is missing, not of all).
 
 Everything made for Linux is found with `git diff upstream main` and with
 `grep -rn 'target_os = "linux"'`. Keep such changes small and beside the code of the other systems: that
@@ -56,3 +57,21 @@ cargo test -p <crate> [name]
 Ubuntu and Debian need `libasound2-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev pkg-config
 mesa-vulkan-drivers xvfb xdotool openbox imagemagick ffmpeg`; `rustup` installs the right Rust by itself.
 Give every checkout its own `target` folder: cargo reuses the output of another checkout otherwise.
+
+## Take in a newer BetterEffects release
+
+The branch `upstream` holds each release as it was published, and the program was merged from it. So git knows what both sides
+changed, and a newer release is an ordinary merge:
+
+```sh
+git ls-remote --tags https://github.com/FELIXDAD/BetterEffects    # which releases there are
+tools/linux/take_upstream.sh v0.2.15                              # puts one on the branch upstream, changes no file here
+git merge upstream
+```
+
+- Never merge in a shallow clone (the script checks it): removed code would come back.
+- Keep ours: `README.md`, `CLAUDE.md`, `docs/linux/`, `tools/linux/`, `packaging/`, the switch that turns the updater off.
+- Where both sides changed a place, take theirs first and put the Linux part back in: `git log upstream..main -- <file>`
+  says why it is there.
+- Upstream may bring its own Linux version one day. Compare it with ours then, area by area, and take the better one.
+- Afterwards all checks, a look at the program with your own eyes, and only then a package. Push `upstream` too.
