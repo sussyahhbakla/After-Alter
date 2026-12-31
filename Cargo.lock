@@ -642,6 +642,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "bae-aex-samples"
+version = "0.2.14"
+dependencies = [
+ "after-effects-sys",
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "bae-agent"
 version = "0.2.14"
 dependencies = [
