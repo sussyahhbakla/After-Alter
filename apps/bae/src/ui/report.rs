@@ -15,8 +15,10 @@ use egui::vec2;
 
 use crate::i18n::tr;
 
+mod names;
+
 const TITLE: &str = "Report a Problem";
-const HOW: &str = "Write down what you did and what came of it, then copy all of it and give it to whoever looks after this copy of BAE. Nothing is sent from here.";
+const HOW: &str = "Write down what you did and what came of it, then copy all of it and give it to whoever looks after this copy of BAE. Nothing is sent from here. The names of your files are left out; names of compositions and layers can still be in it.";
 const QUESTIONS: &str = "What I did:
 
 
@@ -43,7 +45,7 @@ pub const ZH: &[(&str, &str)] = &[
     (TITLE, "报告问题"),
     (
         HOW,
-        "写下你做了什么、出了什么问题，然后全部复制，发给维护这个 BAE 的人。这里什么都不会发出去。",
+        "写下你做了什么、出了什么问题，然后全部复制，发给维护这个 BAE 的人。这里什么都不会发出去。文件名已经去掉，但里面可能还有合成和图层的名称。",
     ),
     (
         QUESTIONS,
@@ -295,89 +297,9 @@ impl Known {
                 text += &format!("\n{}\n{}\n", tr(title), lines.join("\n"));
             }
         }
-        match self.home.as_ref().and_then(|home| home.to_str()) {
-            Some(home) => without_names(&text, home),
-            None => text,
-        }
+        let home = self.home.as_ref().and_then(|home| home.to_str());
+        names::left_out(&text, home.unwrap_or_default())
     }
-}
-
-/// Whose folders they are and what is in them is nobody's business. Of a path in the `home` folder
-/// or on a disk that was plugged in only the kind of file stays (`~/….mov`), but for BAE's own
-/// folders (`~/.cache/bae/media/…`).
-fn without_names(text: &str, home: &str) -> String {
-    let home = home.trim_end_matches('/');
-    let mut text = match home {
-        "" => text.to_owned(),
-        _ => masked(text, home, "~"),
-    };
-    for disks in ["/run/media", "/media", "/mnt"] {
-        text = masked(&text, disks, disks);
-    }
-    text
-}
-
-/// `text` without what the paths below the folder `place` say; it is called `name` there.
-fn masked(text: &str, place: &str, name: &str) -> String {
-    let mut clean = String::with_capacity(text.len());
-    let mut rest = text;
-    while let Some(at) = rest.find(place) {
-        clean.push_str(&rest[..at]);
-        let before = clean.chars().next_back();
-        rest = &rest[at + place.len()..];
-        // (`/home/ann` is not the beginning of `/home/anna`, and `/usr/share/media` no disk.)
-        let longer = rest.starts_with(|c: char| c.is_alphanumeric() || "-_".contains(c));
-        let deeper = before.is_some_and(|c| c.is_alphanumeric() || "~._-…".contains(c));
-        if longer || deeper && name != "~" {
-            clean.push_str(place);
-            continue;
-        }
-        clean.push_str(name);
-        if !rest.starts_with('/') {
-            continue;
-        }
-        // It ends with the quote or the bracket it began with. (The last one: a name can have
-        // some, too.) Else where the line does, or where it goes on with a reason.
-        let line = &rest[..rest.find('\n').unwrap_or(rest.len())];
-        let closes = match before {
-            Some(quote @ ('"' | '\'' | '`')) => Some(quote),
-            Some('“') => Some('”'),
-            Some('‘') => Some('’'),
-            Some('(') => Some(')'),
-            _ => None,
-        };
-        let closed = closes.and_then(|closes| line.rfind(closes));
-        let end = closed.or_else(|| line.find(": ")).unwrap_or(line.len());
-        clean.push_str(&kept(&rest[..end]));
-        rest = &rest[end..];
-    }
-    clean.push_str(rest);
-    clean
-}
-
-/// What stays of `path`, which begins with `/` below such a folder.
-fn kept(path: &str) -> String {
-    let parts: Vec<&str> = path.split('/').skip(1).collect();
-    let hidden = parts.first().is_some_and(|part| part.starts_with('.'));
-    let own = parts.iter().position(|part| *part == "bae");
-    let keep = match (hidden, own) {
-        (true, Some(own)) => (own + 2).min(parts.len()),
-        (true, None) => 1,
-        (false, _) => 0,
-    };
-    let mut kept: String = parts[..keep]
-        .iter()
-        .map(|part| format!("/{part}"))
-        .collect();
-    if keep < parts.len() {
-        kept.push_str("/…");
-        let kind = Path::new(path).extension().and_then(|kind| kind.to_str());
-        let known = |kind: &&str| kind.len() <= 8 && kind.chars().all(char::is_alphanumeric);
-        if let Some(kind) = kind.filter(known) {
-            kept.push_str(&format!(".{kind}"));
-        }
-    }
-    kept
 }
 
 /// The file in `folder` that was written last, of those with such a name.
@@ -508,47 +430,6 @@ mod tests {
         );
         assert_eq!(said.matches("trouble").count(), LINES - 1);
         assert!(!said.contains(&*path.to_string_lossy()), "{said}");
-    }
-
-    #[test]
-    fn a_report_does_not_say_whose_files_they_are() {
-        for (line, clean) in [
-            ("/home/ann", "~"),
-            ("nothing in /home/ann.", "nothing in ~."),
-            ("/home/anna/a.mov", "/home/anna/a.mov"),
-            ("/home/ann/.local/state/bae/logs", "~/.local/state/bae/logs"),
-            (
-                "/home/ann/.local/share/bae/autosave/For Anna.bae: full",
-                "~/.local/share/bae/autosave/….bae: full",
-            ),
-            (
-                "/home/ann/.cache/bae/media/a.pcm",
-                "~/.cache/bae/media/….pcm",
-            ),
-            ("/home/ann/.wine/drive_c/Anna.aex", "~/.wine/….aex"),
-            (
-                "cannot open /home/ann/My Films/Film (Anna).aep: No such file",
-                "cannot open ~/….aep: No such file",
-            ),
-            (
-                "\"/home/ann/Tom's \\\"b\\\".mov\" is gone",
-                "\"~/….mov\" is gone",
-            ),
-            ("'/home/ann/Tom's film' is gone", "'~/…' is gone"),
-            ("(/home/ann/a (1) b)", "(~/…)"),
-            ("“/home/ann/长/片.MOV”\n/home/ann/x", "“~/….MOV”\n~/…"),
-            ("/home/ann/notes. all of them", "~/…"),
-            ("file:///home/ann/a%20b.mov", "file://~/….mov"),
-            ("/run/media/ann/Disk/a.mov", "/run/media/….mov"),
-            ("/mnt/nas/Anna/a.mov: gone", "/mnt/….mov: gone"),
-            ("/usr/share/media/a.mov", "/usr/share/media/a.mov"),
-        ] {
-            assert_eq!(without_names(line, "/home/ann"), clean, "{line}");
-        }
-        // (Who has no home folder of their own.)
-        for home in ["", "/"] {
-            assert_eq!(without_names("/a/b", home), "/a/b");
-        }
     }
 
     /// What the user wrote into it is copied with the rest, and nothing is opened.
