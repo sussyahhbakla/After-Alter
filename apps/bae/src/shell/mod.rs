@@ -3272,14 +3272,13 @@ impl Shell {
         let Some((name, text)) = self.workspace.skin_to_export() else {
             return;
         };
-        let _away = dialogs::in_a_window();
-        let mut dialog = rfd::FileDialog::new()
-            .add_filter(tr("BAE Skin"), &["toml"])
-            .set_file_name(format!("{name}.toml"));
-        if let Some(view) = &self.view {
-            dialog = dialog.set_parent(&*view.window);
-        }
-        if let Some(path) = dialog.save_file()
+        let request = bae_ui::files::SaveRequest {
+            title: tr("Save As").to_owned(),
+            filters: vec![(tr("BAE Skin").to_owned(), vec!["toml".to_owned()])],
+            file_name: format!("{name}.toml"),
+            ..Default::default()
+        };
+        if let Some(path) = bae_ui::files::SharedFilePicker::save(self.app.resources(), &request)
             && let Err(error) = std::fs::write(&path, text)
         {
             let text =
