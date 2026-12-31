@@ -701,12 +701,11 @@ impl Desktop {
         let Some(path) = args["path"].as_str().map(|p| self.output(Path::new(p))) else {
             return Ok(None);
         };
-        let kinds = ["bae", "baez", bae_interop_ae::AEP_EXTENSION];
-        let kind = path.extension().and_then(|e| e.to_str());
-        if kind.is_some_and(|e| kinds.iter().any(|k| e.eq_ignore_ascii_case(k))) {
+        let of_bae = ["bae", "baez"].map(|k| bae_interop_ae::has_extension(&path, k));
+        if of_bae.contains(&true) || bae_interop_ae::is_ae_project_name(&path) {
             Ok(Some(path))
         } else {
-            Err("save a project with a .bae, .baez or .aep extension".into())
+            Err("save a project with a .bae, .baez, .aep or .aepx extension".into())
         }
     }
 

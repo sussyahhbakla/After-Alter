@@ -83,19 +83,25 @@ impl FileDialogs for Native {
         let dialog = self.files().set_title(tr("Open Project"));
         #[cfg(target_os = "macos")]
         return dialog
-            .add_filter(tr("All Acceptable Files"), &["bae", "baez", "aep", "mogrt"])
+            .add_filter(
+                tr("All Acceptable Files"),
+                &["bae", "baez", "aep", "aepx", "aet", "mogrt"],
+            )
             .pick_file_or_folder();
         #[cfg(any(windows, target_os = "linux"))]
         return dialog
             .add_filter(
                 tr("All Acceptable Files"),
-                &["bae", "baez", "json", "aep", "mogrt"],
+                &["bae", "baez", "json", "aep", "aepx", "aet", "mogrt"],
             )
             .add_filter(
                 tr("BAE Project (.bae, .baez, project.json)"),
                 &["bae", "baez", "json"],
             )
-            .add_filter(tr("After Effects Project (.aep)"), &["aep"])
+            .add_filter(
+                tr("After Effects Project (.aep, .aepx, .aet)"),
+                &bae_interop_ae::AE_EXTENSIONS,
+            )
             .add_filter(tr("Motion Graphics Template (.mogrt)"), &["mogrt"])
             .pick_file();
     }
@@ -111,7 +117,8 @@ impl FileDialogs for Native {
                 .set_format_label(tr("Format:"))
                 .add_filter(tr("BAE Project"), &["bae"])
                 .add_filter(tr("BAE Package"), &["baez"])
-                .add_filter(tr("After Effects Project (.aep)"), &["aep"]);
+                .add_filter(tr("After Effects Project (.aep)"), &["aep"])
+                .add_filter(tr("After Effects XML Project (.aepx)"), &["aepx"]);
             if let Some(dir) = dir {
                 dialog = dialog.set_directory(dir);
             }
@@ -124,13 +131,18 @@ impl FileDialogs for Native {
         }
         #[cfg(target_os = "linux")]
         {
-            let mut dialog = self
-                .files()
-                .set_title(tr("Save As"))
-                .set_file_name(name)
-                .add_filter(tr("BAE Project"), &["bae"])
-                .add_filter(tr("BAE Package"), &["baez"])
-                .add_filter(tr("After Effects Project (.aep)"), &["aep"]);
+            let mut kinds = [
+                (tr("BAE Project"), "bae"),
+                (tr("BAE Package"), "baez"),
+                (tr("After Effects Project (.aep)"), "aep"),
+                (tr("After Effects XML Project (.aepx)"), "aepx"),
+            ];
+            // The dialog starts with the first, and KDE's gives the name its extension.
+            kinds.sort_by_key(|(_, ext)| !bae_interop_ae::has_extension(Path::new(name), ext));
+            let mut dialog = self.files().set_title(tr("Save As")).set_file_name(name);
+            for (title, ext) in kinds {
+                dialog = dialog.add_filter(title, &[ext]);
+            }
             if let Some(dir) = dir {
                 dialog = dialog.set_directory(dir);
             }

@@ -61,13 +61,22 @@ pub fn read_project(path: &std::path::Path) -> Result<Interchange, Error> {
     read_project_bytes(path, &bytes)
 }
 
+/// The bytes of an AE project as an `.aep` has them, whichever kind of file they are of.
+pub fn as_aep(bytes: Vec<u8>) -> Result<Vec<u8>, Error> {
+    match aep::is_aepx(&bytes) {
+        true => aep::from_aepx(&bytes),
+        false => Ok(bytes),
+    }
+}
+
 /// Decode the exact bytes retained by the file-open worker.
 pub fn read_project_bytes(path: &std::path::Path, bytes: &[u8]) -> Result<Interchange, Error> {
+    if aep::is_aepx(bytes) {
+        return read_project_bytes(path, &aep::from_aepx(bytes)?);
+    }
     // Keep accepting interchange JSON renamed to .aep. Other .aep files
     // without a signature need the binary reader's header diagnostic.
-    let binary = path
-        .extension()
-        .is_some_and(|ext| ext.eq_ignore_ascii_case(AEP_EXTENSION))
+    let binary = is_ae_file(path)
         && !bytes
             .strip_prefix(b"\xEF\xBB\xBF")
             .unwrap_or(bytes)
@@ -83,18 +92,43 @@ pub fn read_project_bytes(path: &std::path::Path, bytes: &[u8]) -> Result<Interc
     Interchange::from_slice(bytes)
 }
 
-/// Whether File ▸ Import should hand `path` to the AE importer: an `.aep`, or
+/// Whether File ▸ Import should hand `path` to the AE importer: an AE project, or
 /// a file the export script wrote (`*.bae-interchange.json`).
 pub fn is_project_file(path: &std::path::Path) -> bool {
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().to_lowercase())
         .unwrap_or_default();
-    name.ends_with(".aep") || name.ends_with(FILE_SUFFIX)
+    is_ae_file(path) || name.ends_with(FILE_SUFFIX)
 }
 
 /// File extension of AE project files, read directly.
 pub const AEP_EXTENSION: &str = "aep";
+
+/// Of AE's XML projects: the same as text ([`aep::from_aepx`]).
+pub const AEPX_EXTENSION: &str = "aepx";
+
+/// Of AE's template projects: an `.aep` that is opened as a new project.
+pub const AET_EXTENSION: &str = "aet";
+
+/// The extensions of the files AE opens as a project.
+pub const AE_EXTENSIONS: [&str; 3] = [AEP_EXTENSION, AEPX_EXTENSION, AET_EXTENSION];
+
+/// Whether `path` is named like a project of AE's that can be saved to.
+pub fn is_ae_project_name(path: &std::path::Path) -> bool {
+    is_ae_file(path) && !has_extension(path, AET_EXTENSION)
+}
+
+/// Whether `path` is named like a file AE opens as a project.
+pub fn is_ae_file(path: &std::path::Path) -> bool {
+    AE_EXTENSIONS.iter().any(|e| has_extension(path, e))
+}
+
+/// Whether the name `path` ends in the extension `ext`, in whichever case.
+pub fn has_extension(path: &std::path::Path, ext: &str) -> bool {
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(ext))
+}
 
 /// File extension of interchange files (`<project>.bae-interchange.json`).
 pub const EXTENSION: &str = "json";

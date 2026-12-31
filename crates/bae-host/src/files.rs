@@ -137,17 +137,17 @@ pub fn open_error(path: &Path, error: &anyhow::Error) -> String {
     )
 }
 
-/// An After Effects project file.
+/// An After Effects project file (`.aep`, or `.aepx`: the same as XML), which
+/// is also a place to save one to.
 pub fn is_ae_project(path: &Path) -> bool {
-    path.extension()
-        .is_some_and(|e| e.eq_ignore_ascii_case(bae_interop_ae::AEP_EXTENSION))
-        && !path.is_dir()
+    bae_interop_ae::is_ae_project_name(path) && !path.is_dir()
 }
 
-/// An After Effects project, or a Motion Graphics template with one in it
-/// (opened only; never a place to save to).
+/// An After Effects project, one of its template projects (`.aet`), or a
+/// Motion Graphics template with a project in it (those two are opened only;
+/// never a place to save to).
 pub fn opens_as_ae(path: &Path) -> bool {
-    is_ae_project(path) || bae_interop_ae::mogrt::is_template(path)
+    bae_interop_ae::is_ae_file(path) && !path.is_dir() || bae_interop_ae::mogrt::is_template(path)
 }
 
 /// Where Save As writes `picked`: the outermost `.bae` project folder it lies

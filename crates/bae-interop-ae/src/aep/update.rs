@@ -1,7 +1,10 @@
 //! Three-way editing of RIFX. Only the two BAE projections are compared.
 //! The bytes being edited are always those of the original file.
-use super::{Chunk, Fields, footage_colors, format_error, is_aep, parse_chunks};
+use super::{
+    Chunk, Fields, footage_colors, format_error, from_aepx, is_aep, is_aepx, parse_chunks, to_aepx,
+};
 use crate::Error;
+use std::borrow::Cow;
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Write};
@@ -566,7 +569,8 @@ fn range_without(stream: &[u8]) -> Option<(f64, f64)> {
     Some((value.min(0.0), value.max(100.0)))
 }
 
-fn finish(out: &mut Vec<u8>, size: usize) -> Result<()> {
+/// Puts how long a list is into its first bytes, at `size`, now that it is all in `out`.
+pub(super) fn finish(out: &mut Vec<u8>, size: usize) -> Result<()> {
     let len =
         u32::try_from(out.len() - size - 4).map_err(|_| format_error("RIFX size exceeds 4 GiB"))?;
     out[size..size + 4].copy_from_slice(&len.to_be_bytes());
@@ -1281,6 +1285,8 @@ mod backups;
 /// Pass the bytes observed when opening the project for an in-place save: where that file
 /// is gone (deleted, moved, renamed), the project is written there again, as After Effects
 /// 26.2.1 does, and those bytes are the backup. The folder is left as it was if it fails.
+///
+/// Both are the bytes of an `.aep`; a file named `.aepx` gets them as XML ([`to_aepx`]).
 pub fn save_aep(path: &Path, bytes: &[u8], expected: Option<&[u8]>) -> io::Result<Option<PathBuf>> {
     save_at(path, bytes, expected, false)
 }
@@ -1296,7 +1302,14 @@ fn save_at(
     expected: Option<&[u8]>,
     copy: bool,
 ) -> io::Result<Option<PathBuf>> {
-    body(bytes).map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e))?;
+    let invalid = |e| io::Error::new(io::ErrorKind::InvalidData, e);
+    body(bytes).map_err(invalid)?;
+    // As the file has it.
+    let written = |bytes| match crate::has_extension(path, crate::AEPX_EXTENSION) {
+        true => to_aepx(bytes).map(Cow::Owned).map_err(invalid),
+        false => Ok(Cow::Borrowed(bytes)),
+    };
+    let bytes = &*written(bytes)?;
     let stamp = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_err(io::Error::other)?
@@ -1319,13 +1332,16 @@ fn save_at(
                     return Err(io::ErrorKind::PermissionDenied.into());
                 }
                 let old = fs::read(path)?;
-                if expected.is_some_and(|original| original != old) {
+                let is_same = |original: &[u8]| {
+                    original == old || from_aepx(&old).is_ok_and(|old| original == old)
+                };
+                if expected.is_some_and(|original| !is_same(original)) {
                     return Err(io::Error::new(
                         io::ErrorKind::AlreadyExists,
                         "the project changed on disk",
                     ));
                 }
-                if !is_aep(&old) {
+                if !is_aep(&old) && !is_aepx(&old) {
                     return Err(io::Error::other("the destination is not an AE project"));
                 }
                 let backup = back_up(&old)?;
@@ -1339,7 +1355,8 @@ fn save_at(
                 Ok(Some(backup.keep(path)))
             }
             Err(e) if e.kind() == io::ErrorKind::NotFound => {
-                let saved = expected.map(back_up).transpose()?;
+                let was = expected.map(written).transpose()?;
+                let saved = was.as_deref().map(back_up).transpose()?;
                 // A concurrent creator must never be overwritten without a backup.
                 let written = match fs::hard_link(&temp, path) {
                     // exFAT and many shares have no links.

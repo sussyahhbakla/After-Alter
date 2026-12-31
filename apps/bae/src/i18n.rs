@@ -487,6 +487,14 @@ const ZH: &[(&str, &str)] = &[
     ("Opening project...", "正在打开项目..."),
     ("After Effects Project (.aep)", "After Effects 项目 (.aep)"),
     (
+        "After Effects Project (.aep, .aepx, .aet)",
+        "After Effects 项目 (.aep、.aepx、.aet)",
+    ),
+    (
+        "After Effects XML Project (.aepx)",
+        "After Effects XML 项目 (.aepx)",
+    ),
+    (
         "After Effects 25.x Project (.aep)",
         "After Effects 25.x 项目 (.aep)",
     ),
@@ -981,6 +989,8 @@ mod tests {
                 "BAE Project (.bae, .baez, project.json)",
                 "All Acceptable Files",
                 "After Effects Project (.aep)",
+                "After Effects Project (.aep, .aepx, .aet)",
+                "After Effects XML Project (.aepx)",
                 "Motion Graphics Template (.mogrt)",
                 "The template’s project was unpacked to “{folder}”.",
                 "Opening project...",

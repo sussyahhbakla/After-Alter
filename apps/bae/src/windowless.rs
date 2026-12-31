@@ -160,15 +160,13 @@ impl Projects {
     fn is_open(&self, project: &Project, ae: Option<AepSource>) {
         let location = project.location();
         bae_model::asset::project_is_at(location.map(bae_model::asset::Place::of));
-        let (converted, file) = match &ae {
-            Some(source) => (source.converted().is_some(), Some(source.path())),
-            None => (false, location),
-        };
-        // One of an older After Effects has no file of its own yet.
-        let file = file.filter(|_| !converted);
+        let converted = ae.as_ref().is_some_and(|s| s.converted().is_some());
+        // One of an older After Effects, or from a template, has no file of its own yet.
+        let new = ae.as_ref().filter(|s| s.is_new());
+        let file = ae.as_ref().map(AepSource::path).or(location);
+        let file = file.filter(|_| new.is_none());
         self.desktop.project_file().set(file.map(Path::to_owned));
-        let name = ae.as_ref().filter(|_| converted);
-        let name = name.map(|s| PathBuf::from(format!("{}.aep", s.converted_name())));
+        let name = new.map(|s| PathBuf::from(format!("{}.aep", s.new_name())));
         self.desktop.project_file().set_name(name);
         self.frames.set_project(project);
         self.open.lock().unwrap().ae = ae;

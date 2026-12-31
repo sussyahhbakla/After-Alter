@@ -83,6 +83,7 @@ mod trackers;
 mod update;
 mod verify;
 mod versions;
+mod xml;
 use crate::import::{sanitize, unique_name};
 use crate::mapping::mesh;
 use crate::names;
@@ -105,6 +106,7 @@ pub use queue::{QueueChange, reconcile_render_queue, with_original_queue};
 pub use update::{back_up_aep, mended, patch, save_aep, save_aep_copy};
 pub use verify::{Missing, ReadBack, missing};
 pub use versions::{Newer, NotThere, Older, current, for_older, older};
+pub use xml::{from_aepx, is_aepx, to_aepx};
 
 /// AE's internal blend modes (the SDK's `PF_TransferMode`), as interchange tokens.
 const BLEND_MODES: &[(u8, &str)] = &[

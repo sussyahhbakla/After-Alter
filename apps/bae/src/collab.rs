@@ -65,9 +65,7 @@ pub fn is_command(id: &str) -> bool {
 /// After Effects project is edited by one person at a time. By name: no disk
 /// access (it may be on a NAS that stopped answering, #1056).
 pub fn is_team_project(location: &Path) -> bool {
-    !location
-        .extension()
-        .is_some_and(|x| x.eq_ignore_ascii_case(bae_interop_ae::AEP_EXTENSION))
+    !bae_interop_ae::is_ae_project_name(location)
 }
 
 /// The open project joins the others editing it ([`is_team_project`])

@@ -96,7 +96,7 @@ pub fn recovered(path: &Path) -> Option<Recovered> {
         Some((name, tag)) if !beside && is_tag(tag) => name,
         _ => name,
     };
-    let name = [".aep", ".baez", " (recovered)", "（恢复）"]
+    let name = [".aep", ".aepx", ".baez", " (recovered)", "（恢复）"]
         .iter()
         .find_map(|end| name.strip_suffix(end))
         .unwrap_or(name);
@@ -193,6 +193,7 @@ mod tests {
         for (file, name) in [
             ("Spot auto-save 12.bae", "Spot"),
             ("Film.aep auto-save 1.bae", "Film"),
+            ("Film.aepx auto-save 1.bae", "Film"),
             ("Film.baez crash recovery.bae", "Film"),
             ("Film crash recovery 2.bae", "Film"),
         ] {

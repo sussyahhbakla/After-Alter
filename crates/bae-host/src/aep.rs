@@ -18,6 +18,8 @@ pub struct AepSource {
     model: Interchange,
     /// The After Effects before 26 the file is of ("18.4"), until it is saved.
     older: Option<String>,
+    /// The file is a template (`.aet`), until the project is saved to one of its own.
+    template: bool,
     /// Only for an explicit Save As 25.x in this session. Keep the 26 edit
     /// baseline above so a subsequent Save As 26 still has the full project.
     saved_25: Option<OlderFile>,
@@ -53,10 +55,21 @@ impl AepSource {
         self.older.as_deref()
     }
 
-    /// What a converted project is called, as in After Effects: "Film (converted)".
-    pub fn converted_name(&self) -> String {
-        let stem = self.path.file_stem().unwrap_or_default();
-        tr("{name} (converted)").replace("{name}", &stem.to_string_lossy())
+    /// Whether the project has no file of its own yet: the one it was opened from is of an
+    /// older After Effects ([`AepSource::converted`]), or a template, which is there to
+    /// begin other projects with.
+    pub fn is_new(&self) -> bool {
+        self.older.is_some() || self.template
+    }
+
+    /// What a project without a file is called ([`AepSource::is_new`]): a converted one as
+    /// in After Effects, "Film (converted)", one from a template like that.
+    pub fn new_name(&self) -> String {
+        let stem = self.path.file_stem().unwrap_or_default().to_string_lossy();
+        match self.converted() {
+            Some(_) => tr("{name} (converted)").replace("{name}", &stem),
+            None => stem.into_owned(),
+        }
     }
 
     /// Whether `path` is in the folder of the project's file.
@@ -125,6 +138,7 @@ pub fn load_ae(path: &Path, effects: EffectLookup<'_>) -> anyhow::Result<(Opened
     let path = unpacked.as_deref().unwrap_or(path);
     let context = || path.display().to_string();
     let bytes = std::fs::read(path).with_context(context)?;
+    let bytes = bae_interop_ae::as_aep(bytes).with_context(context)?;
     let input = bae_interop_ae::read_project_bytes(path, &bytes).with_context(context)?;
     let mut project = Project::new();
     let report = bae_interop_ae::open_document_into(&input, path, &mut project.stage, effects)
@@ -139,6 +153,7 @@ pub fn load_ae(path: &Path, effects: EffectLookup<'_>) -> anyhow::Result<(Opened
     let source = AepSource {
         path: path.to_owned(),
         older: aep::older(&bytes),
+        template: bae_interop_ae::has_extension(path, bae_interop_ae::AET_EXTENSION),
         saved_25: None,
         found: aep::FoundFootage::of(&input, &model),
         bytes,
@@ -488,6 +503,7 @@ fn commit_aep(
         bytes: made.bytes,
         model: made.model,
         older: None,
+        template: false,
         saved_25,
         found: match source {
             Some(source) if source.is_beside(path) => source.found.clone(),
@@ -1941,6 +1957,7 @@ mod tests {
                 .unwrap();
             let source = AepSource {
                 older: None,
+                template: false,
                 saved_25: None,
                 found: Default::default(),
                 path: file,

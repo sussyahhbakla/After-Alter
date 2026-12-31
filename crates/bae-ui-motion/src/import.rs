@@ -108,13 +108,10 @@ pub(crate) fn drop_on_panel(ui: &egui::Ui, cx: &mut PanelContext<'_>) {
     }
 }
 
-/// An After Effects project file (`.aep`), which a drop outside the Project
-/// panel opens.
+/// An After Effects project file (`.aep`, `.aepx`, `.aet`), which a drop outside
+/// the Project panel opens.
 pub fn is_aep(path: &std::path::Path) -> bool {
-    path.is_file()
-        && path
-            .extension()
-            .is_some_and(|e| e.eq_ignore_ascii_case(bae_interop_ae::AEP_EXTENSION))
+    path.is_file() && bae_interop_ae::is_ae_file(path)
 }
 
 /// A BAE project (a `.bae` folder or a `.baez` file), which a drop opens
@@ -300,7 +297,9 @@ fn finish_import(cx: &mut PanelContext<'_>, job: &decoder::ImportJob, mut probed
 
 /// The extensions of what File > Import takes beside pictures, films and sounds.
 pub fn other_extensions() -> impl Iterator<Item = &'static str> {
-    bae_import::other_extensions().chain([bae_interop_ae::AEP_EXTENSION, "svg"])
+    (bae_import::other_extensions())
+        .chain(bae_interop_ae::AE_EXTENSIONS)
+        .chain(["svg"])
 }
 
 /// Where File > Import puts the items: the folder selected in the Project

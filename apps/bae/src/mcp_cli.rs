@@ -101,7 +101,7 @@ impl AppModule for McpCliModule {
                 Arg::new("project")
                     .value_name("PROJECT")
                     .value_parser(clap::value_parser!(PathBuf))
-                    .help("The project: .bae, .baez or .aep (omitted: an unsaved, empty project)"),
+                    .help("The project: .bae, .baez, .aep or .aepx (omitted: an unsaved, empty project)"),
             )
             .arg(
                 Arg::new("create")

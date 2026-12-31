@@ -13,4 +13,4 @@ Keywords=animation;compositing;motion;video;After Effects;
 Keywords[zh_CN]=动画;合成;动效;视频;After Effects;
 StartupWMClass=bae
 StartupNotify=true
-MimeType=application/x-bae-project;application/x-bae-package;application/x-after-effects-project;
+MimeType=application/x-bae-project;application/x-bae-package;application/x-after-effects-project;application/x-after-effects-project+xml;

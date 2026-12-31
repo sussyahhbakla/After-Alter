@@ -175,7 +175,7 @@ mod tests {
         for ext in [
             "png", "jpg", "tif", "exr", "webp", "psd", "mpg", "vob", "flv", "dv", "ac3", "ape",
             "w64", "caf", "ogv", "amr", "dts", "fbx", "obj", "glb", "gltf", "json", "csv", "tsv",
-            "mgjson", "ai", "pdf", "aep",
+            "mgjson", "ai", "pdf", "aep", "aepx",
         ] {
             assert!(all.iter().any(|e| e == ext), "{ext} in {all:?}");
         }

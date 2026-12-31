@@ -782,10 +782,11 @@ impl Document {
     }
 
     /// Active file or project folder. Untitled projects have no location, nor
-    /// has one of an older After Effects ([`Document::converted`]) or one opened
-    /// from a copy ([`Document::recovered`]) until it is saved.
+    /// has one of an older After Effects ([`Document::converted`]), one begun with a
+    /// template of its (`.aet`) or one opened from a copy ([`Document::recovered`])
+    /// until it is saved.
     pub fn location(&self) -> Option<&Path> {
-        if self.converted().is_some() || self.recovered.is_some() {
+        if self.is_new_from_ae() || self.recovered.is_some() {
             return None;
         }
         self.origin().or_else(|| self.project.location())
@@ -815,7 +816,7 @@ impl Document {
     /// Tells the panels and scripts where the project is and what it is called.
     pub fn tell(&self, file: &bae_ui::files::ProjectFile) {
         file.set(self.location().map(Path::to_owned));
-        let unsaved = self.converted().is_some() || self.recovered.is_some();
+        let unsaved = self.is_new_from_ae() || self.recovered.is_some();
         let name = unsaved.then(|| self.save_name().0);
         file.set_name(name.map(PathBuf::from));
     }
@@ -825,6 +826,12 @@ impl Document {
     /// changed, and is saved to another file (Save asks for one).
     pub fn converted(&self) -> Option<&str> {
         self.aep.as_ref()?.converted()
+    }
+
+    /// The project was opened from a file of After Effects that is not its own
+    /// ([`AepSource::is_new`]).
+    fn is_new_from_ae(&self) -> bool {
+        self.aep.as_ref().is_some_and(|source| source.is_new())
     }
 
     /// A top-level field of `project.json` that is not project data (e.g. the
@@ -1054,10 +1061,10 @@ impl Document {
 
     /// Project name: the file name (the `.aep` it was opened from until it is
     /// saved), or "Untitled Project". One of an older After Effects says that it
-    /// is converted, as there.
+    /// is converted, as there; one from a template (`.aet`) is called like that.
     pub fn display_name(&self) -> String {
-        if let Some(source) = self.aep.as_ref().filter(|s| s.converted().is_some()) {
-            return source.converted_name();
+        if let Some(source) = self.aep.as_ref().filter(|s| s.is_new()) {
+            return source.new_name();
         }
         if let Some(from) = &self.recovered {
             return tr("{name} (recovered)").replace("{name}", &from.name);
@@ -1072,7 +1079,7 @@ impl Document {
     pub fn save_name(&self) -> (String, Option<&Path>) {
         let mut name = self.display_name();
         if self.location().is_none() {
-            let own = self.converted().map_or("bae", |_| "aep");
+            let own = if self.is_new_from_ae() { "aep" } else { "bae" };
             name = format!("{name}.{own}");
         }
         let recovered = self.recovered.as_ref().and_then(|r| r.dir.as_deref());

@@ -54,7 +54,7 @@
 | Save | 131080 | `file.save` |  | Ctrl+S | Cmd+S | B | ✅ |
 | Save As ▸ Save As... | 21889025 | `file.save_as` |  | Ctrl+Shift+S | Cmd+Shift+S | B | ✅ |
 | Save As ▸ Save a Copy... | 21889026 | `file.save_a_copy` |  |  |  | B | ✅ |
-| Save As ▸ Save a Copy As XML... | 21889027 | `motion.file.save_a_copy_as_xml` |  |  |  | B | Ⓐ |
+| Save As ▸ Save a Copy As XML... | 21889027 | `file.save_a_copy` | `{"for":"xml"}` |  |  | B | ✅ |
 | Save As ▸ Save a Copy As 25.x... | 21889028 | `file.save_a_copy` | `{"for":"25.x"}` |  |  | B | ◐ |
 | Save As ▸ Save a Copy As 24.x... | 21889029 | `file.save_a_copy` | `{"for":"24.x"}` |  |  | B | ◐ |
 | Save As ▸ Save a Copy As 23.x... | 4294967295 | `file.save_a_copy` | `{"for":"23.x"}` |  |  | B | ◐ |

@@ -23,10 +23,10 @@ pub(crate) fn import(cx: &mut PanelContext<'_>) {
         filters: vec![
             (
                 tr("After Effects Project").to_owned(),
-                vec![
-                    bae_interop_ae::AEP_EXTENSION.to_owned(),
-                    bae_interop_ae::EXTENSION.to_owned(),
-                ],
+                (bae_interop_ae::AE_EXTENSIONS.into_iter())
+                    .chain([bae_interop_ae::EXTENSION])
+                    .map(str::to_owned)
+                    .collect(),
             ),
             (
                 tr("BAE Interchange File").to_owned(),

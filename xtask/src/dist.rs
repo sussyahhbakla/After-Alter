@@ -1453,7 +1453,7 @@ mod tests {
         assert!(entry.contains("Comment[zh_CN]="), "{entry}");
         let types = user.join("prefix/share/mime/packages/io.github.felixdad.bae.xml");
         let types = fs::read_to_string(types).unwrap();
-        for ending in ["*.bae\"", "*.baez\"", "*.aep\""] {
+        for ending in ["*.bae\"", "*.baez\"", "*.aep\"", "*.aepx\"", "*.aet\""] {
             assert!(types.contains(ending), "{ending}");
         }
         let kinds = entry.lines().find_map(|l| l.strip_prefix("MimeType="));

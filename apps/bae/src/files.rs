@@ -10,8 +10,8 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use bae_interop_ae::AEP_EXTENSION;
 use bae_interop_ae::aep::Older;
+use bae_interop_ae::{AEP_EXTENSION, AEPX_EXTENSION};
 use bae_ui::Invocation;
 use bae_ui::action::ids;
 
@@ -672,13 +672,13 @@ pub fn run(
         }
         ids::SAVE => save(doc, dialogs),
         ids::SAVE_AS => save_as(doc, dialogs),
-        ids::SAVE_A_COPY => match inv.params.get("for").map(|v| v.as_str()) {
-            None => save_a_copy(doc, dialogs, None),
-            Some(version) => {
-                let older = version.and_then(Older::named);
-                save_a_copy(doc, dialogs, Some(older?))
-            }
-        },
+        ids::SAVE_A_COPY => {
+            let copy = match inv.params.get("for") {
+                None => CopyFor::Any,
+                Some(what) => CopyFor::named(what.as_str()?)?,
+            };
+            save_a_copy(doc, dialogs, copy)
+        }
         ids::INCREMENT_AND_SAVE => increment_and_save(doc, dialogs),
         ids::REVERT => revert(doc, dialogs),
         _ => return None,
@@ -1090,31 +1090,64 @@ fn save_picked_as(
     }
 }
 
+/// What a copy of the project is for (Save As ▸ Save a Copy …).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum CopyFor {
+    /// Save a Copy: whichever kind of project the name asks for, BAE's at first.
+    Any,
+    /// Save a Copy As XML: a project of After Effects as text (`.aepx`).
+    Xml,
+    /// Save a Copy As 25.x and so on.
+    Older(Older),
+}
+
+impl CopyFor {
+    /// The one the command's `for` names; `None`: there is no such.
+    fn named(name: &str) -> Option<Self> {
+        match name {
+            "xml" => Some(Self::Xml),
+            version => Older::named(version).map(Self::Older),
+        }
+    }
+
+    /// The name offered for the copy of the project called `name`.
+    fn name(self, name: &str) -> String {
+        let stem = Path::new(name).file_stem().unwrap_or_default();
+        let stem = format!("{} {}", stem.to_string_lossy(), tr("copy"));
+        match self {
+            Self::Any => format!("{stem}.bae"),
+            Self::Xml => format!("{stem}.{AEPX_EXTENSION}"),
+            Self::Older(older) => format!("{stem} {}.{AEP_EXTENSION}", older.name()),
+        }
+    }
+
+    /// Where the copy goes when the user named `picked`.
+    fn target(self, picked: PathBuf) -> PathBuf {
+        // (`with_extension` would take ".x" for the name's own.)
+        let with = |ext| PathBuf::from(format!("{}.{ext}", picked.display()));
+        match self {
+            Self::Any => save_target(&with_project_extension(picked)),
+            Self::Xml if bae_interop_ae::has_extension(&picked, AEPX_EXTENSION) => picked,
+            Self::Xml => with(AEPX_EXTENSION),
+            Self::Older(_) if is_ae_project(&picked) => picked,
+            Self::Older(_) => with(AEP_EXTENSION),
+        }
+    }
+}
+
 /// Save a Copy: ask for a location and write the project there; the open
-/// project keeps its location and its unsaved state (AE). `older`: a copy for
-/// that After Effects (Save a Copy As 25.x).
+/// project keeps its location and its unsaved state (AE).
 pub fn save_a_copy(
     doc: &mut Document,
     dialogs: &mut dyn FileDialogs,
-    older: Option<Older>,
+    copy: CopyFor,
 ) -> FileOutcome {
     let location = doc.location().map(Path::to_owned);
     let (name, dir) = doc.save_name();
-    let stem = Path::new(&name).file_stem().unwrap_or_default();
-    let stem = format!("{} {}", stem.to_string_lossy(), tr("copy"));
-    let name = match older {
-        Some(older) => format!("{stem} {}.{AEP_EXTENSION}", older.name()),
-        None => format!("{stem}.bae"),
-    };
-    let Some(picked) = dialogs.pick_save_path(&name, dir) else {
+    let Some(picked) = dialogs.pick_save_path(&copy.name(&name), dir) else {
         return FileOutcome::Cancelled;
     };
-    let path = match older {
-        Some(_) if is_ae_project(&picked) => picked,
-        // (`with_extension` would take ".x" for the name's own.)
-        Some(_) => PathBuf::from(format!("{}.{AEP_EXTENSION}", picked.display())),
-        None => save_target(&with_project_extension(picked)),
-    };
+    let path = copy.target(picked);
     if location
         .as_deref()
         .is_some_and(|l| crate::document::same_path(l, &path))
@@ -1133,9 +1166,9 @@ pub fn save_a_copy(
         ));
         return FileOutcome::Failed;
     }
-    saved_to(doc, dialogs, &path, |doc| match older {
-        Some(older) => doc.save_older_copy(&path, older),
-        None => doc.save_a_copy(&path),
+    saved_to(doc, dialogs, &path, |doc| match copy {
+        CopyFor::Older(older) => doc.save_older_copy(&path, older),
+        CopyFor::Any | CopyFor::Xml => doc.save_a_copy(&path),
     })
 }
 
@@ -1338,10 +1371,14 @@ mod tests {
     }
 
     fn only_aep_backup(dir: &Path) -> PathBuf {
+        only_backup(dir, "aep")
+    }
+
+    fn only_backup(dir: &Path, kind: &str) -> PathBuf {
         fs::read_dir(dir.join(bae_ui::tr("BAE Backups")))
             .unwrap()
             .map(|entry| entry.unwrap().path())
-            .find(|path| path.extension().is_some_and(|ext| ext == "aep"))
+            .find(|path| path.extension().is_some_and(|ext| ext == kind))
             .unwrap()
     }
 
@@ -1391,6 +1428,102 @@ mod tests {
         assert_eq!(doc.origin(), Some(project.as_path()));
         assert_eq!(doc.location(), Some(project.as_path()));
         assert!(has(&doc, "/Template"));
+        assert_eq!(cmd(&mut doc, &mut d, ids::SAVE), FileOutcome::Saved);
+        assert_eq!(fs::read(&template).unwrap(), bytes);
+        assert!(!is_ae_project(&template) && opens_as_ae(&template));
+    }
+
+    /// A project as XML (`.aepx`) is one like any other: Save writes XML again, Save As goes
+    /// from either to the other, and Save a Copy As XML makes one of any.
+    #[test]
+    fn an_xml_project_opens_and_saves_as_one() {
+        use bae_interop_ae::aep::{from_aepx, is_aep, is_aepx, to_aepx};
+        let dir = tempfile::tempdir().unwrap();
+        let aep = dir.path().join("Binary.aep");
+        aep_fixture("t1", &aep);
+        let whole = fs::read(&aep).unwrap();
+        let xml = dir.path().join("Film.aepx");
+        let written = to_aepx(&whole).unwrap();
+        fs::write(&xml, &written).unwrap();
+
+        let mut doc = Document::new(None);
+        let mut d = Script::default();
+        d.open.push_back(Some(xml.clone()));
+        assert_eq!(
+            cmd(&mut doc, &mut d, ids::OPEN_PROJECT),
+            FileOutcome::Replaced
+        );
+        assert!(has(&doc, "/Top_Folder/Main_Comp") && !doc.is_dirty());
+        assert_eq!(doc.location(), Some(xml.as_path()));
+        assert_eq!(doc.display_name(), "Film.aepx");
+
+        edit(&mut doc, "/Another");
+        assert_eq!(cmd(&mut doc, &mut d, ids::SAVE), FileOutcome::Saved);
+        assert!(
+            d.suggested.is_empty() && d.errors.is_empty(),
+            "{:?}",
+            d.errors
+        );
+        let saved = fs::read(&xml).unwrap();
+        assert!(is_aepx(&saved) && saved != written);
+        let backup = only_backup(dir.path(), "aepx");
+        assert_eq!(fs::read(backup).unwrap(), written);
+        // Somebody else saved it meanwhile: not over that.
+        fs::write(&xml, &written).unwrap();
+        edit(&mut doc, "/One_More");
+        assert_eq!(cmd(&mut doc, &mut d, ids::SAVE), FileOutcome::Failed);
+        assert_eq!((d.errors.len(), fs::read(&xml).unwrap()), (1, written));
+
+        let other = dir.path().join("Other.aep");
+        d.save.push_back(Some(other.clone()));
+        assert_eq!(cmd(&mut doc, &mut d, ids::SAVE_AS), FileOutcome::Saved);
+        assert_eq!(d.suggested, ["Film.aepx"]);
+        let binary = fs::read(&other).unwrap();
+        assert!(is_aep(&binary));
+
+        // The name gets its extension, and the open project stays where it is.
+        d.save.push_back(Some(dir.path().join("Sent 1.2")));
+        let as_xml = Invocation::with_params(ids::SAVE_A_COPY, serde_json::json!({"for": "xml"}));
+        assert_eq!(
+            run(&mut doc, &mut d, &as_xml, None),
+            Some(FileOutcome::Saved)
+        );
+        assert_eq!(d.suggested.last().unwrap(), "Other copy.aepx");
+        let copy = fs::read(dir.path().join("Sent 1.2.aepx")).unwrap();
+        assert!(is_aepx(&copy));
+        assert_eq!(from_aepx(&copy).unwrap(), binary);
+        assert_eq!(doc.location(), Some(other.as_path()));
+        let mut again = Document::new(None);
+        again.open(&dir.path().join("Sent 1.2.aepx")).unwrap();
+        assert!(has(&again, "/Another") && has(&again, "/One_More"));
+    }
+
+    /// A template project (`.aet`) is there to begin others with: it opens as a new project
+    /// called like it, and Save asks for a file.
+    #[test]
+    fn a_template_project_opens_as_a_new_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let template = dir.path().join("Titles.aet");
+        aep_fixture("t1", &template);
+        let bytes = fs::read(&template).unwrap();
+        let mut doc = Document::new(None);
+        let mut d = Script::default();
+        d.open.push_back(Some(template.clone()));
+        assert_eq!(
+            cmd(&mut doc, &mut d, ids::OPEN_PROJECT),
+            FileOutcome::Replaced
+        );
+        assert!(has(&doc, "/Top_Folder/Main_Comp") && !doc.is_dirty());
+        assert_eq!((doc.location(), doc.converted()), (None, None));
+        assert_eq!(doc.display_name(), "Titles");
+        let film = dir.path().join("Film.aep");
+        d.save.push_back(Some(film.clone()));
+        assert_eq!(cmd(&mut doc, &mut d, ids::SAVE), FileOutcome::Saved);
+        assert_eq!(d.suggested, ["Titles.aep"]);
+        assert_eq!(d.save_dirs, [Some(dir.path().to_owned())]);
+        assert_eq!(doc.location(), Some(film.as_path()));
+        assert_eq!(doc.display_name(), "Film.aep");
+        assert!(!doc.is_dirty() && d.errors.is_empty());
         assert_eq!(cmd(&mut doc, &mut d, ids::SAVE), FileOutcome::Saved);
         assert_eq!(fs::read(&template).unwrap(), bytes);
         assert!(!is_ae_project(&template) && opens_as_ae(&template));

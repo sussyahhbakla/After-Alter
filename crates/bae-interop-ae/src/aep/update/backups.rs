@@ -1,7 +1,6 @@
 //! An exact backup first, then (only once the save succeeded) retention.
 use super::write_new;
 use serde::{Deserialize, Serialize};
-use std::ffi::OsStr;
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, Write};
 use std::path::{Path, PathBuf};
@@ -34,7 +33,7 @@ impl Backup {
                 } else {
                     format!("{date} ({n})")
                 };
-                let path = name(&folder, stem, &stamp);
+                let path = name(&folder, project, &stamp);
                 match write_new(&path, old) {
                     Ok(()) => {
                         return Ok(Self {
@@ -59,7 +58,7 @@ impl Backup {
         }
         // Same as before on a share that allows files but no subdirectories.
         let mut file = stem.to_owned();
-        file.push(format!(" BAE 备份 {micros}.aep"));
+        file.push(format!(" BAE 备份 {micros}.{}", kind(project)));
         let path = project.with_file_name(file);
         write_new(&path, old)?;
         Ok(Self {
@@ -93,9 +92,17 @@ impl Drop for Backup {
     }
 }
 
-fn name(folder: &Path, stem: &OsStr, stamp: &str) -> PathBuf {
-    let mut file = stem.to_owned();
-    file.push(format!(" {stamp}.aep"));
+/// The extension of the copies of `project`: they are the same kind of file.
+fn kind(project: &Path) -> &'static str {
+    match crate::has_extension(project, crate::AEPX_EXTENSION) {
+        true => crate::AEPX_EXTENSION,
+        false => crate::AEP_EXTENSION,
+    }
+}
+
+fn name(folder: &Path, project: &Path, stamp: &str) -> PathBuf {
+    let mut file = project.file_stem().unwrap_or_default().to_owned();
+    file.push(format!(" {stamp}.{}", kind(project)));
     folder.join(file)
 }
 
@@ -163,7 +170,7 @@ fn rotate(project: &Path, saved: &Path, stamp: String) -> io::Result<()> {
     if entries.len() > 11 {
         let old = entries.remove(1);
         if valid(&old.stamp) && !entries.iter().any(|e| e.stamp == old.stamp) {
-            let path = name(folder, project.file_stem().unwrap(), &old.stamp);
+            let path = name(folder, project, &old.stamp);
             if let Ok(m) = fs::symlink_metadata(&path)
                 && m.is_file()
                 && m.len() == old.size

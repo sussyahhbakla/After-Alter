@@ -17,6 +17,18 @@
   <mime-type type="application/x-after-effects-project">
     <comment>After Effects project</comment>
     <comment xml:lang="zh_CN">After Effects 项目</comment>
+    <magic priority="60">
+      <match type="string" offset="0" value="RIFX">
+        <match type="string" offset="8" value="Egg!"/>
+      </match>
+    </magic>
     <glob pattern="*.aep"/>
+    <glob pattern="*.aet"/>
+  </mime-type>
+  <mime-type type="application/x-after-effects-project+xml">
+    <comment>After Effects XML project</comment>
+    <comment xml:lang="zh_CN">After Effects XML 项目</comment>
+    <sub-class-of type="application/xml"/>
+    <glob pattern="*.aepx"/>
   </mime-type>
 </mime-info>
