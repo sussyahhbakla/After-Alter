@@ -134,6 +134,10 @@ pub const ZH: &[(&str, &str)] = &[
         "导入 HEIC 和 HEIF 照片需要带有 HEVC 解码器的 libheif。请安装后重新导入。CachyOS、Arch：sudo pacman -S libheif。Ubuntu、Debian：sudo apt install libheif1 libheif-plugin-libde265。Fedora：RPM Fusion 的 libheif-freeworld。",
     ),
     (
+        "AVIF photos with transparency, and very large ones, need libheif with a decoder for AV1. Install it and import again. CachyOS, Arch: sudo pacman -S libheif. Ubuntu, Debian: sudo apt install libheif1 libheif-plugin-aomdec. Fedora: sudo dnf install libheif.",
+        "导入带透明度的 AVIF 照片和特别大的 AVIF 照片需要带有 AV1 解码器的 libheif。请安装后重新导入。CachyOS、Arch：sudo pacman -S libheif。Ubuntu、Debian：sudo apt install libheif1 libheif-plugin-aomdec。Fedora：sudo dnf install libheif。",
+    ),
+    (
         "Cannot read HEIC or HEIF. Check the file or convert the image to PNG.",
         "读不了 HEIC 或 HEIF。请检查文件，或将照片转为 PNG。",
     ),

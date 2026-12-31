@@ -18,6 +18,9 @@ use crate::{AlphaMode, ColorInfo, PixelFormat};
 /// What is said where the library is missing: English, for the import's table.
 pub(crate) const MISSING: &str = "HEIC and HEIF photos need libheif with a decoder for HEVC. Install it and import again. CachyOS, Arch: sudo pacman -S libheif. Ubuntu, Debian: sudo apt install libheif1 libheif-plugin-libde265. Fedora: libheif-freeworld of RPM Fusion.";
 
+/// The same for AVIF photos that nothing else can read whole.
+pub(crate) const MISSING_AVIF: &str = "AVIF photos with transparency, and very large ones, need libheif with a decoder for AV1. Install it and import again. CachyOS, Arch: sudo pacman -S libheif. Ubuntu, Debian: sudo apt install libheif1 libheif-plugin-aomdec. Fedora: sudo dnf install libheif.";
+
 type Ptr = *mut c_void;
 
 /// `heif_error`: 0 is none.

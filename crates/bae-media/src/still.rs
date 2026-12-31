@@ -110,7 +110,7 @@ impl MediaSource for StillSource {
             }
             StillCodec::AvifComponent => {
                 return crate::component::Movies
-                    .open(path)?
+                    .open_as(path, true)?
                     .decode_cpu(&FrameRequest::new(0));
             }
             StillCodec::Png => decode_png(path)?,
