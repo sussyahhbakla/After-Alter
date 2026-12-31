@@ -44,6 +44,8 @@ mod mac_panels;
 mod mac_quit;
 pub(crate) mod menu;
 mod native_menus;
+#[cfg(target_os = "linux")]
+pub(crate) mod no_start_linux;
 mod numpad;
 #[cfg(target_os = "macos")]
 mod open_documents;
@@ -157,7 +159,18 @@ pub(crate) const GPU_GONE_KEPT: &str = "The graphics driver stopped. A copy of w
 pub(crate) const GPU_GONE_NOT_KEPT: &str = "The graphics driver stopped, and BAE has to end. What was changed since the project was last saved could not be kept: {why}";
 pub(crate) const GPU_GONE: &str = "The graphics driver stopped, and BAE has to end.";
 /// BAE does not start.
-pub(crate) const NO_CARD: &str = "BAE found no graphics card it can use and cannot start. Update the graphics driver, or restart the computer.";
+pub(crate) const NO_CARD: &str = if cfg!(target_os = "linux") {
+    // (The packages of Arch, and of what is made from it.)
+    "BAE found no graphics card it can use and cannot start. Its Vulkan driver has to be installed: vulkan-radeon (AMD), vulkan-intel (Intel) or nvidia-utils (NVIDIA). Where it is, restart the computer: after an update it may not work before. Without a graphics card vulkan-swrast draws, which is much slower."
+} else {
+    "BAE found no graphics card it can use and cannot start. Update the graphics driver, or restart the computer."
+};
+/// It starts, with a card made of software.
+pub(crate) const SOFTWARE_CARD: &str = if cfg!(target_os = "linux") {
+    "BAE found no graphics card it can use: the processor draws, which is much slower. If this computer has one, install its Vulkan driver: vulkan-radeon (AMD), vulkan-intel (Intel) or nvidia-utils (NVIDIA)."
+} else {
+    "BAE found no graphics card it can use: the processor draws, which is much slower. If this computer has one, update its driver."
+};
 /// Windows' software card is old, and draws most layer styles wrong (`bae_gpu::software_card`).
 pub(crate) const STYLES_LACK: &str = "No graphics card: some layer styles are not drawn.";
 /// Other programs have the graphics card's memory, and BAE gave some back for them.
@@ -256,6 +269,11 @@ impl AppModule for ShellModule {
                 }
             }
         });
+        // No command opens a page of Preferences that is not there.
+        let variants = app.registry::<bae_ui::CommandVariant>();
+        for page in crate::updates::PAGES_OUT {
+            variants.unregister(&format!("{}.{page}", bae_ui::settings::ACTION));
+        }
     }
 }
 
@@ -405,7 +423,7 @@ fn end_as_it_is(reason: &str) -> ! {
 
 /// [`last_words`] of a crash.
 #[cfg(windows)]
-fn farewell(outcomes: &[crash::EmergencyOutcome]) {
+fn farewell(_: &str, outcomes: &[crash::EmergencyOutcome]) {
     win_stuck::say(&last_words(outcomes));
 }
 
@@ -507,6 +525,13 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     crate::i18n::init_from_env();
     let dirs = app.resource::<AppDirs>().cloned();
 
+    #[cfg(target_os = "linux")]
+    if global.smoke_test.is_none() {
+        no_start_linux::begins();
+        // (For what is said before the window comes.)
+        crate::i18n::apply_setting(prefs.current().str(bae_prefs::keys::LANGUAGE));
+    }
+
     // One GUI per user, except for smoke tests (CI, or next to a running instance).
     let mut instance = match (&dirs, global.smoke_test) {
         (Some(dirs), None) => match SingleInstance::acquire(&dirs.state, INSTANCE) {
@@ -524,6 +549,13 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
                     });
                 return match forwarded {
                     Ok(()) => ExitCode::SUCCESS,
+                    #[cfg(target_os = "linux")]
+                    Err(error) => {
+                        tracing::error!("the BAE that runs does not answer: {error}");
+                        no_start_linux::other_is_silent(pid);
+                        ExitCode::FAILURE
+                    }
+                    #[cfg(not(target_os = "linux"))]
                     Err(error) => {
                         let pid = pid.map(|p| format!(" (pid {p})")).unwrap_or_default();
                         eprintln!(
@@ -552,6 +584,11 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         Ok(event_loop) => event_loop,
         Err(error) => {
             tracing::error!("cannot create the event loop: {error}");
+            #[cfg(target_os = "linux")]
+            if global.smoke_test.is_none() {
+                no_start_linux::no_window(&error.to_string());
+                return ExitCode::FAILURE;
+            }
             eprintln!(
                 "{}: cannot open a window: {error}",
                 bae_platform::BINARY_NAME
@@ -575,7 +612,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     // Whether this version is new, waits for a newer one, or has to make room for the old one
     // again: before there is a window. (Not another BAE beside the one that runs.)
     let updates = match (&dirs, &instance) {
-        (Some(dirs), Some(_)) => {
+        (Some(dirs), Some(_)) if bae_platform::SELF_UPDATE => {
             let proxy = std::sync::Mutex::new(proxy.clone());
             let changed = move || drop(proxy.lock().unwrap().send_event(UserEvent::Updates));
             match crate::updates::Updates::start(
@@ -668,7 +705,9 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     // `bae <project>`: open it now. One project at a time, like AE.
     let mut startup_error = None;
     let settings = prefs.current();
-    let startup = global.open.first().map(|p| p.as_path()).or_else(|| {
+    // (A preset, a plug-in or footage comes in once the window is there.)
+    let given_project = (global.open.iter()).find(|p| is_project(p) || !p.is_file());
+    let startup = given_project.map(|p| p.as_path()).or_else(|| {
         if global.safe_mode {
             None
         } else {
@@ -677,16 +716,14 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     });
     // `bae Film.aep` (and double-clicking one): read like File > Open
     // Project, on a worker once the window is up.
-    let startup_ae = global
-        .open
-        .first()
+    let startup_ae = given_project
         .filter(|p| files::opens_as_ae(p))
         .map(|p| open_files_invocation(std::slice::from_ref(p)));
     if let Some(path) = startup.filter(|_| startup_ae.is_none()) {
         if global.open.len() > 1 {
             tracing::warn!("only the first project is opened: {}", path.display());
         }
-        let result = if global.open.is_empty() {
+        let result = if given_project.is_none() {
             Document::load_template(path).map(|opened| document.replace(opened))
         } else {
             document.open(path)
@@ -709,7 +746,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             }
             // A missing template at startup: the blank project, without a
             // dialog on every launch (File > New Project says why).
-            Err(error) if global.open.is_empty() && global.smoke_test.is_none() => {
+            Err(error) if given_project.is_none() && global.smoke_test.is_none() => {
                 tracing::warn!(
                     "project template not loaded: {}",
                     crate::file_error::describe_open(path, &error)
@@ -904,6 +941,10 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         cep_last_caught: Default::default(),
     };
     shell.pending.extend(startup_ae.flatten());
+    if given_project.is_none() && !global.open.is_empty() {
+        let paths = global.open.iter().map(std::path::absolute);
+        shell.given(&paths.filter_map(Result::ok).collect::<Vec<_>>());
+    }
     shell.workspace.updates = updates.map(|mut updates| {
         updates.plug_ins = shell.app.resource::<Arc<bae_ui_market::Service>>().cloned();
         updates
@@ -934,7 +975,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             let autosave = std::mem::take(&mut shell.autosave);
             shell.autosave = autosave.noted_in(note, crash_copy, ended_badly);
         }
-        if let Some(path) = global.open.first() {
+        if let Some(path) = given_project {
             shell.opened(path);
         }
         crate::file_association::register_open_with();
@@ -1004,6 +1045,9 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         // The window is gone: the system's message box says why.
         if let Err(error) = launched {
             leaving::writes("the user reads why");
+            #[cfg(target_os = "linux")]
+            bae_platform::message::say(bae_platform::APP_NAME, &error.to_string());
+            #[cfg(not(target_os = "linux"))]
             rfd::MessageDialog::new()
                 .set_title(if safe {
                     tr("Start in Safe Mode...")
@@ -1028,6 +1072,9 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     drop(instance);
     if let Some(words) = last_words {
         leaving::writes("the user reads why");
+        #[cfg(target_os = "linux")]
+        bae_platform::message::say(bae_platform::APP_NAME, &words);
+        #[cfg(not(target_os = "linux"))]
         rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)
             .set_title(bae_platform::APP_NAME)
@@ -3374,6 +3421,16 @@ impl Shell {
         }
     }
 
+    /// The user gave BAE files from outside.
+    fn given(&mut self, paths: &[std::path::PathBuf]) {
+        // Home goes now, not a frame later.
+        if !paths.is_empty() {
+            self.workspace.project_opening();
+        }
+        let given = open_paths_invocations(paths, self.app.resources());
+        self.pending.extend(given);
+    }
+
     /// The file at `path` is the open project now ([`crate::autosave::AutoSave::opened`]).
     fn opened(&mut self, path: &std::path::Path) {
         if let Some(project) = self.autosave.opened(path, &self.document) {
@@ -5183,6 +5240,10 @@ impl Shell {
         }
 
         if presented {
+            #[cfg(target_os = "linux")]
+            if self.last_present.is_none() {
+                no_start_linux::is_up();
+            }
             if self.last_present.is_none()
                 && let Some(card) = crate::graphics_card::started()
             {
@@ -5863,24 +5924,46 @@ fn double_click_distance() -> Option<f32> {
 /// How often the window redraws while agents' tool calls run.
 const AGENT_REDRAW: Duration = Duration::from_millis(33);
 
-pub(crate) fn open_paths_invocation(paths: &[std::path::PathBuf]) -> Option<bae_ui::Invocation> {
-    // A project opens (an After Effects one too, as in AE); other files are
-    // imported.
-    if let Some(project) = paths.iter().find(|p| {
-        p.extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("bae") || ext.eq_ignore_ascii_case("baez"))
-            || p.file_name().is_some_and(|n| n == "project.json")
-            || crate::files::opens_as_ae(p)
-    }) {
-        open_files_invocation(std::slice::from_ref(project))
-    } else if paths.is_empty() {
-        None
-    } else {
-        Some(bae_ui::Invocation::with_params(
-            bae_ui_motion::actions::ids::IMPORT_FILE,
-            serde_json::json!({"paths": paths}),
-        ))
+/// Whether the file opens as a project, by its name.
+fn is_project(p: &std::path::Path) -> bool {
+    p.extension()
+        .is_some_and(|ext| ext.eq_ignore_ascii_case("bae") || ext.eq_ignore_ascii_case("baez"))
+        || p.file_name().is_some_and(|n| n == "project.json")
+        || crate::files::opens_as_ae(p)
+}
+
+/// What becomes of files given to BAE from outside (a double click, the command line, a later
+/// launch): the first project opens, else every file comes in as what it is.
+pub(crate) fn open_paths_invocations(
+    paths: &[std::path::PathBuf],
+    resources: &bae_app::Resources,
+) -> Vec<Invocation> {
+    use bae_ui_motion::actions::ids::{APPLY_PRESET, IMPORT_FILE};
+    // A project opens (an After Effects one too, as in AE).
+    if let Some(project) = paths.iter().find(|p| is_project(p)) {
+        let open = open_files_invocation(std::slice::from_ref(project));
+        return open.into_iter().collect();
     }
+    let mut rest = paths.to_vec();
+    let mut all = Vec::new();
+    // A plug-in is installed.
+    if let Some(market) = resources.get::<Arc<bae_ui_market::Service>>() {
+        let packages = rest.extract_if(.., |p| bae_ui_market::is_package(p));
+        all.extend(bae_ui_market::install(market, packages.collect()));
+    }
+    // An animation preset goes onto the selected layers, or onto a new one.
+    // (A name that is no text is said as well as it can be: `json!` would panic.)
+    for preset in rest.extract_if(.., |p| bae_ui_motion::is_preset_file(p)) {
+        let params = serde_json::json!({ "path": preset.to_string_lossy(), "new_layer": true });
+        all.push(Invocation::with_params(APPLY_PRESET, params));
+    }
+    // Other files are imported.
+    if !rest.is_empty() {
+        let rest: Vec<_> = rest.iter().map(|p| p.to_string_lossy()).collect();
+        let params = serde_json::json!({ "paths": rest });
+        all.push(Invocation::with_params(IMPORT_FILE, params));
+    }
+    all
 }
 
 pub(crate) fn open_files_invocation(paths: &[std::path::PathBuf]) -> Option<Invocation> {
@@ -5946,7 +6029,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                         .current()
                         .bool("startup_repair.show_system_compatibility_issues")
                 {
-                    self.set_notice(tr("BAE found no graphics card it can use: the processor draws, which is much slower. If this computer has one, update its driver.").to_owned());
+                    self.set_notice(tr(SOFTWARE_CARD).to_owned());
                 }
                 if self.menu.is_none() {
                     self.menu_lang = bae_ui::i18n::lang();
@@ -6320,13 +6403,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                 }
                 // A file command like File > Open: `dispatch` runs it through
                 // `view_state::run_file_command`, so the project's comps are restored.
-                // Home goes now, not a frame later.
-                if !paths.is_empty() {
-                    self.workspace.project_opening();
-                }
-                if let Some(inv) = open_paths_invocation(&paths) {
-                    self.pending.push(inv);
-                }
+                self.given(&paths);
             }
             UserEvent::AccessKit(event) => {
                 use egui_winit::accesskit_winit::WindowEvent as A;
