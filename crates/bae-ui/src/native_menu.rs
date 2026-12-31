@@ -335,7 +335,19 @@ pub fn instead_of_popup(
 }
 
 fn items_fit(ui: &Ui, items: &[Item]) -> bool {
-    fits(ui.ctx(), menu_size(ui, items))
+    fits(ui.ctx(), menu_size(ui, items)) && !hangs_over(ui.ctx())
+}
+
+/// Whether a part of this floating window is beside its screen, where nobody sees what is drawn.
+/// Only on X11, where the windows of menus are BAE's own; the other systems stay as they are.
+fn hangs_over(ctx: &Context) -> bool {
+    let window = ctx.input(|i| i.viewport().inner_rect);
+    let window = window.filter(|_| shown_where(ctx) == Some(Where::InFloatingWindows));
+    window.is_some_and(|window| {
+        let screen = crate::dock::screen_at(ctx, window.center());
+        // (Half a point is lost by rounding at a scale of 150 %.)
+        screen.is_some_and(|screen| !screen.expand(0.5).contains_rect(window))
+    })
 }
 
 /// Shows `items` as a system menu unless they are `drawn`.
