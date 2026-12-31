@@ -36,7 +36,7 @@ Other missing files that moved along with it are found by themselves.
 An effect that BetterEffects does not have stays on its layer, with all its settings and keyframes. The picture is drawn without it. When you save the project, After Effects finds the effect there again.
 
 - `File > Dependencies > Find Missing Effects` shows the compositions with such effects.
-- Which effects of After Effects are here: [Effects](effect-reference.md).
+- Which effects of After Effects are here: see [Effects](effect-reference.md#all-effects).
 - Effects of plug-ins that you installed in After Effects: see [Plug-ins](plug-ins.md#plug-ins-made-for-after-effects).
 
 ## Add a project to the open one
@@ -148,7 +148,7 @@ The same window opens from `Edit > Preferences > Startup & Repair...`.
 - **Fonts.** A font that is missing here is replaced on the screen. See [BetterEffects on Linux](linux.md#fonts).
 - **One person at a time.** Several people cannot work in one `.aep` together. They can in a `.bae` project: see [Working together](working-together.md).
 
-Some effects do not match After Effects to the last pixel. [Effects](effect-reference.md) tells you more.
+Some effects do not match After Effects to the last pixel: see [Effects](effect-reference.md#how-close-to-after-effects).
 
 ## Export a script or a web animation
 
