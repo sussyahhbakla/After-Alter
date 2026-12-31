@@ -19,7 +19,12 @@ ImagePtr Renderer::renderComp(ItemId comp, double, const RenderOptions& o) {
 ImagePtr Renderer::renderLayer(ItemId, LayerId, double, Stage, const RenderOptions&) { return share(Image()); }
 AudioBuffer Renderer::renderAudio(ItemId, double, double d, int rate) { return AudioBuffer::silence(size_t(d * rate), rate); }
 uint64_t Renderer::frameKey(ItemId, double, const RenderOptions&) { return 0; }
-RectD Renderer::contentRect(ItemId, LayerId, double, bool) { return {}; }
+RectD Renderer::contentRect(ItemId comp, LayerId layer, double t, bool includeExtents) {
+  auto c = project()->comp(comp);
+  auto* l = c ? c->layer(layer) : nullptr;
+  return l ? aa::contentRect(*impl_->ev, *c, *l, t, includeExtents) : RectD{};
+}
+std::vector<RenderProblem> Renderer::problems() const { return {}; }
 void Renderer::clearCache() {}
 void Renderer::setCacheLimit(size_t) {}
 CacheStats Renderer::cacheStats() const { return {}; }

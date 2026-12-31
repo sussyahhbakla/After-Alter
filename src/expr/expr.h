@@ -14,9 +14,16 @@ struct Result {
   int line = 0;       // 1-based line of the error, 0 when unknown
 };
 
+/// For expression selectors of text animators, which run once per character, word or line.
+struct TextSelector {
+  int index = 1, total = 1;  // textIndex, textTotal
+  Value selectorValue;       // what the selectors above this one arrived at, in percent, one entry per dimension
+};
+
 /// Runs p's expression at a comp time. `pre` is the keyframed value (what `value` means in the expression). The
 /// result has the property's own type. Thread-safe; other properties are read through `ev`.
-Result evaluate(Evaluator& ev, const Comp& c, const Layer& l, const Property& p, double compTime, const Value& pre);
+Result evaluate(Evaluator& ev, const Comp& c, const Layer& l, const Property& p, double compTime, const Value& pre,
+                const TextSelector* text = nullptr);
 
 /// Checks the syntax only.
 Result check(const std::string& source);

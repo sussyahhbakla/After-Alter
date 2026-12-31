@@ -4,6 +4,8 @@
 #include <unordered_map>
 
 #include "expr/expr.h"
+#include "shape/shape.h"
+#include "text/text.h"
 
 namespace aa {
 
@@ -60,6 +62,16 @@ Value Evaluator::get(const Comp& c, const Layer& l, const PropertyGroup* g, std:
 double Evaluator::num(const Comp& c, const Layer& l, const PropertyGroup* g, std::string_view match, double t, double fallback) {
   const Property* p = g ? g->prop(match) : nullptr;
   return p ? value(c, l, *p, t).num() : fallback;
+}
+
+RectD contentRect(Evaluator& ev, const Comp& c, const Layer& l, double t, bool includeExtents) {
+  if (l.kind == LayerKind::Text) return text::sourceRect(ev, c, l, t, includeExtents);
+  if (l.kind == LayerKind::Shape) {
+    RectD r = drawingBounds(shape::build(ev, c, l, t), includeExtents);
+    return r.empty() ? RectD{} : r;
+  }
+  auto s = ev.project().sourceInfo(c, l);
+  return {0, 0, double(s.width), double(s.height)};
 }
 
 std::vector<ExpressionError> Evaluator::errors() const {

@@ -2,7 +2,7 @@
 
 namespace aa::expr {
 
-Result evaluate(Evaluator&, const Comp&, const Layer&, const Property&, double, const Value& pre) {
+Result evaluate(Evaluator&, const Comp&, const Layer&, const Property&, double, const Value& pre, const TextSelector*) {
   return {pre, "Expressions are not available in this build", 0};
 }
 Result check(const std::string&) { return {}; }

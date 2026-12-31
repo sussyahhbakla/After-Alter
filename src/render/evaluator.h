@@ -1,9 +1,11 @@
 // Property values as the viewer sees them: keyframes first, then the expression.
 #pragma once
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
 
+#include "core/image.h"
 #include "model/project.h"
 
 namespace aa {
@@ -41,10 +43,21 @@ class Evaluator {
 
   std::vector<ExpressionError> errors() const;
 
+  /// Lets expressions look at pixels (sampleImage). Set once by the renderer before anything is evaluated; empty when
+  /// values are read without one. Gives a layer at full resolution in its own space, with or without its effects.
+  using ImageSource = std::function<ImagePtr(const Comp&, const Layer&, double compTime, bool withEffects)>;
+  void setImageSource(ImageSource f) { images_ = std::move(f); }
+  const ImageSource& imageSource() const { return images_; }
+
  private:
   ProjectPtr project_;
+  ImageSource images_;
   struct Impl;
   std::unique_ptr<Impl> impl_;
 };
+
+/// sourceRectAtTime: a layer's content in layer space. Text and shapes measure their ink, with `includeExtents`
+/// strokes and paragraph boxes count too; everything else is its source's size.
+RectD contentRect(Evaluator& ev, const Comp& c, const Layer& l, double compTime, bool includeExtents = false);
 
 }  // namespace aa

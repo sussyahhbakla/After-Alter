@@ -3,6 +3,8 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <string>
+#include <vector>
 
 #include "core/image.h"
 #include "media/audio.h"
@@ -25,6 +27,16 @@ struct RenderOptions {
 
 /// Thrown when RenderOptions::cancelled returned true.
 struct RenderCancelled {};
+
+/// Something that could not be drawn as intended: an effect that failed, footage that is missing, a feature that is
+/// not supported. Shown to the user; never silently ignored.
+struct RenderProblem {
+  ItemId comp = 0;
+  LayerId layer = 0;
+  uint64_t property = 0;   // uid of the effect or property, 0 = the layer itself
+  std::string message;
+  bool operator==(const RenderProblem&) const = default;
+};
 
 struct CacheStats { size_t bytes = 0, limit = 0; int hits = 0, misses = 0; };
 
@@ -59,6 +71,9 @@ class Renderer {
 
   /// Bounds of a layer's content in layer space (sourceRectAtTime, selection outlines).
   RectD contentRect(ItemId comp, LayerId layer, double compTime, bool includeExtents = false);
+
+  /// Problems met since the last setProject(), each listed once.
+  std::vector<RenderProblem> problems() const;
 
   void clearCache();
   void setCacheLimit(size_t bytes);
