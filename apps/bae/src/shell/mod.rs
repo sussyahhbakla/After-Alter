@@ -30,7 +30,7 @@ mod cep_views;
 mod dialog_area;
 mod dialogs;
 mod floating;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod font_changes;
 mod for_script;
 pub(crate) mod given;
@@ -660,6 +660,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             let _ = proxy.send_event(UserEvent::OpenFiles(paths));
         });
     }
+    #[cfg(target_os = "linux")]
+    font_changes::watch();
 
     let window_file = dirs
         .as_ref()

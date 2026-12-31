@@ -4,6 +4,7 @@ pub mod cursor;
 mod font;
 mod fonts;
 mod index;
+pub mod pictures;
 mod text_layout;
 mod text_layout_types;
 

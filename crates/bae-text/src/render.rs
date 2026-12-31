@@ -15,6 +15,7 @@ use bae_render::{
     ContentPlane, CustomContent, EncodeContext, FrameBatches, GpuImage, IRect, LayerSource,
     MovingContent, RenderError, SourceProvider, SourceRequest,
 };
+use bae_vector::Rgba;
 use bae_vector::batch::VectorBatch;
 use bae_vector::render::{
     RenderMemo, ShapeSource, SourceCache, VectorDraw, VelloRenderer, cpu_paint,
@@ -29,6 +30,7 @@ use crate::fonts::{FontSystem, SharedFonts};
 use crate::layout::{GlyphRun, PositionedGlyph, TextLayout, TextPaint, layout_text};
 use crate::look::{Look, is_plain, look, outline};
 use crate::outline::{glyph_outlines, run_of, wider_than_a_contour};
+use crate::picture;
 
 /// Rasterize a family sample for the Character menu during background warm-up.
 pub fn font_menu_sample(fonts: &mut FontSystem, family: &str, width: u16, height: u16) -> Vec<u8> {
@@ -91,25 +93,38 @@ fn encode_clipped(
     for &pass in Pass::of(text.fill_and_stroke) {
         for run in &text.runs {
             for_batches(text, run, transform, |glyphs, matrix, paint, opacity| {
+                let pictures = pass.of_pictures(&paint);
                 let paint = pass.keep(paint);
                 if paint.fill.is_none() && paint.stroke.is_none() {
                     return;
                 }
-                if opacity < 1.0 {
-                    let clip = viewport.get_or_insert_with(|| {
+                let mut clip = || {
+                    *viewport.get_or_insert_with(|| {
                         transform
                             .transform_rect_bbox(text.bounds(true).unwrap_or_default())
                             .inflate(1.0, 1.0)
-                    });
+                    })
+                };
+                if opacity < 1.0 {
                     scene.push_layer(
                         peniko::Fill::NonZero,
                         peniko::Mix::Normal,
                         opacity,
                         Affine::IDENTITY,
-                        clip,
+                        &clip(),
                     );
                 }
-                encode_batch(scene, run, matrix, glyphs, paint);
+                picture::encode(
+                    scene,
+                    run,
+                    matrix,
+                    glyphs,
+                    pictures,
+                    clip,
+                    |scene, glyphs| {
+                        encode_batch(scene, run, matrix, glyphs, paint);
+                    },
+                );
                 if opacity < 1.0 {
                     scene.pop_layer();
                 }
@@ -144,6 +159,16 @@ impl Pass {
             Pass::Strokes => paint.fill = None,
         }
         paint
+    }
+
+    /// The colour in place of which a character that is a picture shows its own ([`picture::encode`]).
+    /// It is drawn once: with the fills, or without one with the strokes.
+    fn of_pictures(self, paint: &TextPaint) -> Option<Rgba> {
+        match (self, paint.fill, paint.stroke) {
+            (Pass::Both | Pass::Fills, Some(fill), _) => Some(fill),
+            (Pass::Both | Pass::Strokes, None, Some(stroke)) => Some(stroke.color),
+            _ => None,
+        }
     }
 }
 
@@ -692,7 +717,8 @@ impl VectorDraw for TextLayout {
 
 /// Draws `text` with `vello_cpu` (software fallback of [`encode`]): glyph
 /// outlines from skrifa, filled and stroked as paths in the same per-character
-/// order. Colour (COLR/bitmap) glyphs are drawn as their outlines.
+/// order. Colour (COLR/bitmap) glyphs are drawn as their outlines, the bitmaps of
+/// a Linux as what they are.
 pub fn draw_cpu(ctx: &mut vello_cpu::RenderContext, text: &TextLayout, transform: Affine) {
     /// What is filled of a character and, where that is another, what its stroke goes round.
     type Drawn = Option<(BezPath, Option<BezPath>)>;
@@ -714,6 +740,7 @@ pub fn draw_cpu(ctx: &mut vello_cpu::RenderContext, text: &TextLayout, transform
             let mut paths = outlines.iter();
             for_batches(text, run, transform, |glyphs, matrix, paint, opacity| {
                 let paths = paths.by_ref().take(glyphs.len());
+                let pictures = pass.of_pictures(&paint);
                 let paint = pass.keep(paint);
                 if paint.fill.is_none() && paint.stroke.is_none() {
                     paths.for_each(drop);
@@ -735,7 +762,13 @@ pub fn draw_cpu(ctx: &mut vello_cpu::RenderContext, text: &TextLayout, transform
                     };
                     (style, cpu_paint(peniko::Brush::Solid(Color::new(s.color))))
                 });
-                for (path, round) in paths.flatten() {
+                for (glyph, drawn) in glyphs.iter().zip(paths) {
+                    if picture::draw_cpu(ctx, run, matrix, glyph, pictures) {
+                        continue;
+                    }
+                    let Some((path, round)) = drawn else {
+                        continue;
+                    };
                     let round = round.as_ref().unwrap_or(path);
                     let paint_fill = |ctx: &mut vello_cpu::RenderContext| {
                         if let Some(f) = &fill {

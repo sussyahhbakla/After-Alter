@@ -665,6 +665,7 @@ const HEAVY: std::time::Duration = std::time::Duration::from_millis(50);
 #[derive(PartialEq)]
 struct LiveRequest {
     revision: u64,
+    fonts: u64,
     time: Time,
     resolution: [u32; 2],
     camera: Option<bae_render::Camera>,
@@ -1060,6 +1061,7 @@ impl GpuPreview {
             self.waiting = arrived || self.samples.is_waiting();
             let request = LiveRequest {
                 revision: stage.revision(),
+                fonts: bae_render::anim::font_revision(),
                 time: comp.get().time,
                 resolution,
                 camera,
@@ -1239,6 +1241,7 @@ impl GpuPreview {
         self.live_sent = sent;
         let request = LiveRequest {
             revision: stage.revision(),
+            fonts: bae_render::anim::font_revision(),
             time: key.1,
             resolution: key.2,
             camera,
