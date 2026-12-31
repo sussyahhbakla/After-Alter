@@ -252,7 +252,11 @@ impl Command for ReloadPhotoshop {
             one.duration = view.value("duration").and_then(Value::as_time);
             one.replace = Some(item.clone());
             let layer = selection.and_then(|s| one.document.find(s.key));
+            let was = crate::import::recorded_elsewhere(Some(&view), &one.file);
             footage(tx, &one, &item, layer, selection, ignored.is_none())?;
+            if let Some(was) = was {
+                set(tx, &item, bae_model::asset::attrs::ORIGINAL, was)?;
+            }
         }
         Ok(())
     }

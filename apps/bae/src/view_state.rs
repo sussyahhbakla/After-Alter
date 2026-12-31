@@ -367,6 +367,7 @@ pub fn confirm_quit(
         files::Discard::Go
             if !files::confirm_links_done(doc, dialogs) || !stop_rendering(app, dialogs) =>
         {
+            doc.give_up_changes(false);
             files::Discard::Stay
         }
         answer => answer,
@@ -393,14 +394,22 @@ fn stop_rendering(app: &App, dialogs: &mut dyn FileDialogs) -> bool {
     if !dialogs.confirm_stop_rendering(&comp) {
         return false;
     }
+    stop_render(app, RENDER_STOPS);
+    true
+}
+
+/// Stops a render, and waits until its files are closed, but no longer than `within`.
+pub fn stop_render(app: &App, within: std::time::Duration) {
+    if rendering(app).is_none() {
+        return;
+    }
     if let Some(queue) = app.resource::<bae_ui_motion::SharedRenderQueue>() {
         queue.lock().stop();
-        let deadline = std::time::Instant::now() + RENDER_STOPS;
+        let deadline = std::time::Instant::now() + within;
         while queue.lock().is_running() && std::time::Instant::now() < deadline {
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
     }
-    true
 }
 
 fn remember(app: &App, doc: &mut Document) {

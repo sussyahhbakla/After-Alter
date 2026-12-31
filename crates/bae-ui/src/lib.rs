@@ -32,6 +32,7 @@ pub mod icons;
 pub mod key_first;
 pub mod keylocks;
 pub mod keymap;
+mod loaded_into;
 pub mod menu;
 pub mod menu_bar;
 pub mod names;
@@ -61,6 +62,7 @@ pub use dock::{Dock, DropZone, Frame, FrameId, Layout, Node, PanelHost, PanelId,
 pub use i18n::{Lang, tr};
 pub use icons::Icon;
 pub use keymap::{Binding, Chord, Conflict, Keymap, KeymapBindings, KeymapOverrides};
+pub use loaded_into::LoadedInto;
 pub use menu::{MenuContext, MenuEntry, MenuItemSpec, MenuTree};
 pub use panel::{
     Panel, PanelContext, PanelKind, PanelRequests, PanelSpawn, modal_open, panel_key_pressed,

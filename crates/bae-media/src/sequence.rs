@@ -160,6 +160,9 @@ pub struct ImageSequence {
     pub frames: Vec<i64>,
     /// Actual paths in playback order for an alphabetical sequence.
     pub ordered_paths: Vec<PathBuf>,
+    /// The suffixes of the frames that have another one (`.PNG` among `.png`): a disk of Linux
+    /// has no `name_0002.png` then.
+    pub other_suffixes: BTreeMap<i64, String>,
     /// The first and the last frame of the part that is used, whether or not
     /// they are there ([`Self::within`]); `None`: all there are.
     pub range: Option<(i64, i64)>,
@@ -227,8 +230,8 @@ impl ImageSequence {
         } else {
             format!("{number:0width$}", width = self.padding)
         };
-        self.dir
-            .join(format!("{}{digits}{}", self.prefix, self.suffix))
+        let suffix = self.other_suffixes.get(&number).unwrap_or(&self.suffix);
+        self.dir.join(format!("{}{digits}{suffix}", self.prefix))
     }
 
     /// Display pattern with one `#` per padded digit (`name_####.png`), or `#`
@@ -250,6 +253,24 @@ impl ImageSequence {
             missing: self.missing(),
         }
     }
+}
+
+/// [`ImageSequence::other_suffixes`] of frames with these numbers and suffixes. One that is there
+/// with several has the common one.
+fn other_suffixes(frames: &[(i64, String)], common: &str) -> BTreeMap<i64, String> {
+    let (mut others, usual) = (BTreeMap::<i64, String>::new(), |s: &String| s == common);
+    for (number, suffix) in frames.iter().filter(|(_, suffix)| !usual(suffix)) {
+        let kept = others.entry(*number).or_insert_with(|| suffix.clone());
+        if suffix < kept {
+            kept.clone_from(suffix);
+        }
+    }
+    if !others.is_empty() {
+        for (number, _) in frames.iter().filter(|(_, suffix)| usual(suffix)) {
+            others.remove(number);
+        }
+    }
+    others
 }
 
 /// Key that groups files of one sequence.
@@ -294,7 +315,7 @@ pub fn has_neighbor(path: &Path) -> bool {
     let digits = name.digits;
     let there = |number: String| {
         let file = format!("{}{number}{}", name.prefix, name.suffix);
-        path.with_file_name(file).is_file()
+        bae_model::asset::on_disk(&path.with_file_name(file)).is_some_and(|p| p.is_file())
     };
     [name.number - 1, name.number + 1].into_iter().any(|n| {
         n >= 0 && (there(format!("{n:0digits$}")) || !name.is_padded() && there(n.to_string()))
@@ -319,7 +340,8 @@ pub fn detect_sequence(path: &Path) -> Result<Option<ImageSequence>, MediaError>
     .map_err(|e| MediaError::io(&dir, e))?;
     let mut frames = Vec::new();
     let mut widths = std::collections::BTreeSet::new();
-    let mut suffix = reference.suffix.clone();
+    // How the file itself is written on the disk.
+    let mut own: Option<String> = None;
     for entry in read_dir {
         let entry = entry.map_err(|e| MediaError::io(&dir, e))?;
         let name = entry.file_name();
@@ -328,27 +350,31 @@ pub fn detect_sequence(path: &Path) -> Result<Option<ImageSequence>, MediaError>
             continue;
         };
         if same_sequence(&reference, &candidate) {
-            if candidate.number == reference.number {
-                suffix.clone_from(&candidate.suffix);
+            if candidate.number == reference.number && own.as_ref() != Some(&reference.suffix) {
+                own = Some(candidate.suffix.clone());
             }
             widths.insert(candidate.digits);
-            frames.push(candidate.number);
+            frames.push((candidate.number, candidate.suffix));
         }
     }
     if frames.is_empty() {
         // The file itself was not listed (e.g. removed meanwhile).
-        frames.push(reference.number);
+        frames.push((reference.number, reference.suffix.clone()));
         widths.insert(reference.digits);
     }
-    frames.sort_unstable();
-    frames.dedup();
     let padding = if reference.is_padded() || widths.len() == 1 && reference.digits > 1 {
         reference.digits
     } else {
         0
     };
+    let suffix = own.unwrap_or(reference.suffix);
+    let others = other_suffixes(&frames, &suffix);
+    let mut frames: Vec<i64> = frames.into_iter().map(|(number, _)| number).collect();
+    frames.sort_unstable();
+    frames.dedup();
     Ok(Some(ImageSequence {
         ordered_paths: Vec::new(),
+        other_suffixes: others,
         range: None,
         dir,
         prefix: reference.prefix,
@@ -375,6 +401,7 @@ pub fn alphabetical_sequence(path: &Path) -> Result<ImageSequence, MediaError> {
         padding: 0,
         frames: (0..ordered_paths.len() as i64).collect(),
         ordered_paths,
+        other_suffixes: BTreeMap::new(),
         range: None,
     })
 }
@@ -425,6 +452,7 @@ pub fn scan_directory(dir: &Path, extensions: &[&str]) -> Result<Vec<ScannedItem
             let (number, suffix) = &members[0];
             let seq = ImageSequence {
                 ordered_paths: Vec::new(),
+                other_suffixes: BTreeMap::new(),
                 dir: dir.to_owned(),
                 prefix: key.prefix,
                 suffix: suffix.clone(),
@@ -436,13 +464,17 @@ pub fn scan_directory(dir: &Path, extensions: &[&str]) -> Result<Vec<ScannedItem
             continue;
         }
         let suffix = members[0].1.clone();
+        let others = other_suffixes(&members, &suffix);
+        let mut frames: Vec<i64> = members.into_iter().map(|(number, _)| number).collect();
+        frames.dedup();
         items.push(ScannedItem::Sequence(ImageSequence {
             ordered_paths: Vec::new(),
+            other_suffixes: others,
             dir: dir.to_owned(),
             prefix: key.prefix,
             suffix,
             padding: key.padding,
-            frames: members.into_iter().map(|(number, _)| number).collect(),
+            frames,
             range: None,
         }));
     }
@@ -621,6 +653,7 @@ mod tests {
     fn a_range_is_of_a_sequence_whatever_there_is() {
         let of = |frames: &[i64]| ImageSequence {
             ordered_paths: Vec::new(),
+            other_suffixes: BTreeMap::new(),
             dir: PathBuf::from("/footage"),
             prefix: "s_".into(),
             suffix: ".png".into(),
@@ -648,6 +681,7 @@ mod tests {
     fn paths_and_pattern() {
         let seq = ImageSequence {
             ordered_paths: Vec::new(),
+            other_suffixes: BTreeMap::new(),
             dir: PathBuf::from("/footage"),
             prefix: "name_".into(),
             suffix: ".png".into(),
@@ -709,6 +743,39 @@ mod tests {
                 .unwrap()
                 .is_none()
         );
+    }
+
+    /// `render_0002.PNG` among `.png` files is that frame, also on a disk that tells the two apart.
+    #[test]
+    fn every_frame_has_its_own_ending() {
+        let dir = tempfile::tempdir().unwrap();
+        let names = ["s_0001.png", "s_0002.PNG", "s_0003.png", "s_0005.Png"];
+        touch(dir.path(), &names);
+        let listed = |seq: &ImageSequence| -> Vec<_> {
+            let names = seq.frames.iter().map(|n| seq.path_for(*n));
+            names.map(|p| p.file_name().unwrap().to_owned()).collect()
+        };
+        for picked in names {
+            let seq = detect_sequence(&dir.path().join(picked)).unwrap().unwrap();
+            assert_eq!(seq.frames, [1, 2, 3, 5], "{picked}");
+            assert_eq!(listed(&seq), names, "{picked}");
+            assert!(seq.path_for(4).ends_with(format!("s_0004{}", seq.suffix)));
+            assert!(has_neighbor(&dir.path().join(picked)) == (picked != "s_0005.Png"));
+        }
+        let scanned = scan_directory(dir.path(), &["png"]).unwrap();
+        let [ScannedItem::Sequence(seq)] = &scanned[..] else {
+            panic!("{scanned:?}")
+        };
+        assert_eq!(listed(seq), names);
+        // One that is there twice is the one that was picked, and one frame.
+        if cfg!(target_os = "linux") {
+            touch(dir.path(), &["s_0002.png"]);
+            for (picked, second) in [("s_0001.png", "s_0002.png"), ("s_0002.PNG", "s_0002.PNG")] {
+                let seq = detect_sequence(&dir.path().join(picked)).unwrap().unwrap();
+                assert_eq!(seq.frames, [1, 2, 3, 5]);
+                assert!(seq.path_for(2).ends_with(second), "{picked}");
+            }
+        }
     }
 
     #[test]

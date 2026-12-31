@@ -1,4 +1,5 @@
-//! What a frame does without on a small graphics card ([`bae_gpu::small_card`]).
+//! What a frame does without on a small graphics card, on Linux on any that is full
+//! ([`bae_gpu::lends`]).
 //!
 //! Where a card has no memory for a frame, it is drawn again, each time with half of what it
 //! may have at a time ([`crate::exec`]'s parts). On a small card that is every frame, so the
@@ -6,7 +7,8 @@
 //! with more. And with an eighth, what still finds no room there goes to the computer's
 //! memory ([`bae_gpu::OnlyOnTheCard`]): that is slower, but there is a picture.
 //!
-//! On any other card nothing of this happens: the level is 0, and stays so.
+//! On any other card nothing of this happens, nor on Linux where the card has room: the level
+//! is 0, and stays so.
 
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -26,28 +28,28 @@ struct Strain {
 
 /// How often the share of the next frame is halved before it is drawn for the first time.
 pub(crate) fn level() -> u32 {
-    match bae_gpu::small_card() {
+    match bae_gpu::lends() {
         true => FRAMES.level(),
         false => 0,
     }
 }
 
-/// While a frame of a small card can still do without more, what finds no room fails.
+/// While a frame of such a card can still do without more, what finds no room fails.
 pub(crate) fn only_on_the_card(level: u32) -> Option<bae_gpu::OnlyOnTheCard> {
-    (bae_gpu::small_card() && level < MOST).then(bae_gpu::OnlyOnTheCard::begin)
+    (bae_gpu::lends() && level < MOST).then(bae_gpu::OnlyOnTheCard::begin)
 }
 
 /// The card had no memory for a frame at `level`. `wait`: it is tried again right away, not
 /// by somebody who has to have a picture now.
 pub(crate) fn failed(level: u32, wait: bool) {
-    if bae_gpu::small_card() {
+    if bae_gpu::lends() {
         FRAMES.failed(level, wait);
     }
 }
 
 /// A frame was drawn at `level`.
 pub(crate) fn drawn(level: u32) {
-    if bae_gpu::small_card() {
+    if bae_gpu::lends() {
         FRAMES.drawn(level);
     }
 }

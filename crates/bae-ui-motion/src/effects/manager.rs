@@ -56,7 +56,7 @@ pub fn configure(app: &mut App, packages: HashMap<String, PathBuf>) {
     let defs = app.registry::<EffectDef>();
     let kernels = app.registry::<dyn bae_render::Effect>();
     let menu = app.registry::<bae_ui::menu::MenuItemSpec>();
-    let binary = std::env::current_exe().ok();
+    let binary = bae_platform::own_program::own_program().ok();
     let mut rows = Vec::new();
     for entry in defs.snapshot().iter() {
         let def = entry.item().clone();

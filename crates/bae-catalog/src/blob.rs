@@ -70,10 +70,10 @@ fn status(s: &str) -> Status {
 }
 
 fn platform(s: &str) -> Platform {
-    if s == "W" {
-        Platform::Windows
-    } else {
-        Platform::All
+    match s {
+        "W" => Platform::Windows,
+        "L" => Platform::Linux,
+        _ => Platform::All,
     }
 }
 

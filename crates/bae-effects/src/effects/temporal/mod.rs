@@ -19,6 +19,7 @@ use crate::{
 use super::{image_grid, layer_input};
 use bae_render::effect::{LayerStage, effect_short};
 
+pub(crate) mod deblur;
 pub(crate) mod flow;
 mod timewarp;
 
@@ -252,6 +253,7 @@ pub fn frames_asked(match_name: &str, value: impl Fn(u32) -> Option<f64>) -> Opt
             let steps = 2. * value(2)?.abs() * value(3)?.max(0.) + 2.;
             Some(steps.min(256.) as usize)
         }
+        "ADBE CameraShakeDeblur" => Some(deblur::most_frames(value(1)?)),
         _ => None,
     }
 }

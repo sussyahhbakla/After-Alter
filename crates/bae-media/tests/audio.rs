@@ -162,6 +162,59 @@ fn standalone_pcm_keeps_every_sample() {
     }
 }
 
+/// M4A and MP3: every choice of the dialog, as long as it was and nothing late.
+#[cfg(all(target_os = "linux", feature = "movie-tests"))]
+#[test]
+fn compressed_sound_files_are_in_time() {
+    use bae_media::{pcm::Pcm, wav, wav::SoundWriter};
+    let dir = tempfile::tempdir().unwrap();
+    for (kind, codec) in [("m4a", "aac"), ("mp3", "mp3")] {
+        assert_eq!(bae_media::missing_sound_encoder(codec), None);
+        for (rate, channels) in [(44_100, 1), (44_100, 2), (48_000, 1), (48_000, 2)] {
+            let frames = rate as usize * 3 / 2;
+            // Louder with time; the right side is another tone.
+            let samples: Vec<f32> = (0..frames * channels)
+                .map(|i| {
+                    let (t, side) = ((i / channels) as f32 / rate as f32, i % channels);
+                    let tone = [440.0, 660.0][side];
+                    (std::f32::consts::TAU * tone * t).sin() * 0.4 * t
+                })
+                .collect();
+            for kbps in wav::bitrates(kind, channels as u16) {
+                let name = format!("{rate} {channels} {kbps}.{kind}");
+                let path = dir.path().join(&name);
+                let of = channels as u16;
+                let writer = SoundWriter::create(&path, kind, rate, of, Pcm::Int16, Some(kbps));
+                let mut writer = writer.unwrap();
+                for part in samples.chunks(1600 * channels) {
+                    writer.write_interleaved(part).unwrap();
+                }
+                let bytes = writer.finish().unwrap();
+                assert_eq!(bytes, std::fs::metadata(&path).unwrap().len());
+                let mut file = FileAudio::open(&path).unwrap();
+                let info = file.info().clone();
+                assert_eq!(info.codec, codec, "{name}");
+                assert_eq!((info.sample_rate, info.channels), (rate, of), "{name}");
+                let heard = file.read(0, 3 * u64::from(rate)).unwrap().samples;
+                let longer = heard.len() as i64 / channels as i64 - frames as i64;
+                // (The last packet of MP3 can be filled up.)
+                assert!((0..=1152).contains(&longer), "{name}: {longer} longer");
+                // How far off it is, read some samples earlier or later.
+                let off = |late: usize| {
+                    let pairs = heard[late * channels..]
+                        .iter()
+                        .zip(&samples[8 * channels..]);
+                    let apart = pairs.map(|(a, b)| (a - b).powi(2)).sum::<f32>();
+                    (apart / samples.len() as f32).sqrt()
+                };
+                let best = (0..=16).min_by(|a, b| off(*a).total_cmp(&off(*b)));
+                assert_eq!(best, Some(8), "{name} is late or early");
+                assert!(off(8) < 0.02, "{name}: {} off", off(8));
+            }
+        }
+    }
+}
+
 #[test]
 fn waveform_from_file_matches_memory() {
     let dir = tempfile::tempdir().unwrap();
@@ -617,6 +670,62 @@ fn sound_begins_where_the_movie_has_it() {
     tone_begins("late-picture.mp4", 0.48, 1.58);
     tone_begins("fragmented.mp4", 1.0, 1.6);
     tone_begins("pieces.mp4", 1.0, 1.6);
+}
+
+/// When its sound begins, what is cut away of it and who reads it is said in the movie, not in
+/// its name.
+#[test]
+fn a_movie_has_its_sound_under_any_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut movies = vec!["late-sound.mp4", "clicks-cut.mp4", "pieces.mp4"];
+    if cfg!(all(target_os = "linux", feature = "movie-tests")) {
+        movies.extend(["ac3.mp4", "late-sound-he.mp4", "sound/surround.m4a"]);
+    }
+    for file in movies {
+        let mut movie = FileAudio::open(&fixture(file)).unwrap();
+        let sound = movie.read(0, u64::from(RATE) * 3).unwrap();
+        for name in ["clip", "clip.dat", "clip.mp3"] {
+            let path = dir.path().join(name);
+            std::fs::copy(fixture(file), &path).unwrap();
+            let mut renamed = FileAudio::open(&path).unwrap_or_else(|e| panic!("{file}: {e}"));
+            assert_eq!(renamed.info(), movie.info(), "{file} as {name}");
+            let same = renamed.read(0, u64::from(RATE) * 3).unwrap() == sound;
+            assert!(same, "{file} as {name}");
+        }
+    }
+}
+
+/// Places that no file has: the audio parser would end the program there. And more samples than
+/// can be counted while somebody waits.
+#[test]
+fn a_damaged_movie_does_not_end_the_program() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("damaged.mp4");
+    let whole = std::fs::read(fixture("pieces.mp4")).unwrap();
+    // Where the sound of the first fragment is (the picture comes before it): from here, and so
+    // far from there. Both are behind the version, the flags and one more number.
+    let second = |kind: &[u8; 4]| {
+        let mut found = whole
+            .windows(4)
+            .enumerate()
+            .filter(|(_, four)| *four == kind);
+        found.nth(1).unwrap().0 + 12
+    };
+    for (at, damage) in [
+        (second(b"tfhd"), [0xff, 0xff, 0xff, 0x7f]),
+        (second(b"trun"), i32::MIN.to_be_bytes()),
+        (second(b"trun") - 4, 0xff00_0001_u32.to_be_bytes()),
+    ] {
+        let mut bytes = whole.clone();
+        bytes[at..at + 4].copy_from_slice(&damage);
+        std::fs::write(&path, bytes).unwrap();
+        // (What there is of it may be heard, or nothing.)
+        if let Ok(mut sound) = FileAudio::open(&path) {
+            for start in [0, 30_000, 60_000, 30_000] {
+                let _ = sound.read(start, 4000);
+            }
+        }
+    }
 }
 
 /// An MP3 file with a varying bit rate that does not say its length: 3 s of silence, 3 of noise.

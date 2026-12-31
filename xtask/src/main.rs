@@ -2,9 +2,11 @@
 //!
 //! - `size`:  release build of the app, size report and budget check
 //!   (`tools/size-budget/budget.toml`, ARCHITECTURE §11).
-//! - `dist`:  release build and packaging (`BAE.app` + DMG on macOS, zip on Windows).
+//! - `dist`:  release build and packaging (`BAE.app` + DMG on macOS, zip on Windows, tar.gz on
+//!   Linux; `tools/linux/package.sh` makes the package for pacman).
 //! - `bench`: workspace benchmarks (entry point for workstream 04).
 //! - `icons`: render the application icon into `assets/icons/app/`.
+//! - `manual`: the English manual (`docs/user/en`) as pages for a browser.
 //! - `market`: the signed catalog of the plug-in market, from `market/entries`.
 //! - `schemas`: write what agents read about the commands' parameters into
 //!   `crates/bae-model/command-schemas.txt`.
@@ -16,7 +18,9 @@ mod bench;
 mod delta;
 mod dist;
 mod dmg;
+mod ffmpeg;
 mod icon;
+mod manual;
 mod market;
 mod sign;
 mod size;
@@ -41,11 +45,15 @@ Tasks:
             --no-build          package the existing release binary, do not build
             --official          for everybody, by who publishes BAE: it updates itself
             --for-trying-updates  also one built with BAE_UPDATE_KEY or BAE_UPDATE_RELEASES
+            --without-ffmpeg    Linux: without FFmpeg's libraries, which are downloaded
   list    Write files.json into a folder that is packed otherwise (see dist)
             --check             whether packages, or what is installed, are BAE's own and complete
   bench   Run the workspace benchmarks (criterion)
             cargo xtask bench [<cargo bench options>] [-- <criterion args>]
   icons   Render the application icon into assets/icons/app/ (icns, ico, res, svg)
+  manual  Make the pages that Help opens of docs/user/en, in <target-dir>/manual (dist does it, too)
+            --out <folder>      there instead (<target-dir>/debug/manual: for a debug build);
+                                the folder is for the pages alone
   schemas Write the commands' parameters into crates/bae-model/command-schemas.txt
             (after a command was added or its parameters changed)
   update-key  Make the key that signs packages, print the public half
@@ -72,6 +80,7 @@ fn main() -> ExitCode {
         Some("list") => dist::list(rest),
         Some("bench") => bench::run(rest),
         Some("icons") => icon::run(rest),
+        Some("manual") => manual::run(rest),
         Some("schemas") => schemas(),
         Some("update-key") => sign::key(rest),
         Some("sign") => sign::sign(rest),

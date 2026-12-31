@@ -1,6 +1,7 @@
 //! Native file dialogs for the file commands (rfd): NSOpenPanel / NSSavePanel
 //! sheets on macOS, IFileOpenDialog / IFileSaveDialog on Windows, owned by the
-//! main window. Other platforms fall back to [`NoDialogs`]. Save As on Windows
+//! main window; on Linux the desktop's ([`super::file_dialog`]). Other
+//! platforms fall back to [`NoDialogs`]. Save As on Windows
 //! is our own IFileSaveDialog ([`super::win_save`]), which treats a `.bae`
 //! folder as the project it is instead of walking into it. Questions and errors
 //! are AE-style alerts, not native message boxes ([`crate::files::Asking`]).
@@ -12,8 +13,15 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+#[cfg(target_os = "linux")]
+use std::sync::{Mutex, Weak};
 
+#[cfg(any(target_os = "macos", windows))]
+use rfd::FileDialog;
 use winit::window::Window;
+
+#[cfg(target_os = "linux")]
+use super::file_dialog::FileDialog;
 
 use crate::files::{FileDialogs, NoDialogs, UnsavedChoice};
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
@@ -66,12 +74,39 @@ impl Native {
         Some((path, selected == 4))
     }
 
-    fn files(&self) -> rfd::FileDialog {
-        let dialog = rfd::FileDialog::new();
-        match &self.parent {
-            Some(window) => dialog.set_parent(&**window),
-            None => dialog,
-        }
+    fn files(&self) -> FileDialog {
+        files(self.parent.as_ref())
+    }
+}
+
+/// A dialog that belongs to `parent`, BAE's main window.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+pub(super) fn files(parent: Option<&Arc<Window>>) -> FileDialog {
+    #[cfg(target_os = "linux")]
+    let floating = FLOATING.lock().ok().and_then(|window| window.upgrade());
+    // (Among Wayland's windows the keyboard is not handed on to the dialog: there it is to stay
+    // in front of the large one.)
+    #[cfg(target_os = "linux")]
+    let floating = floating.filter(|window| super::file_dialog::is_of_x11(window));
+    #[cfg(target_os = "linux")]
+    let parent = floating.as_ref().or(parent);
+    let dialog = FileDialog::new();
+    match parent.map(Arc::as_ref) {
+        Some(window) => dialog.set_parent(window),
+        None => dialog,
+    }
+}
+
+/// The floating window with the keyboard. A dialog that belonged to the main window would be
+/// behind it after a click into it.
+#[cfg(target_os = "linux")]
+static FLOATING: Mutex<Weak<Window>> = Mutex::new(Weak::new());
+
+/// The keyboard went to `floating`, or to the main window (`None`).
+#[cfg(target_os = "linux")]
+pub(super) fn keyboard_in(floating: Option<&Arc<Window>>) {
+    if let Ok(mut window) = FLOATING.lock() {
+        *window = floating.map(Arc::downgrade).unwrap_or_default();
     }
 }
 
@@ -158,10 +193,12 @@ impl FileDialogs for Native {
     fn save_dialog_confirms_replace(&self) -> bool {
         // In BAE.app, a `.bae` folder is a package (Info.plist), so the save
         // panel treats it as a file and asks before replacing; a bare binary
-        // does not. (It always asks about files.)
-        cfg!(target_os = "macos")
-            && std::env::current_exe()
-                .is_ok_and(|exe| exe.to_string_lossy().contains(".app/Contents/MacOS/"))
+        // does not. (It always asks about files.) Every Linux desktop's asks
+        // about files.
+        cfg!(target_os = "linux")
+            || cfg!(target_os = "macos")
+                && std::env::current_exe()
+                    .is_ok_and(|exe| exe.to_string_lossy().contains(".app/Contents/MacOS/"))
     }
 
     // The questions and errors are alerts ([`crate::files::Asking`]); a run
@@ -243,6 +280,24 @@ pub(super) fn to_front(window: &Window) {
     if let Some(ours) = hwnd(window) {
         handle_to_front(ours);
     }
+}
+
+/// [`to_front`], also from the task bar, when the user wants something of BAE from outside its
+/// window: they opened a file, or end their session.
+pub(super) fn to_front_for_the_user(window: &Window) {
+    #[cfg(target_os = "linux")]
+    {
+        if super::x11::chosen_by_the_user(window) {
+            return;
+        }
+        // (Wayland lets no program bring itself to the front. The desktop marks it in the task bar.)
+        if super::window_system::is_wayland() {
+            let mark = winit::window::UserAttentionType::Critical;
+            return window.request_user_attention(Some(mark));
+        }
+    }
+    window.set_minimized(false);
+    to_front(window);
 }
 
 /// [`to_front`] where nobody is: a plug-in's window went with its process, and Windows put its
@@ -353,6 +408,16 @@ impl bae_ui::files::FilePicker for NativePicker {
         super::win_import::pick(request, self.parent.as_deref().and_then(hwnd))
     }
 
+    #[cfg(target_os = "linux")]
+    fn import(&self, request: &bae_ui::files::OpenRequest) -> bae_ui::files::ImportSelection {
+        super::import_options::selection(self.open(&super::import_options::with_filters(request)))
+    }
+
+    #[cfg(target_os = "linux")]
+    fn asks_how(&self) -> bool {
+        false
+    }
+
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     fn pick_folder(&self, title: &str) -> Option<PathBuf> {
         let _away = in_a_window();
@@ -393,19 +458,96 @@ impl bae_ui::files::FilePicker for NativePicker {
     #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
     fn save(&self, request: &bae_ui::files::SaveRequest) -> Option<PathBuf> {
         let _away = in_a_window();
-        let mut dialog = Native::new(self.parent.clone())
-            .files()
-            .set_title(&request.title)
-            .set_file_name(&request.file_name);
-        if let Some(dir) = &request.directory {
-            dialog = dialog.set_directory(dir);
-        }
-        for (label, extensions) in &request.filters {
-            dialog = dialog.add_filter(label, extensions);
-        }
-        let chosen = dialog.save_file();
+        let ask = |request: &bae_ui::files::SaveRequest| {
+            let mut dialog = files(self.parent.as_ref())
+                .set_title(&request.title)
+                .set_file_name(&request.file_name);
+            if let Some(dir) = &request.directory {
+                dialog = dialog.set_directory(dir);
+            }
+            for (label, extensions) in &request.filters {
+                dialog = dialog.add_filter(label, extensions);
+            }
+            dialog.save_file()
+        };
         #[cfg(target_os = "linux")]
-        let chosen = chosen.map(|path| request.with_extension(path));
-        chosen
+        return with_its_extension(request, ask);
+        #[cfg(not(target_os = "linux"))]
+        ask(request)
+    }
+}
+
+/// What the save dialog `ask` gives, with the extension that one of a Linux desktop may leave out.
+/// It asked about the name without it then: if there is a file of the whole name, the dialog comes
+/// again with that one, and asks.
+#[cfg(target_os = "linux")]
+fn with_its_extension(
+    request: &bae_ui::files::SaveRequest,
+    mut ask: impl FnMut(&bae_ui::files::SaveRequest) -> Option<PathBuf>,
+) -> Option<PathBuf> {
+    let mut request = request.clone();
+    // (More often than anybody leaves it out: BAE does not hang on a dialog that always does.)
+    for _ in 0..20 {
+        let given = ask(&request)?;
+        let whole = request.with_extension(given.clone());
+        if whole == given || !whole.exists() {
+            return Some(whole);
+        }
+        request.directory = whole.parent().map(Path::to_owned);
+        request.file_name = whole.file_name()?.to_string_lossy().into_owned();
+    }
+    None
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use bae_ui::files::SaveRequest;
+
+    use super::*;
+
+    /// A picture `still` is kept as `still.png`. If there is one, the desktop asks before it is
+    /// replaced, which it can only do about the whole name.
+    #[test]
+    fn a_file_is_not_replaced_under_a_name_without_its_extension() {
+        let folder = tempfile::tempdir().unwrap();
+        let there = folder.path().join("still.png");
+        std::fs::write(&there, "theirs").unwrap();
+        let request = SaveRequest {
+            filters: vec![("PNG".to_owned(), vec!["png".to_owned()])],
+            file_name: "frame.png".to_owned(),
+            ..Default::default()
+        };
+        let save = |answers: &[Option<&str>]| {
+            let mut answers = answers.iter();
+            let mut asked = Vec::new();
+            let chosen = with_its_extension(&request, |request| {
+                asked.push((request.directory.clone(), request.file_name.clone()));
+                let name = answers.next().expect("one dialog too many");
+                name.map(|name| folder.path().join(name))
+            });
+            assert!(answers.next().is_none(), "one dialog too few");
+            (chosen, asked)
+        };
+        let first = (None, "frame.png".to_owned());
+        let again = (Some(folder.path().to_owned()), "still.png".to_owned());
+
+        // It comes again with the whole name, and what it gives then it has asked about.
+        let (chosen, asked) = save(&[Some("still"), Some("still.png")]);
+        assert_eq!(chosen.as_ref(), Some(&there));
+        assert_eq!(asked, [first.clone(), again.clone()]);
+        // Closed then, nothing is written.
+        assert_eq!(
+            save(&[Some("still"), None]),
+            (None, vec![first.clone(), again])
+        );
+        // No question is open: one dialog.
+        for (given, kept) in [("new", "new.png"), ("still.png", "still.png")] {
+            let (chosen, asked) = save(&[Some(given)]);
+            assert_eq!(chosen, Some(folder.path().join(kept)));
+            assert_eq!(asked, std::slice::from_ref(&first));
+        }
+        // One that always leaves it out does not go on for ever.
+        let stubborn = with_its_extension(&request, |_| Some(folder.path().join("still")));
+        assert_eq!(stubborn, None);
     }
 }

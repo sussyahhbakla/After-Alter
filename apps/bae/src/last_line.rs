@@ -37,7 +37,7 @@ pub fn note(dirs: &bae_platform::AppDirs, project: &Path, line: &Line) {
     let file = dirs.state_file(FILE_NAME);
     let list = noted(read(&file), project, line);
     let written = std::fs::create_dir_all(dirs.state.as_path())
-        .and_then(|()| std::fs::write(&file, serde_json::to_string(&list).unwrap()));
+        .and_then(|()| std::fs::write(&file, crate::recent::places_as_json(&list)));
     if let Err(error) = written {
         tracing::debug!("project branches: {error}");
     }

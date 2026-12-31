@@ -126,4 +126,32 @@ BAE 建设备时开了 `memory_budget_thresholds.for_resource_creation = 95`（`
 - `in_computers_memory()`、`made_in_computers_memory()`：借了多少，刚建的这张是不是借的。
 - `budget_at_most(字节)`：把额度当成不超过这么多，用来在大显卡和没有显卡的机器上试。
 
-测试：`crates/bae-render/tests/small_card.rs`（只在 Windows 上跑）。
+测试：`crates/bae-render/tests/small_card.rs`（Windows 和 Linux）。
+
+## Vulkan：贴图和缓冲放在哪块内存里
+
+都在 `src/vulkan/memory.rs`（新文件）。`src/vulkan/device.rs` 的 `create_buffer`、`create_texture` 和光追结构从那里要内存。
+
+**上游是什么样。**处理器要写的缓冲（上传、`write_buffer`、`write_texture`、建好就写的）一律先挑“在显卡上、处理器看得见”的那种内存。没有 Resizable BAR 的显卡上，那是一个只有 256 MB 的窗口，在驱动里是单独一个堆，所有程序共用。BAE 又开了 95% 那道线，上游只拿这一个堆来比。结果：
+
+- 别的程序占了窗口，或者一张图比窗口大（8K、16 位是 253 MB），就报“显存不够”，哪怕显卡和电脑里都空着好几 GB。
+- 写数据用的缓冲要不到内存时，wgpu-core 当成设备丢了（见 `vendor/wgpu-core/BAE-PATCH.md`），egui 拿不到缓冲就直接结束程序。
+
+**改了什么。**
+
+- `Purpose`：先看缓冲是做什么用的。写完只拿来拷贝的放在电脑内存里，不占窗口（Windows 的上传堆也在电脑内存里）；显卡直接读的先用窗口，没有空就用电脑内存；读回的先用带缓存的；只有显卡用的放在显卡上。
+- `Heaps::places`：按这个次序列出还有空的内存种类，一处要不到就试下一处，大块要不到再试 32 MB 的小块。都没有才报“显存不够”。
+- 16 MB 以下的缓冲和 D3D12 一样不过 95% 那道线，让驱动说了算；显卡上要不到就放在电脑内存里。
+- 驱动怎么回答，照 Mesa 的源码和 NVIDIA 公开的数据写。AMD 的驱动在一个堆被别人占满时说额度是 0，这不是“不知道”；所有堆都是 0 才是。Mesa 用处理器画的 lavapipe，25.2 以前“已用”报的是整台电脑的，更新的只报空闲：都按空闲内存算。
+- gpu-allocator 只把 `ERROR_OUT_OF_DEVICE_MEMORY` 当成没有内存。`ERROR_OUT_OF_HOST_MEMORY` 和映射失败它当成别的错误，wgpu 就以为设备丢了。`only_refused` 把这些也当成“这里没有，换一处”。
+- 10 毫秒内、而且用了不到一半时不再问驱动，快满的时候每次都问（同 D3D12 的 `Gate`）。
+- 别的程序占满显存时，各家不一样。AMD 和 Intel 的内核驱动会把别人的挪出去，给要的人腾地方，可报的额度还是别人剩下的：所以至少算有 1 GB（最多是那个堆的四分之一）是 BAE 的（`LEAST_ON_CARD`、`CardMemory::least`），不然缓存缩到最小，每帧都要重来。NVIDIA 的驱动直接拒绝：没有这一份。
+- 先不借时（`only_on_the_card`）被拒是常事，画的人会少画一些再来，日志里记成 `debug`，不是警告。
+- `small_memory_blocks`、`lend`、`only_on_the_card`、`in_computers_memory`、`made_in_computers_memory`、`budget_at_most`：名字和意思同上面 D3D12 的几节。有两点不同：Linux 上每张有自己显存的显卡都能借（`bae_gpu::lends`），不只是小显卡，因为 Linux 不会替前台的程序把别人的显存挪开；而且要 `BAE_GPU_LEND=1` 才借，因为还没在真显卡上看过。不设就是 `lend(0)`：放不下的那一帧报错。
+- `Adapter::card_memory()`：显卡有多少显存，这个程序用了多少，最多能用多少。AMD 和 Intel 的驱动把窗口里外分成两个堆，要加起来；NVIDIA 的第一个堆就是全部。`memory_in_words()` 给日志用。
+- `command.rs`：开始画一遍时要不到帧缓冲的内存，报错，不再 panic（wgpu-core 当成设备丢了，BAE 换一个新的）。
+- `check_if_oom` 用同一份数。`create_query_set` 不再估算（上游每个查询按 256 字节算，最多 1 MB）。
+
+`Cargo.toml` 里去掉了上游的例子和只给它们用的依赖，这样在仓库里就能跑这个文件的测试：`cargo test -p wgpu-hal --lib vulkan::memory`。
+
+验证：`tools/linux/pretend_card` 把 lavapipe 装成各家的显卡，`crates/bae-gpu/tests/pretended_cards.rs` 用它试每一种；没有补丁时窗口被占、图比窗口大两种情况都失败。没有在真的显卡上试过。

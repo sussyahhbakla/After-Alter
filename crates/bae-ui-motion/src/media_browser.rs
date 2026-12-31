@@ -8,6 +8,7 @@ use bae_model::ColdSort as _;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
+use std::time::{Duration, Instant};
 
 use crate::thumbnails::{ResultImage, Thumbnails};
 
@@ -20,6 +21,34 @@ use serde::{Deserialize, Serialize};
 /// Width of the favorites column and height of a row.
 const SIDE: f32 = 150.0;
 const ROW: f32 = 20.0;
+
+/// How long a frame waits for a folder it shows for the first time: nothing flickers then, and a
+/// disk that takes its time, or is gone, does not hold the window up.
+const AT_ONCE: Duration = Duration::from_millis(100);
+/// How old the list of places gets: disks are plugged in and pulled out.
+const PLACES_FOR: Duration = Duration::from_secs(3);
+
+/// A name at the side, and its folder.
+type Place = (String, PathBuf);
+
+/// What the disks say to `what`, from a thread.
+fn ask<T: Send + 'static>(
+    ctx: &egui::Context,
+    what: impl FnOnce() -> T + Send + 'static,
+) -> mpsc::Receiver<T> {
+    let (tell, told) = mpsc::channel();
+    let ctx = ctx.clone();
+    let thread = std::thread::Builder::new().name("bae-media-browser".into());
+    let asked = thread.spawn(move || {
+        if tell.send(what()).is_ok() {
+            ctx.request_repaint();
+        }
+    });
+    if let Err(error) = asked {
+        tracing::warn!("media browser: {error}");
+    }
+    told
+}
 
 /// One file or folder of the current folder.
 #[derive(Clone, Debug)]
@@ -69,10 +98,19 @@ pub struct MediaBrowserPanel {
     forward: Vec<PathBuf>,
     search: String,
     selected: Option<PathBuf>,
-    /// The listing of `state.folder` (read when the folder changes).
+    /// The listing of `state.folder` (read when the folder changes), and one being read.
     listing: Option<(PathBuf, Vec<Entry>)>,
+    reading: Option<(PathBuf, mpsc::Receiver<Option<Vec<Entry>>>)>,
+    /// A folder that is not there now, as on a disk that was pulled out: home is shown for it.
+    lost: Option<PathBuf>,
+    /// Favorites and local drives, from when they are, and those being looked for, with whether
+    /// the lost folder is there again.
+    places: [Vec<Place>; 2],
+    placed: Option<Instant>,
+    placing: Option<mpsc::Receiver<([Vec<Place>; 2], bool)>>,
     extensions: Vec<String>,
     previews: HashMap<PathBuf, Option<egui::TextureHandle>>,
+    loaded: bae_ui::LoadedInto,
     pending: HashSet<PathBuf>,
     replies: Option<(mpsc::Sender<ResultImage>, mpsc::Receiver<ResultImage>)>,
 }
@@ -88,10 +126,8 @@ impl MediaBrowserPanel {
     }
 
     fn folder(&self) -> PathBuf {
-        self.state
-            .folder
-            .clone()
-            .filter(|f| f.is_dir())
+        (self.state.folder.clone())
+            .filter(|f| self.lost.as_ref() != Some(f))
             .or_else(home)
             .unwrap_or_else(|| PathBuf::from("/"))
     }
@@ -107,48 +143,45 @@ impl MediaBrowserPanel {
     }
 
     /// The current folder's entries: folders, then the files BAE imports.
-    fn entries(&mut self) -> Vec<Entry> {
+    fn entries(&mut self, ctx: &egui::Context) -> Vec<Entry> {
         let folder = self.folder();
         if self.listing.as_ref().map(|(f, _)| f) != Some(&folder) {
-            self.previews.clear();
-            self.pending.clear();
-            self.replies = None;
             if self.extensions.is_empty() {
                 self.extensions = bae_media::builtin_formats()
                     .iter()
                     .flat_map(|f| f.extensions().iter().map(|e| e.to_ascii_lowercase()))
                     .collect();
             }
-            let mut list: Vec<Entry> = std::fs::read_dir(&folder)
-                .map(|dir| {
-                    dir.flatten()
-                        .filter_map(|e| {
-                            let name = e.file_name().to_string_lossy().into_owned();
-                            if name.starts_with('.') {
-                                return None;
-                            }
-                            let meta = e.metadata().ok()?;
-                            let folder = meta.is_dir();
-                            let ext = Path::new(&name)
-                                .extension()
-                                .map(|x| x.to_string_lossy().to_ascii_lowercase());
-                            let media = ext.is_some_and(|x| self.extensions.contains(&x));
-                            (folder || media).then(|| Entry {
-                                path: e.path(),
-                                name,
-                                folder,
-                                size: meta.len(),
-                            })
-                        })
-                        .collect()
-                })
-                .unwrap_or_default();
-            list.cold_sort_by(|a, b| {
-                b.folder
-                    .cmp(&a.folder)
-                    .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
-            });
-            self.listing = Some((folder, list));
+            let mut wait = Duration::ZERO;
+            if self.reading.as_ref().map(|(f, _)| f) != Some(&folder) {
+                self.previews.clear();
+                self.pending.clear();
+                self.replies = None;
+                self.listing = None;
+                let (at, extensions) = (folder.clone(), self.extensions.clone());
+                let told = ask(ctx, move || listed(&at, &extensions));
+                self.reading = Some((folder.clone(), told));
+                wait = AT_ONCE;
+            }
+            let told = self
+                .reading
+                .as_ref()
+                .map(|(_, told)| told.recv_timeout(wait));
+            match told {
+                Some(Err(mpsc::RecvTimeoutError::Timeout)) | None => return Vec::new(),
+                Some(Ok(Some(list))) => self.listing = Some((folder, list)),
+                // It is gone (or no thread could look): home, unless it is that.
+                Some(Ok(None) | Err(_)) => {
+                    let known = self.lost.as_ref() == Some(&folder);
+                    if self.state.folder.as_ref() == Some(&folder) && !known {
+                        self.lost = Some(folder);
+                        ctx.request_repaint();
+                    } else {
+                        self.listing = Some((folder, Vec::new()));
+                    }
+                }
+            }
+            self.reading = None;
         }
         let query = self.search.to_lowercase();
         self.listing
@@ -161,6 +194,46 @@ impl MediaBrowserPanel {
             })
             .unwrap_or_default()
     }
+}
+
+/// The folders in `folder`, and the files with one of `extensions`; `None` when it is not there.
+fn listed(folder: &Path, extensions: &[String]) -> Option<Vec<Entry>> {
+    let mut list: Vec<Entry> = std::fs::read_dir(folder)
+        .map(|dir| {
+            dir.flatten()
+                .filter_map(|e| {
+                    let name = e.file_name().to_string_lossy().into_owned();
+                    if name.starts_with('.') {
+                        return None;
+                    }
+                    // (What a link leads to counts.)
+                    let meta = e.metadata().ok()?;
+                    let meta = match meta.is_symlink() {
+                        true => std::fs::metadata(e.path()).ok()?,
+                        false => meta,
+                    };
+                    let folder = meta.is_dir();
+                    let ext = Path::new(&name)
+                        .extension()
+                        .map(|x| x.to_string_lossy().to_ascii_lowercase());
+                    let media = ext.is_some_and(|x| extensions.contains(&x));
+                    (folder || media).then(|| Entry {
+                        path: e.path(),
+                        name,
+                        folder,
+                        size: meta.len(),
+                    })
+                })
+                .collect()
+        })
+        .or_else(|_| folder.is_dir().then(Vec::new).ok_or(()))
+        .ok()?;
+    list.cold_sort_by(|a, b| {
+        b.folder
+            .cmp(&a.folder)
+            .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
+    });
+    Some(list)
 }
 
 impl Panel for MediaBrowserPanel {
@@ -240,7 +313,14 @@ impl Panel for MediaBrowserPanel {
     }
 
     fn save_state(&self) -> Option<serde_json::Value> {
-        Some(serde_json::to_value(&self.state).unwrap())
+        // (JSON cannot say a name that is no text, as folders from an old Windows archive have it.)
+        let folder = self.state.folder.clone();
+        let folder = folder.filter(|f| f.to_str().is_some());
+        let state = State {
+            folder,
+            ..self.state
+        };
+        Some(serde_json::to_value(state).unwrap())
     }
 }
 
@@ -252,43 +332,52 @@ impl MediaBrowserPanel {
         let title = |ui: &mut Ui, t: &str| {
             ui.label(egui::RichText::new(tr(t)).color(color::TEXT_DIM).small());
         };
-        title(ui, "Favorites");
-        let home = home();
-        let mut places: Vec<(String, PathBuf)> = Vec::new();
-        if let Some(h) = &home {
-            places.push((tr("Home").to_owned(), h.clone()));
-            for (en, dir) in [
-                ("Desktop", "Desktop"),
-                ("Documents", "Documents"),
-                ("Downloads", "Downloads"),
-                ("Movies", if cfg!(windows) { "Videos" } else { "Movies" }),
-                ("Pictures", "Pictures"),
-            ] {
-                let path = h.join(dir);
-                if path.is_dir() {
-                    places.push((tr(en).to_owned(), path));
+        self.look_for_places(ui.ctx());
+        let current = self.folder();
+        let mut to = None;
+        for (heading, places) in ["Favorites", "Local Drives"].into_iter().zip(&self.places) {
+            if heading == "Local Drives" {
+                ui.add_space(6.0);
+            }
+            title(ui, heading);
+            for (name, path) in places {
+                let place = ui.selectable_label(current == *path, name);
+                if place.on_hover_text(path.to_string_lossy()).clicked() {
+                    to = Some(path.clone());
                 }
             }
         }
-        let current = self.folder();
-        for (name, path) in places {
-            if ui.selectable_label(current == path, name).clicked() {
-                self.go(path);
-            }
+        if let Some(to) = to {
+            self.go(to);
         }
-        ui.add_space(6.0);
-        title(ui, "Local Drives");
-        for drive in drives() {
-            let name = drive.to_string_lossy().into_owned();
-            if ui.selectable_label(current == drive, name).clicked() {
-                self.go(drive);
+    }
+
+    fn look_for_places(&mut self, ctx: &egui::Context) {
+        let mut wait = Duration::ZERO;
+        if self.placing.is_none() && self.placed.is_none_or(|at| at.elapsed() > PLACES_FOR) {
+            if self.placed.is_none() {
+                wait = AT_ONCE;
+            }
+            self.placed = Some(Instant::now());
+            let lost = self.lost.clone();
+            let back = move || lost.is_some_and(|folder| folder.is_dir());
+            self.placing = Some(ask(ctx, move || ([favorites(), drives()], back())));
+        }
+        match self.placing.as_ref().map(|told| told.recv_timeout(wait)) {
+            Some(Err(mpsc::RecvTimeoutError::Timeout)) | None => {}
+            Some(found) => {
+                self.placing = None;
+                if let Ok((places, back)) = found {
+                    self.places = places;
+                    self.lost.take_if(|_| back);
+                }
             }
         }
     }
 
     /// The folder's entries: Name, Size.
     fn list(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, r: Rect) {
-        let entries = self.entries();
+        let entries = self.entries(ui.ctx());
         let mut child = ui.new_child(egui::UiBuilder::new().max_rect(r));
         let font = theme::body();
         let mut open: Option<Entry> = None;
@@ -336,8 +425,11 @@ impl MediaBrowserPanel {
     }
 
     fn grid(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, r: Rect) {
-        let entries = self.entries();
+        let entries = self.entries(ui.ctx());
         let (tx, rx) = self.replies.get_or_insert_with(mpsc::channel);
+        if self.loaded.another(ui.ctx()) {
+            self.previews.clear();
+        }
         for (path, image) in rx.try_iter() {
             self.pending.remove(&path);
             let texture = image.map(|i| {
@@ -425,17 +517,54 @@ fn home() -> Option<PathBuf> {
     std::env::var_os(if cfg!(windows) { "USERPROFILE" } else { "HOME" }).map(PathBuf::from)
 }
 
-/// The local drives: `/` (and mounted volumes) on macOS, the drive letters on Windows.
-fn drives() -> Vec<PathBuf> {
+/// The home folder and the usual ones in it. On Linux they have names in the user's language.
+fn favorites() -> Vec<Place> {
+    let Some(home) = home() else {
+        return Vec::new();
+    };
+    let mut places = vec![(tr("Home").to_owned(), home.clone())];
+    for (en, dir) in [
+        ("Desktop", "Desktop"),
+        ("Documents", "Documents"),
+        ("Downloads", "Downloads"),
+        #[cfg(target_os = "linux")]
+        ("Videos", "Videos"),
+        #[cfg(not(target_os = "linux"))]
+        ("Movies", if cfg!(windows) { "Videos" } else { "Movies" }),
+        ("Pictures", "Pictures"),
+        #[cfg(target_os = "linux")]
+        ("Music", "Music"),
+    ] {
+        let path = match cfg!(target_os = "linux") {
+            true => bae_platform::dirs::user_folder(dir),
+            false => Some(home.join(dir)),
+        };
+        // (A folder that is not wanted is the home folder in the list of the desktop.)
+        if let Some(path) = path.filter(|path| *path != home && path.is_dir()) {
+            places.push((tr(en).to_owned(), path));
+        }
+    }
+    places
+}
+
+/// The local drives: `/` (and mounted volumes) on macOS, the drive letters on Windows, `/` and
+/// what the user has mounted on Linux.
+fn drives() -> Vec<Place> {
+    let named = |path: PathBuf| (path.to_string_lossy().into_owned(), path);
     if cfg!(windows) {
         ('A'..='Z')
             .map(|c| PathBuf::from(format!("{c}:\\")))
             .filter(|p| p.is_dir())
+            .map(named)
             .collect()
     } else {
-        let mut out = vec![PathBuf::from("/")];
+        let mut out = vec![named(PathBuf::from("/"))];
+        #[cfg(target_os = "linux")]
+        out.extend((bae_platform::mounts::mounted().iter()).map(|m| (m.name(), m.path.clone())));
+        #[cfg(not(target_os = "linux"))]
         if let Ok(dir) = std::fs::read_dir("/Volumes") {
-            out.extend(dir.flatten().map(|e| e.path()).filter(|p| p.is_dir()));
+            let volumes = dir.flatten().map(|e| e.path());
+            out.extend(volumes.filter(|p| p.is_dir()).map(named));
         }
         out
     }
@@ -463,4 +592,86 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Downloads", "下载"),
     ("Movies", "影片"),
     ("Pictures", "图片"),
+    ("Music", "音乐"),
+    ("Videos", "视频"),
 ];
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// What a folder holds comes from a thread, with the first frame where the disk is quick.
+    #[test]
+    fn a_folder_is_read_beside_the_window() {
+        let dir = tempfile::tempdir().unwrap();
+        let film = dir.path().join("Film");
+        std::fs::create_dir(&film).unwrap();
+        for name in ["b.PNG", "a.mov", "notes.txt", ".hidden.png"] {
+            std::fs::write(dir.path().join(name), "x").unwrap();
+        }
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&film, dir.path().join("Link")).unwrap();
+        let ctx = egui::Context::default();
+        let mut panel = MediaBrowserPanel::default();
+        let names = |panel: &mut MediaBrowserPanel| -> Vec<String> {
+            let until = Instant::now() + Duration::from_secs(20);
+            loop {
+                let all = panel.entries(&ctx);
+                if panel.reading.is_none() || Instant::now() > until {
+                    return all.into_iter().map(|e| e.name).collect();
+                }
+            }
+        };
+        panel.go(dir.path().to_owned());
+        let link = if cfg!(unix) { &["Link"][..] } else { &[] };
+        let expected = [&["Film"], link, &["a.mov", "b.PNG"]].concat();
+        assert_eq!(names(&mut panel), expected);
+        panel.go(film.clone());
+        assert!(names(&mut panel).is_empty());
+        assert_eq!(panel.folder(), film);
+        assert_eq!(
+            panel.save_state().unwrap()["folder"],
+            *film.to_string_lossy()
+        );
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::ffi::OsStrExt as _;
+            let odd = dir.path().join(std::ffi::OsStr::from_bytes(b"f\xfflm"));
+            std::fs::create_dir(&odd).unwrap();
+            panel.go(odd.clone());
+            assert!(names(&mut panel).is_empty());
+            assert_eq!(panel.folder(), odd);
+            assert_eq!(
+                panel.save_state().unwrap()["folder"],
+                serde_json::Value::Null
+            );
+        }
+        // One that is not there now: home, until it is there again.
+        let gone = dir.path().join("gone");
+        panel.go(gone.clone());
+        while panel.folder() == gone {
+            names(&mut panel);
+        }
+        assert_eq!(Some(panel.folder()), home());
+        std::fs::create_dir(&gone).unwrap();
+        let until = Instant::now() + Duration::from_secs(20);
+        while panel.lost.is_some() && Instant::now() < until {
+            panel.look_for_places(&ctx);
+        }
+        assert_eq!(panel.folder(), gone);
+    }
+
+    #[test]
+    fn the_places_come_from_a_thread() {
+        let ctx = egui::Context::default();
+        let mut panel = MediaBrowserPanel::default();
+        let until = Instant::now() + Duration::from_secs(20);
+        while panel.places[1].is_empty() && Instant::now() < until {
+            panel.look_for_places(&ctx);
+        }
+        assert_eq!(Some(&panel.places[0][0].1), home().as_ref());
+        if cfg!(unix) {
+            assert_eq!(panel.places[1][0], ("/".to_owned(), "/".into()));
+        }
+    }
+}

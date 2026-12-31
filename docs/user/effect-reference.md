@@ -41,7 +41,7 @@
 |---|---|---|---|
 | Bilateral Blur | 双向模糊 | `ADBE Bilateral` | 8,16,32 |
 | Camera Lens Blur | 摄像机镜头模糊 | `ADBE Camera Lens Blur` | 8,16,32 |
-| Camera-Shake Deblur | 摄像机抖动去模糊 | `ADBE CameraShakeDeblur` | 8,16,32 |
+| Camera-Shake Deblur | [摄像机抖动去模糊](camera-shake-deblur.md) | `ADBE CameraShakeDeblur` | 8,16,32 |
 | CC Cross Blur | CC Cross Blur | `CS CrossBlur` | 8,16,32 |
 | CC Radial Blur | CC Radial Blur | `CC Radial Blur` | 8,16,32 |
 | CC Radial Fast Blur | CC Radial Fast Blur | `CC Radial Fast Blur` | 8,16 |

@@ -92,6 +92,29 @@ fn a_level_sets_the_details_and_a_detail_makes_it_custom() {
     assert_eq!(now(&dialog), ("auto".into(), 3, 8));
 }
 
+/// A processor's graphics can have a long name (the driver names the processor and its own
+/// name for the graphics): what stands after and below the list stays on the page.
+#[test]
+fn a_long_name_of_a_card_pushes_nothing_off_the_page() {
+    let long = "AMD Ryzen 9 7950X 16-Core Processor (RADV RAPHAEL_MENDOCINO)";
+    let mut h = harness("memory_cpu", &Preferences::default());
+    let dialog = &mut h.state_mut().dialog;
+    dialog.set_graphics_cards(
+        vec![
+            "AMD Radeon RX 7900 XT (RADV NAVI31)".to_owned(),
+            long.to_owned(),
+        ],
+        long,
+    );
+    h.run();
+    let buttons = h.get_by_label("OK").rect().left();
+    let word = h.get_by_label("After a restart").rect();
+    assert!(
+        word.right() < buttons,
+        "{word:?} reaches the buttons at {buttons}"
+    );
+}
+
 /// Every control of every page is in the dialog (by its label) and checkboxes
 /// show their AE default.
 #[test]
@@ -196,6 +219,32 @@ fn escape_cancels() {
     h.key_press(egui::Key::Escape);
     h.run();
     assert_eq!(h.state().outcomes, [Outcome::Cancel]);
+}
+
+/// A page the host has no use for is not in the list, Previous and Next go past it, and whoever
+/// asks for it gets the first one. What was set on it stays.
+#[test]
+fn a_page_can_be_left_out() {
+    let at = |id: &str| PAGES.iter().position(|p| p.id == id).unwrap();
+    let (before, after) = (PAGES[at("updates") - 1], PAGES[at("updates") + 1]);
+    let mut prefs = Preferences::default();
+    prefs.set("updates.check_automatically", false);
+    let mut h = harness(before.id, &prefs);
+    assert!(h.query_by_label("Updates").is_some());
+    let dialog = std::mem::take(&mut h.state_mut().dialog);
+    h.state_mut().dialog = dialog.without_pages(&["updates"]);
+    h.run();
+    assert!(h.query_by_label("Updates").is_none());
+    h.get_by_label("Next").click();
+    h.run();
+    assert_eq!(h.state().dialog.page(), after.id);
+    h.get_by_label("Previous").click();
+    h.run();
+    assert_eq!(h.state().dialog.page(), before.id);
+    h.state_mut().dialog.open(Some("updates"), &prefs);
+    h.run();
+    assert_eq!(h.state().dialog.page(), PAGES[0].id);
+    assert!(!h.state().dialog.draft().bool("updates.check_automatically"));
 }
 
 /// AE 26: Previous / Next wrap around and are never disabled.

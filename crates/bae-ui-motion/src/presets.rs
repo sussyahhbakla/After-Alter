@@ -116,7 +116,7 @@ impl From<PresetContent> for Parts {
 }
 
 /// Whether `path` names a preset file (BAE's or AE's).
-pub(crate) fn is_preset_file(path: &Path) -> bool {
+pub fn is_preset_file(path: &Path) -> bool {
     path.extension()
         .is_some_and(|x| x.eq_ignore_ascii_case(EXTENSION) || x.eq_ignore_ascii_case(AE_EXTENSION))
 }

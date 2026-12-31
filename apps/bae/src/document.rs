@@ -183,9 +183,9 @@ pub struct Document {
     /// While shared: the local events since the last pump (the conflict
     /// tracker reads them in the same frame).
     local_events: Arc<std::sync::Mutex<Option<Vec<bae_model::StageEvent>>>>,
-    /// Closing the project gives up its unsaved changes
+    /// Closing the project gives up its unsaved changes, which are those of this state
     /// ([`Document::give_up_changes`]).
-    give_up: bool,
+    give_up: Option<ProjectState>,
     /// Edited together once the last time it was open is put away.
     share_later: Option<(ClientId, Arc<dyn Fn() + Send + Sync>)>,
     /// The named versions and branches in the file.
@@ -721,7 +721,7 @@ impl Document {
             agent_touch: None,
             local_events: Arc::default(),
             closing: links::ClosingLinks::default(),
-            give_up: false,
+            give_up: None,
             share_later: None,
             named_saved: Default::default(),
             renamed_to: None,
@@ -906,12 +906,13 @@ impl Document {
     /// The user closes the project without saving (`true`): what is not in its
     /// file goes with it (if nobody else is there by then).
     pub fn give_up_changes(&mut self, yes: bool) {
-        self.give_up = yes;
+        self.give_up = yes.then(|| self.state());
     }
 
-    /// See [`Document::give_up_changes`].
+    /// See [`Document::give_up_changes`]. Not any more once something else is changed: the project
+    /// stayed after all.
     pub fn gives_up_changes(&self) -> bool {
-        self.give_up
+        (self.give_up.as_ref()).is_some_and(|then| *then == self.state())
     }
 
     /// Named versions or branches were made, changed or deleted since the last
@@ -2261,6 +2262,24 @@ impl Document {
         Ok(())
     }
 
+    /// [`Self::save_a_copy`], or [`Self::save_older_copy`] for an older one, over a project of
+    /// After Effects that the user gave up for it. A backup of that one is kept, as with Save As.
+    pub fn save_ae_copy_over(
+        &mut self,
+        path: &Path,
+        to: Option<bae_interop_ae::aep::Older>,
+    ) -> anyhow::Result<()> {
+        if self.saves_on_worker() {
+            return self.begin_save(path, Kind::AeCopyOver(to));
+        }
+        let notes = match to {
+            Some(to) => self.write_older_copy(path, to)?,
+            None => self.write_aep(path)?.1,
+        };
+        self.save_notes.extend(notes);
+        Ok(())
+    }
+
     /// Save As over another existing `.bae` project folder (issue #126): the
     /// project is written next to it first, as one file, then swapped in; if
     /// anything fails, the existing project is left as it was. Never over a
@@ -2638,7 +2657,7 @@ impl Document {
     /// our link let go; [`links`]).
     fn leave_place(&mut self) {
         self.share_later = None;
-        let give_up = std::mem::take(&mut self.give_up);
+        let give_up = self.give_up.take().is_some();
         let (private, dirty) = (self.is_private(), self.is_dirty());
         if let Some(sharing) = self.sharing.take()
             && let SharedPlace::Folder(place) = sharing.place

@@ -65,6 +65,8 @@ use crate::why;
 /// The dialog that is open.
 #[derive(Clone, Debug)]
 pub enum Dialog {
+    /// How the files of File ▸ Import come in, where the system's window cannot ask it.
+    ImportOptions(Box<crate::import::OptionsDialog>),
     Decoder(Box<crate::import::DecoderDialog>),
     Photoshop(Box<photoshop::PhotoshopDialog>),
     /// Analysis of the composition work area for the Keyframe Assistant.
@@ -180,6 +182,7 @@ pub struct Dialogs {
     pending_footage: bool,
     recent_fonts: Vec<String>,
     favorite_fonts: std::collections::BTreeSet<String>,
+    pub(crate) options_queue: std::collections::VecDeque<crate::import::OptionsDialog>,
     pub(crate) decoder_queue: std::collections::VecDeque<crate::import::DecoderDialog>,
     pub(crate) decoder: crate::import::Decoder,
     pub(crate) photoshop_queue: std::collections::VecDeque<photoshop::PhotoshopDialog>,
@@ -251,6 +254,7 @@ impl SharedDialogs {
         d.open.is_some()
             || d.ae_import.is_some()
             || !d.waiting.is_empty()
+            || !d.options_queue.is_empty()
             || !d.decoder_queue.is_empty()
             || !d.photoshop_queue.is_empty()
             || !d.unlabeled_queue.is_empty()
@@ -823,6 +827,7 @@ pub(crate) fn strings() -> Vec<&'static str> {
         placeholder::STRINGS,
         interpret_footage::STRINGS,
         unlabeled_alpha::STRINGS,
+        crate::import::options::STRINGS,
         layer_time::STRINGS,
         go_to_time::STRINGS,
         project_settings::STRINGS,
@@ -888,6 +893,11 @@ impl bae_ui::DialogHost for MotionDialogs {
                 .or_else(|| missing_footage::warning(&mut d.pending_footage, ctx, cx))
                 .or_else(|| d.ae_report.take().map(Dialog::AeImportReport))
                 .or_else(|| {
+                    d.options_queue
+                        .pop_front()
+                        .map(|d| Dialog::ImportOptions(Box::new(d)))
+                })
+                .or_else(|| {
                     d.decoder_queue
                         .pop_front()
                         .map(|d| Dialog::Decoder(Box::new(d)))
@@ -907,6 +917,7 @@ impl bae_ui::DialogHost for MotionDialogs {
         let Some(mut open) = open else { return };
         let session = crate::common::session(cx.resources);
         let keep = match &mut open {
+            Dialog::ImportOptions(d) => d.ui(ctx, cx),
             Dialog::Decoder(d) => d.ui(ctx, cx),
             Dialog::Photoshop(d) => d.ui(ctx, cx),
             Dialog::AudioAnalysis(d) => d.ui(ctx, cx),

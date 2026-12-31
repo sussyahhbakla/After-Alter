@@ -354,12 +354,24 @@ const ZH: &[(&str, &str)] = &[
     ("Free", "空闲"),
     ("Use a Lower Performance Level", "换成低一档"),
     (
-        "BAE found no graphics card it can use: the processor draws, which is much slower. If this computer has one, update its driver.",
-        "没有能用的显卡，BAE 让处理器来画，会慢很多。电脑上有显卡的话，请更新显卡驱动。",
+        crate::shell::SOFTWARE_CARD,
+        if cfg!(target_os = "linux") {
+            "没有能用的显卡，BAE 让处理器来画，会慢很多。电脑上有显卡的话，请安装它的 Vulkan 驱动：vulkan-radeon（AMD）、vulkan-intel（Intel）或 nvidia-utils（NVIDIA）。"
+        } else {
+            "没有能用的显卡，BAE 让处理器来画，会慢很多。电脑上有显卡的话，请更新显卡驱动。"
+        },
     ),
     (
         "The graphics card stopped responding. BAE reconnected to it; your project is unchanged and cached frames were dropped.",
         "显卡停止了响应。BAE 已重新连接显卡；工程没有改动，缓存的帧已清空。",
+    ),
+    (
+        crate::graphics_card::OTHER_CARD,
+        "显卡停止了响应，没有恢复。BAE 改用“{card}”继续；工程没有改动，缓存的帧已清空。",
+    ),
+    (
+        crate::graphics_card::NO_OTHER_CARD,
+        "显卡停止了响应，没有恢复。现在由处理器来画，会慢很多。工程没有改动：请保存工程，然后重新打开 BAE；还不行就重启电脑。",
     ),
     (
         crate::shell::GPU_GONE_KEPT,
@@ -373,7 +385,11 @@ const ZH: &[(&str, &str)] = &[
     (crate::shell::STYLES_LACK, "没有显卡：部分图层样式没有画。"),
     (
         crate::shell::NO_CARD,
-        "没有找到能用的显卡，BAE 打不开。请更新显卡驱动，或者重启电脑再试。",
+        if cfg!(target_os = "linux") {
+            "没有找到能用的显卡，BAE 打不开。需要安装显卡的 Vulkan 驱动：vulkan-radeon（AMD）、vulkan-intel（Intel）或 nvidia-utils（NVIDIA）。已经装好的话，请重启电脑：驱动更新后可能要重启才能用。没有显卡时可以装 vulkan-swrast，会慢很多。"
+        } else {
+            "没有找到能用的显卡，BAE 打不开。请更新显卡驱动，或者重启电脑再试。"
+        },
     ),
     (
         "Not enough graphics memory: BAE draws with less at a time, which is slower, and leaves out what it cannot draw. Your project is safe and can be saved.",
@@ -423,6 +439,34 @@ const ZH: &[(&str, &str)] = &[
         crate::autosave::UNSAVED_PROJECT,
         "BAE 上次没有正常退出，“{name}”还有没保存的修改：\n\n{path}\n\n打开这个项目就能恢复，现在打开吗？",
     ),
+    (
+        crate::autosave::CLOSED_COPY,
+        "修改还没保存，BAE 就被系统关闭了。没保存的修改在 {time} 存的一份副本里：\n\n{path}\n\n要打开这份副本吗？打开后是一个还没保存过的项目，不会覆盖任何文件。",
+    ),
+    (
+        crate::autosave::CLOSED_PROJECT,
+        "“{name}”的修改还没保存，BAE 就被系统关闭了：\n\n{path}\n\n打开这个项目就能恢复，现在打开吗？",
+    ),
+    (
+        crate::autosave::EARLIER_COPY,
+        "更早一次使用时有修改一直没保存，它们在 {time} 存的一份副本里：\n\n{path}\n\n要打开这份副本吗？打开后是一个还没保存过的项目，不会覆盖任何文件。",
+    ),
+    (
+        crate::autosave::EARLIER_PROJECT,
+        "“{name}”有更早一次使用时留下、一直没保存的修改：\n\n{path}\n\n打开这个项目就能恢复，现在打开吗？",
+    ),
+    (
+        crate::autosave::COPY_NOT_THERE,
+        "上次没保存的修改在一份副本里，但它所在的磁盘或网络盘现在没有连接：\n\n{path}\n\n请先把它连接好，再打开这个项目，或者重新启动 BAE，那时 BAE 会问要不要打开这份副本。",
+    ),
+    (
+        crate::emergency::NOT_KEPT,
+        "修改还没保存，BAE 就被系统关闭了，也没能存下副本：{error}",
+    ),
+    (
+        crate::emergency::NOT_FINISHED,
+        "副本还没写完，BAE 就被结束了。",
+    ),
     (crate::autosave::NOT_NEEDED, "不用了"),
     ("{name} (recovered)", "{name}（恢复）"),
     ("Open Copy", "打开副本"),
@@ -462,6 +506,7 @@ const ZH: &[(&str, &str)] = &[
     ("Import Folder", "导入文件夹"),
     ("All Acceptable Files", "所有可接受的文件"),
     ("All Files (*.*)", "所有文件 (*.*)"),
+    ("All Files", "所有文件"),
     // Window ▸ Workspace (AE 26: 将“默认”重置为已保存的布局).
     (
         "Reset “{name}” to Saved Layout",
@@ -540,6 +585,21 @@ const ZH: &[(&str, &str)] = &[
     ("Start in Safe Mode", "以安全模式启动"),
     ("Continue", "继续"),
     ("Save As", "另存为"),
+    // Dialogs for files on Linux, where nothing else says it.
+    ("Open", "打开"),
+    ("Select Folder", "选择文件夹"),
+    (
+        "The window for choosing a file did not open. On Linux another program shows it for \
+         BAE.\n\nInstall the package “kdialog” and try again.",
+        "选择文件的窗口没有打开。在 Linux 上，它由另一个程序为 BAE 显示。\n\n\
+         请安装软件包“kdialog”，然后重试。",
+    ),
+    (
+        "BAE cannot use that: it is not on this computer. “Network”, “Trash” and “Recent” are \
+         lists of KDE's.\n\nChoose one of your folders, or one of a server that is mounted.",
+        "BAE 无法使用这个位置：它不在本机上。“网络”、“回收站”和“最近”是 KDE 的列表。\n\n\
+         请选择您自己的文件夹，或已挂载的服务器上的文件夹。",
+    ),
     ("BAE Project", "BAE 项目"),
     // Windows Explorer: the default verb of `.bae` project folders.
     ("Open in BAE", "用 BAE 打开"),
@@ -683,6 +743,30 @@ const ZH: &[(&str, &str)] = &[
         "找到 {n} 个脚本放在 Plug-ins 文件夹里，请移到 Scripts 文件夹。",
     ),
     (crate::misplaced::OPEN, "打开文件夹"),
+    // Keys that KDE keeps for itself (Linux)
+    (
+        "KDE keeps one of BAE's keyboard shortcuts for itself",
+        "BAE 有 1 个快捷键被 KDE 占用",
+    ),
+    (
+        "KDE keeps {n} of BAE's keyboard shortcuts for itself",
+        "BAE 有 {n} 个快捷键被 KDE 占用",
+    ),
+    ("Show Which", "看看是哪些"),
+    (
+        "These keys do not reach BAE, because KDE uses them itself:",
+        "KDE 自己要用这些键，所以它们到不了 BAE：",
+    ),
+    (
+        "{keys}: {command}. KDE has “{use}” there.",
+        "{keys}：{command}。KDE 用它来做“{use}”。",
+    ),
+    (" {keys} does the same.", "按 {keys} 也一样。"),
+    (
+        "To have them in BAE, take them from KDE in its System Settings > Keyboard > Shortcuts, or give the commands other keys in Edit > Keyboard Shortcuts.",
+        "想在 BAE 里用这些键，请到 KDE 的“系统设置 > 键盘 > 快捷键”里把它们去掉，或者在“编辑 > 键盘快捷键”里给这些命令换别的键。",
+    ),
+    ("Open System Settings", "打开系统设置"),
     // Plug-ins that could not be loaded: the line and the box behind it
     (crate::plugin_failures::ONE, "1 个插件没能载入"),
     (crate::plugin_failures::MANY, "{n} 个插件没能载入"),
@@ -738,6 +822,10 @@ const ZH: &[(&str, &str)] = &[
     (
         crate::plugin_failures::OTHER_COMPUTER,
         "它是给别的电脑用的：32 位系统，或者另一种处理器。请安装适合这台电脑的版本。",
+    ),
+    (
+        crate::plugin_failures::RUNNER_GONE,
+        "BAE 自己用来运行插件的程序（bae-aex-runner.exe）不在。请重新安装 BAE，再重新打开。",
     ),
     (
         crate::plugin_failures::FORBIDDEN,
@@ -923,6 +1011,13 @@ pub fn register_tables() {
     i18n::register(crate::updates::ZH);
     i18n::register(crate::ui::about::ZH);
     i18n::register(crate::ui::downloads::ZH);
+    i18n::register(crate::ui::report::ZH);
+    i18n::register(crate::shell::given::ZH);
+    #[cfg(target_os = "linux")]
+    {
+        i18n::register(crate::computer_linux::ZH);
+        i18n::register(crate::shell::no_start_linux::ZH);
+    }
     bae_update::register_words();
     i18n::register(bae_ui_collab::ZH);
 }
@@ -992,6 +1087,8 @@ mod tests {
                 "Exit",
                 "Open Project",
                 "Save As",
+                "Open",
+                "Select Folder",
                 "BAE Project",
                 "BAE Package",
                 "BAE Project (.bae, .baez, project.json)",
@@ -1029,6 +1126,13 @@ mod tests {
                 crate::autosave::LEFT_COPY,
                 crate::autosave::UNSAVED_COPY,
                 crate::autosave::UNSAVED_PROJECT,
+                crate::autosave::CLOSED_COPY,
+                crate::autosave::CLOSED_PROJECT,
+                crate::autosave::EARLIER_COPY,
+                crate::autosave::EARLIER_PROJECT,
+                crate::autosave::COPY_NOT_THERE,
+                crate::emergency::NOT_KEPT,
+                crate::emergency::NOT_FINISHED,
                 crate::autosave::NOT_NEEDED,
                 "{name} (recovered)",
                 "Open Copy",

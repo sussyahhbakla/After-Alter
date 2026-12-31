@@ -14,7 +14,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use bae_model::asset::to_slash;
-use bae_model::{AssetFile, AssetResolver, PathMapping, PrimPath, Project, Resolution};
+use bae_model::{
+    AssetFile, AssetResolver, PathMapping, PrimPath, PrimType, Project, Resolution, Stage,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -215,6 +217,21 @@ impl AssetLocator {
             .unwrap_or_else(|| AssetLocation::from_resolution(self.resolver.resolve_recorded(file)))
     }
 
+    /// Asks for all footage in `stage` once, before one file after the other is wanted: where one
+    /// of another computer is that was changed since is told by others from its disk
+    /// ([`bae_model::asset::elsewhere`]).
+    pub fn ask_for_all(&self, stage: &Stage) {
+        if !cfg!(target_os = "linux") {
+            return;
+        }
+        let items = stage.prims_of(&PrimType::ASSET);
+        for item in items.iter().filter_map(|item| stage.prim(item)) {
+            if let Some(file) = AssetFile::from_prim(&item) {
+                _ = self.locate_recorded(&file);
+            }
+        }
+    }
+
     fn embedded(&self, file: &AssetFile) -> Option<AssetLocation> {
         if let (Some(pkg), Some(rel)) = (&self.package, &file.relative)
             && rel.starts_with(ASSETS_DIR)
@@ -232,10 +249,12 @@ impl AssetLocator {
 
     /// The file an asset was imported from is on this computer, as it was.
     pub fn has_source(&self, file: &AssetFile) -> bool {
-        if file.trim_start.is_some() || !bae_model::asset::is_absolute(&file.original) {
+        use bae_model::asset::{in_reach, is_absolute};
+        let source = Path::new(&file.original);
+        if file.trim_start.is_some() || !is_absolute(&file.original) || !in_reach(source) {
             return false;
         }
-        AssetFile::from_path(Path::new(&file.original), None, false)
+        AssetFile::from_path(source, None, false)
             .is_ok_and(|now| now.size == file.size && now.mtime_ms == file.mtime_ms)
     }
 

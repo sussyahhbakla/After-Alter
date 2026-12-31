@@ -152,6 +152,10 @@ impl SublayerId {
 /// `が` and `か` with a voiced mark, `Ä` and `ä` all give the same key.
 pub fn file_key(name: &str) -> String {
     use unicode_normalization::UnicodeNormalization;
+    // (Whole folders are compared.)
+    if name.is_ascii() {
+        return name.to_ascii_lowercase();
+    }
     name.nfd().flat_map(char::to_lowercase).nfc().collect()
 }
 

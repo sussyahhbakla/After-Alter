@@ -52,9 +52,10 @@ pub(super) fn start(
         let pattern = view.value("sequence:pattern").and_then(|v| v.as_str());
         mode != SequenceMode::Single && bae_package::resolve::same_series(name, chosen, pattern)
     } else {
+        let key = |name: &str| bae_model::file_key(name);
         chosen
             .file_name()
-            .is_some_and(|s| s.eq_ignore_ascii_case(name))
+            .is_some_and(|s| key(&s.to_string_lossy()) == key(name))
     };
     if !same && !crate::footage_status::found(cx.resources).is_missing(item) {
         return false;
@@ -82,8 +83,9 @@ pub(super) fn start(
             .and_then(bae_package::read_manifest)
             .map(|m| m.path_mappings)
             .unwrap_or_default();
-        let locator =
+        let mut locator =
             AssetLocator::for_location(saved.as_deref(), mappings).map_err(|e| e.to_string())?;
+        locator.resolver.in_time = true;
         if !locator.locate_recorded(&file).is_missing()
             || !locator
                 .resolver
@@ -115,6 +117,9 @@ pub(super) fn start(
             plan_others(&stage, &locator, &item, &chosen, project_dir, cancelled)
         };
         let mut plan = plan.map_err(|e| e.to_string())?;
+        if let Some(found) = plan.mapping.as_ref().filter(|_| !cancelled()) {
+            bae_model::asset::remember(found);
+        }
         // Another file is read as one: its size, its length, its rate.
         plan.replaced &= !(same && sequence);
         if plan.replaced {

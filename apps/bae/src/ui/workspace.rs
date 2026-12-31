@@ -58,6 +58,12 @@ impl StatusInfo {
         self.notice.is_empty() || self.notice_stays || self.notice_at.is_none_or(read)
     }
 
+    /// Whether a notice shows whose link runs `command`.
+    pub fn links_to(&self, command: &str) -> bool {
+        let link = self.notice_action.as_ref();
+        !self.is_free() && link.is_some_and(|link| link.invocation.id.as_str() == command)
+    }
+
     /// Shows `notice` for its few seconds. False: it is what shows already (a key that
     /// repeats), and only stays longer.
     pub fn say(&mut self, notice: String) -> bool {
@@ -166,7 +172,7 @@ pub(super) fn about_version() -> String {
     format!(
         "{} {} ({}-{}, {build})",
         bae_platform::APP_NAME,
-        bae_platform::VERSION,
+        bae_platform::full_version(),
         std::env::consts::ARCH,
         std::env::consts::OS
     )
@@ -415,7 +421,7 @@ pub struct ShortcutRow {
 
 /// Preferences > Startup & Repair > Reveal Preferences in Explorer / Finder.
 pub const REVEAL_PREFERENCES: &str = "startup_repair.reveal_preferences_in_explorer";
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 pub(crate) const AUDIO_HARDWARE: &str = "audio.audio_hardware_settings";
 pub const MEMORY_DETAILS: &str = "memory_cpu.show_memory_usage_details";
 pub const GPU_INFORMATION: &str = "memory_cpu.gpu_information";
@@ -457,6 +463,10 @@ pub(crate) fn hardware_information(
                         tr("Maximum Texture Dimension:"),
                         gpu.limits().max_texture_dimension_2d
                     ));
+                    #[cfg(target_os = "linux")]
+                    if let Some(name) = crate::shell::window_system::name() {
+                        lines.push(format!("{} {name}", tr("Window System:")));
+                    }
                     lines.join("\n")
                 })
                 .unwrap_or_else(|| tr("No active GPU device.").to_owned());
@@ -488,13 +498,18 @@ pub struct Workspace {
     /// Home waits for Crash Repair Options.
     start_after_crash_repair: bool,
     /// Home's Recent list, read when Home opens.
-    home_rows: Option<Vec<super::home::Row>>,
+    home_projects: Option<crate::recent::Projects>,
     /// The After Effects whose settings Home offers to import, once looked for.
     ae_to_offer: Option<Option<String>>,
     /// A project is open or being opened / imported: Home no longer shows.
     project_requested: bool,
     /// AE's Clear Disk Cache / Clear 3D Cache question before a purge.
     clear_cache: Option<super::clear_cache::ClearCache>,
+    /// The report of a problem, where it is only shown.
+    report: Option<super::report::Report>,
+    report_asked: bool,
+    /// What the user wrote into the last one and did not copy.
+    report_written: Option<super::report::Written>,
     /// Import from After Effects.
     ae_import: Option<crate::ae_import::Window>,
     /// It is to be opened in the next frame.
@@ -537,6 +552,11 @@ impl PendingAlert {
 }
 
 impl Workspace {
+    /// Whether the window filled the screen before the preview that does it now.
+    pub fn fullscreen_before_preview(&self) -> Option<bool> {
+        self.fullscreen_before_preview
+    }
+
     fn import_error(path: &std::path::Path, reason: &str) -> String {
         if crate::files::is_ae_project(path) {
             crate::files::open_error(path, &anyhow::anyhow!("{reason}"))
@@ -593,10 +613,13 @@ impl Workspace {
             crash_repair: None,
             graphics_cards: Default::default(),
             start_after_crash_repair: false,
-            home_rows: None,
+            home_projects: None,
             ae_to_offer: None,
             project_requested: false,
             clear_cache: None,
+            report: None,
+            report_asked: false,
+            report_written: None,
             ae_import: None,
             ae_import_asked: false,
             ae_put_back_asked: false,
@@ -619,7 +642,7 @@ impl Workspace {
                     "appearance.reset_coachmarks",
                     REVEAL_PREFERENCES,
                     "startup_repair.start_in_safe_mode",
-                    #[cfg(any(windows, target_os = "macos"))]
+                    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
                     AUDIO_HARDWARE,
                     MEMORY_DETAILS,
                     GPU_INFORMATION,
@@ -641,6 +664,7 @@ impl Workspace {
                 ])
                 .with_row_buttons(crate::folders::ROW_BUTTONS)
                 .without_buttons(&super::downloads::unused_buttons())
+                .without_pages(crate::updates::PAGES_OUT)
                 .with_about(super::about::page()),
         }
         .with_file_association_unknown()
@@ -663,14 +687,15 @@ impl Workspace {
 
     /// The graphics cards Preferences offer.
     pub fn set_graphics_cards(&mut self, gpu: &bae_gpu::GpuContext) {
-        let mut names: Vec<String> = Vec::new();
-        for card in gpu.available_adapters() {
+        let (mut names, all) = (Vec::<String>::new(), gpu.available_adapters());
+        for card in all {
             let software = card.device_type == bae_gpu::wgpu::DeviceType::Cpu;
-            if !software && !names.contains(&card.name) {
-                names.push(card.name.clone());
+            let name = bae_gpu::card_name(card, all);
+            if !software && !names.contains(&name) {
+                names.push(name);
             }
         }
-        self.graphics_cards = (names, gpu.adapter_info().name.clone());
+        self.graphics_cards = (names, bae_gpu::card_name(gpu.adapter_info(), all));
     }
 
     /// Opens Preferences (macOS: Settings) on `page` (`general`, …).
@@ -752,6 +777,10 @@ impl Workspace {
                 self.check_for_updates();
                 return false;
             }
+            if id == super::about::REPORT && !bae_platform::links::TAKES_REPORTS {
+                self.report_asked = true;
+                return false;
+            }
             if let Some(page) = super::downloads::page_of(id) {
                 bae_platform::open(std::path::Path::new(&page));
                 return false;
@@ -812,6 +841,7 @@ impl Workspace {
             || !self.alerts.is_empty()
             || self.crash_repair.is_some()
             || self.clear_cache.is_some()
+            || self.report.is_some()
             || self.ae_import.is_some()
             || self.workbench.modal_open(resources)
             || self.settings.is_open()
@@ -829,11 +859,23 @@ impl Workspace {
         !self.alerts.is_empty()
     }
 
-    /// Shows `pending` after the alerts before it (the same alert once).
+    /// Shows `pending` after the alerts before it (the same alert once: what it was asked for
+    /// last goes on with the answer).
     pub fn alert(&mut self, pending: PendingAlert) {
-        if !self.alerts.iter().any(|a| a.alert == pending.alert) {
-            self.alerts.push_back(pending);
+        match (self.alerts.iter_mut()).find(|a| a.alert == pending.alert) {
+            Some(waiting) if pending.then.iter().any(Option::is_some) => {
+                waiting.then = pending.then;
+            }
+            Some(_) => {}
+            None => self.alerts.push_back(pending),
         }
+    }
+
+    /// Takes the questions back whose answers run one of these.
+    #[cfg(target_os = "linux")]
+    pub fn withdraw(&mut self, asked_by: impl Fn(&Invocation) -> bool) {
+        self.alerts
+            .retain(|alert| !alert.then.iter().flatten().any(&asked_by));
     }
 
     /// The alert showing, if any (the acceptance tests).
@@ -881,6 +923,10 @@ impl Workspace {
         let kind = crate::ae_import::Kind::Workspaces;
         let window = crate::ae_import::Window::new(all, kind, last.map(|i| i.from), ctx);
         self.ae_import = Some(window);
+        #[cfg(all(target_os = "linux", not(test)))]
+        if let Some(window) = &mut self.ae_import {
+            window.look(bae_host::ae_prefs::on_other_disks);
+        }
         self.dismiss_home();
     }
 
@@ -962,6 +1008,23 @@ impl Workspace {
         ctx.request_repaint();
     }
 
+    /// The report of a problem, where nobody takes one over the web ([`super::report`]).
+    fn show_report(&mut self, ctx: &egui::Context, resources: &Resources) {
+        if std::mem::take(&mut self.report_asked) && self.report.is_none() {
+            let written = self.report_written.take();
+            self.report = Some(super::report::Report::new(ctx, resources, written));
+        }
+        use super::report::Pressed;
+        match self.report.as_mut().and_then(|report| report.show(ctx)) {
+            Some(Pressed::Logs) => self.host_requests.push(super::about::LOGS.to_owned()),
+            Some(Pressed::Close) => {
+                let report = self.report.take();
+                self.report_written = report.and_then(super::report::Report::written);
+            }
+            None => {}
+        }
+    }
+
     /// The folder the user chose in "Import from After Effects".
     pub fn add_ae_folder(&mut self, folder: &std::path::Path) {
         let Some(window) = &mut self.ae_import else {
@@ -1017,6 +1080,7 @@ impl Workspace {
             && self.crash_repair.is_none()
             && self.alerts.is_empty()
             && self.clear_cache.is_none()
+            && self.report.is_none()
             && self.ae_import.is_none()
             && !self.settings.is_open()
     }
@@ -1038,9 +1102,20 @@ impl Workspace {
     }
 
     /// The last session crashed: show Crash Repair Options (`copy`: the
-    /// recovery copy it wrote, when still on disk; `card`: it had no graphics card any more).
-    pub fn offer_crash_repair(&mut self, copy: Option<std::path::PathBuf>, card: bool) {
-        self.crash_repair = Some(super::crash_repair::CrashRepair::new(copy, card));
+    /// recovery copy it wrote; `there`: that is on disk; `card`: it had no graphics card any more).
+    pub fn offer_crash_repair(
+        &mut self,
+        copy: Option<std::path::PathBuf>,
+        there: bool,
+        card: bool,
+    ) {
+        self.crash_repair = Some(super::crash_repair::CrashRepair::new(copy, there, card));
+    }
+
+    /// Whether Crash Repair Options are open, and Open Project in them opens the copy at `path`.
+    pub fn crash_repair_offers(&self, path: &std::path::Path) -> bool {
+        let dialog = self.crash_repair.as_ref();
+        dialog.is_some_and(|dialog| dialog.offers() == Some(path))
     }
 
     /// A project starts opening or importing (File > Open / New / Import, a
@@ -1063,6 +1138,7 @@ impl Workspace {
                 id,
                 ids::OPEN_RECENT
                     | ids::KEYBOARD_SHORTCUTS
+                    | ids::HELP
                     | ids::QUIT
                     | motion::NEW_COMP
                     | motion::PROJECT_SETTINGS
@@ -1096,6 +1172,7 @@ impl Workspace {
                     || !self.alerts.is_empty()
                     || self.crash_repair.is_some()
                     || self.clear_cache.is_some()
+                    || self.report.is_some()
                     || self.ae_import.is_some(),
             );
         }
@@ -1119,7 +1196,7 @@ impl Workspace {
             .bool("startup_repair.enable_home_screen")
         {
             self.home = true;
-            self.home_rows = None;
+            self.home_projects = None;
         }
     }
 
@@ -1300,6 +1377,9 @@ impl Workspace {
             let audio_page = self.settings.is_open() && self.settings.page() == "audio";
             if audio_page && !self.audio_page_visible {
                 session.refresh_output_devices();
+                #[cfg(target_os = "linux")]
+                self.settings
+                    .set_button_enabled(AUDIO_HARDWARE, crate::sound_settings::there());
             }
             self.audio_page_visible = audio_page;
             session.keep_sound();
@@ -1318,6 +1398,9 @@ impl Workspace {
                     &devices.default_name,
                     devices.outputs.clone(),
                 );
+                if !devices.system.is_empty() {
+                    self.settings.set_info("<SoundSystem>", &*devices.system);
+                }
                 if s.audio_device_pending() {
                     ui.ctx()
                         .request_repaint_after(std::time::Duration::from_millis(50));
@@ -1357,6 +1440,17 @@ impl Workspace {
             title: &title,
             dirty: doc.is_dirty(),
         };
+        // (Before the full-screen preview: a question over it has the keys, not the project.)
+        let asks_for_level = self.asks_for_level();
+        self.workbench.set_external_modal(
+            asks_for_level
+                || self.settings.is_open()
+                || !self.alerts.is_empty()
+                || self.crash_repair.is_some()
+                || self.clear_cache.is_some()
+                || self.report.is_some()
+                || self.ae_import.is_some(),
+        );
         if fullscreen {
             let screen = ui.ctx().viewport_rect();
             let mut picture = ui.new_child(egui::UiBuilder::new().max_rect(screen));
@@ -1367,15 +1461,6 @@ impl Workspace {
                 bae_ui::PanelId::new("composition"),
             );
         }
-        let asks_for_level = self.asks_for_level();
-        self.workbench.set_external_modal(
-            asks_for_level
-                || self.settings.is_open()
-                || !self.alerts.is_empty()
-                || self.crash_repair.is_some()
-                || self.clear_cache.is_some()
-                || self.ae_import.is_some(),
-        );
         // AE 26.2.1: Home covers the panels, and the keys that open, start or
         // import something still work; it goes.
         let mut over_home = Vec::new();
@@ -1384,7 +1469,8 @@ impl Workspace {
                 let takes = &Self::works_over_home;
                 over_home = (self.workbench).shortcuts_over_a_page(ui.ctx(), resources, takes);
             }
-            if over_home.is_empty() {
+            // (The manual opens in the browser: Home stays.)
+            if (over_home.iter()).all(|inv| inv.id == bae_ui::action::ids::HELP) {
                 self.workbench.set_external_modal(true);
             } else {
                 self.dismiss_home();
@@ -1430,14 +1516,20 @@ impl Workspace {
             }
         } else if self.home {
             use super::home::{self, Choice};
-            let rows = self.home_rows.get_or_insert_with(|| {
-                home::rows(
-                    resources
-                        .get::<bae_platform::AppDirs>()
-                        .map(crate::recent::load)
-                        .unwrap_or_default(),
-                )
+            if self.home_projects.is_none()
+                && let Some(dirs) = resources.get::<bae_platform::AppDirs>()
+            {
+                let ctx = ui.ctx().clone();
+                let projects = crate::recent::Projects::look_for(dirs, move || {
+                    ctx.request_repaint();
+                });
+                self.home_projects = Some(projects);
+            }
+            let rows = self.home_projects.as_mut().map(|projects| {
+                projects.hear();
+                home::rows(projects)
             });
+            let rows = rows.unwrap_or_default();
             let screen = ui.ctx().content_rect();
             let area = egui::Rect::from_min_max(
                 // (Below a menu bar drawn in the window.)
@@ -1453,14 +1545,13 @@ impl Workspace {
             let offer = self.prefs.current().bool(bae_prefs::keys::OFFER_AE_IMPORT);
             if offer && self.ae_to_offer.is_none() {
                 // (A test does not depend on the AE of the computer it runs on.)
-                let all = match cfg!(test) {
-                    true => Vec::new(),
-                    false => bae_host::ae_prefs::on_this_computer(),
+                self.ae_to_offer = match cfg!(test) {
+                    true => Some(None),
+                    false => crate::ae_import::newest(ui.ctx()),
                 };
-                self.ae_to_offer = Some(all.into_iter().next().map(|ae| ae.name));
             }
             let ae = self.ae_to_offer.iter().flatten().next().filter(|_| offer);
-            if let Some(choice) = home::show(ui.ctx(), area, rows, now, ae.map(String::as_str)) {
+            if let Some(choice) = home::show(ui.ctx(), area, &rows, now, ae.map(String::as_str)) {
                 let mut stays = false;
                 match choice {
                     Choice::ImportFromAe => self.ae_import_asked = true,
@@ -1497,6 +1588,7 @@ impl Workspace {
         }
         out.extend(self.show_first_level(ui.ctx()));
         self.show_ae_import(ui.ctx(), resources);
+        self.show_report(ui.ctx(), resources);
         // Over Preferences when a button there opened it: drawn first, it
         // takes Enter and Esc before the Preferences window sees them.
         if let Some(dialog) = &mut self.clear_cache
@@ -1577,7 +1669,7 @@ impl Workspace {
     ) -> Option<Invocation> {
         if inv.id == "app.home" {
             // An explicit visit does not depend on the startup preference.
-            self.home_rows = None;
+            self.home_projects = None;
             self.home = true;
             self.workbench.set_external_modal(true);
             return None;
@@ -1605,6 +1697,10 @@ impl Workspace {
             super::performance::lower(&mut prefs);
             let error = self.prefs.set(prefs).err()?;
             return Some(bae_ui::panel::settings_not_saved(&error));
+        }
+        if inv.id == bae_ui_motion::actions::ids::FEEDBACK && !bae_platform::links::TAKES_REPORTS {
+            self.report_asked = true;
+            return None;
         }
         if self.workbench.handle(&inv, &cx) {
             return None;
@@ -1965,6 +2061,8 @@ mod notice_tests {
         ] {
             let status = status(Duration::from_secs(age), linked);
             assert_eq!(status.is_free(), free, "{age} s, link {linked}");
+            assert_eq!(status.links_to("opinion.move_up"), linked && !free);
+            assert!(!status.links_to("opinion.move_down"));
         }
         assert!(StatusInfo::default().is_free());
     }

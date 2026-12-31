@@ -4,7 +4,7 @@
 
 ## 现状
 
-AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Numbers 等没有导出），BAE 没有的 3 个，有差异的 10 个。
+AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Numbers 等没有导出），BAE 没有的 2 个，有差异的 10 个。
 
 | 项 | 参数个数 | 效果个数 |
 |---|---:|---:|
@@ -50,7 +50,7 @@ AE 效果菜单里的 294 个效果（应用时会弹框的 Apply Color LUT、Nu
 | Blur & Sharpen | CC Radial Fast Blur | `CC Radial Fast Blur` |  |  |  |  |  |  |  |  |  |  |
 | Blur & Sharpen | CC Vector Blur | `CC Vector Blur` |  |  |  |  |  |  |  |  |  |  |
 | Blur & Sharpen | Camera Lens Blur | `ADBE Camera Lens Blur` |  |  |  |  |  |  |  |  |  |  |
-| Blur & Sharpen | Camera-Shake Deblur | `ADBE CameraShakeDeblur` | BAE 没有 | | | | | | | | | |
+| Blur & Sharpen | Camera-Shake Deblur | `ADBE CameraShakeDeblur` |  |  |  |  |  |  |  |  |  |  |
 | Blur & Sharpen | Channel Blur | `ADBE Channel Blur` |  |  |  |  |  |  |  |  |  |  |
 | Blur & Sharpen | Compound Blur | `ADBE Compound Blur` |  |  |  |  |  |  |  |  |  |  |
 | Blur & Sharpen | Directional Blur | `ADBE Motion Blur` |  |  |  |  |  |  |  |  |  |  |

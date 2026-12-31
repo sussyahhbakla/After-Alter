@@ -180,14 +180,19 @@ struct HotOrder {
     last: Vec<(Id, egui::LayerId)>,
 }
 
-const HOT_ORDER: &str = "bae.hot_order";
+/// Of the window `ui` is in: those of floating panels are drawn between the main one's passes, and
+/// count their own.
+fn hot_order(ui: &Ui) -> Id {
+    Id::new("bae.hot_order").with(ui.ctx().viewport_id())
+}
+
 /// The hot number Tab moved to: it opens for editing when drawn.
 const HOT_NEXT: &str = "bae.hot_next";
 
 fn register_hot(ui: &Ui, id: Id) {
-    let pass = ui.ctx().cumulative_pass_nr();
+    let (pass, order) = (ui.ctx().cumulative_pass_nr(), hot_order(ui));
     ui.data_mut(|d| {
-        let o = d.get_temp_mut_or_default::<HotOrder>(Id::new(HOT_ORDER));
+        let o = d.get_temp_mut_or_default::<HotOrder>(order);
         if o.pass != pass {
             o.last = std::mem::take(&mut o.now);
             o.pass = pass;
@@ -197,8 +202,9 @@ fn register_hot(ui: &Ui, id: Id) {
 }
 
 fn hot_neighbour(ui: &Ui, id: Id, back: bool) -> Option<Id> {
+    let order = hot_order(ui);
     ui.data(|d| {
-        let o = d.get_temp::<HotOrder>(Id::new(HOT_ORDER))?;
+        let o = d.get_temp::<HotOrder>(order)?;
         let layer = ui.layer_id();
         let list = if o.last.iter().any(|x| x.0 == id) {
             &o.last
@@ -2064,7 +2070,7 @@ mod tests {
 
 #[cfg(test)]
 mod hot_number_tests {
-    use egui::{Event, Key, Modifiers, PointerButton, RawInput, Rect, pos2, vec2};
+    use egui::{Event, Key, Modifiers, PointerButton, Pos2, RawInput, Rect, pos2, vec2};
 
     use super::HotNumber;
 
@@ -2140,12 +2146,62 @@ mod hot_number_tests {
         h.key(Key::Escape, Modifiers::NONE);
         assert_eq!(h.values[0], 5.0);
     }
+
     fn button(pos: egui::Pos2, button: PointerButton, pressed: bool) -> Event {
         Event::PointerButton {
             pos,
             button,
             pressed,
             modifiers: Modifiers::NONE,
+        }
+    }
+
+    /// Where a panel floats in a window of its own, Tab moves to the next value of the window it
+    /// is pressed in, too: of the floating one as of the main one.
+    #[test]
+    fn tab_moves_within_the_window_it_is_pressed_in() {
+        let ctx = crate::testing::ctx_with_fonts();
+        // (The main window is older: it has counted more passes.)
+        for _ in 0..5 {
+            ctx.run_ui(Default::default(), |_| {})
+                .textures_delta
+                .clear();
+        }
+        let mut values = [[1.0, 2.0], [3.0, 4.0]];
+        let places = std::cell::RefCell::new([Pos2::ZERO; 2]);
+        let draw = |ui: &mut egui::Ui, window: usize, values: &mut [f64; 2]| {
+            let [first, _] = values.each_mut().map(|v| ui.add(HotNumber::new(v)).rect);
+            places.borrow_mut()[window] = first.center();
+        };
+        for window in [0, 1] {
+            let mut hears = |events: Vec<Event>| {
+                let mut heard = [Vec::new(), Vec::new()];
+                heard[window] = events;
+                let [main, panel] = &mut values;
+                let main = |ui: &mut egui::Ui| draw(ui, 0, main);
+                crate::testing::pass_with_panel(&ctx, heard, main, |ui| draw(ui, 1, panel));
+            };
+            hears(Vec::new());
+            let first = places.borrow()[window];
+            hears(vec![
+                Event::PointerMoved(first),
+                button(first, PointerButton::Primary, true),
+            ]);
+            hears(vec![button(first, PointerButton::Primary, false)]);
+            for (typed, key) in [("5", Key::Tab), ("6", Key::Enter)] {
+                hears(Vec::new());
+                hears(Vec::new());
+                hears(vec![Event::Text(typed.into())]);
+                hears(vec![Event::Key {
+                    key,
+                    physical_key: None,
+                    pressed: true,
+                    repeat: false,
+                    modifiers: Modifiers::NONE,
+                }]);
+            }
+            hears(Vec::new());
+            assert_eq!(values[window], [5.0, 6.0], "window {window}");
         }
     }
 

@@ -4,13 +4,13 @@
 //! (nothing below a missing one is), each file once, and many at a time.
 
 use bae_model::ColdSort as _;
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use bae_model::asset::AssetFile;
+use bae_model::asset::{AssetFile, Names, in_reach, is_of_windows};
 
 /// Questions under way at the same time.
 const AT_ONCE: usize = 16;
@@ -58,8 +58,8 @@ struct Folder {
     /// Its real path; `None` when it is not there.
     real: Option<PathBuf>,
     misses: AtomicUsize,
-    /// The names in it, in lower case, once [`MISSES`] files were not found.
-    names: OnceLock<Option<HashSet<String>>>,
+    /// The names in it, once [`MISSES`] files were not found.
+    names: OnceLock<Option<Names>>,
 }
 
 impl Folder {
@@ -71,23 +71,19 @@ impl Folder {
         }
     }
 
+    fn names(&self) -> Option<&Names> {
+        let read = || Names::read(self.real.as_deref()?).ok();
+        self.names.get_or_init(read).as_ref()
+    }
+
     /// Whether `name` may be in it.
     fn may_have(&self, name: &OsStr) -> bool {
         if self.misses.load(Ordering::Relaxed) < MISSES {
             return true;
         }
-        let names = self.names.get_or_init(|| {
-            let entries = std::fs::read_dir(self.real.as_deref()?).ok()?;
-            entries
-                .map(|e| Some(e.ok()?.file_name().to_string_lossy().to_ascii_lowercase()))
-                .collect()
-        });
         let name = name.to_string_lossy();
         // Which names other than equal ones are the same file is up to the disk.
-        match names {
-            Some(names) => !name.is_ascii() || names.contains(&name.to_ascii_lowercase()),
-            None => true,
-        }
+        (self.names()).is_none_or(|names| !name.is_ascii() || names.has(&name))
     }
 }
 
@@ -114,10 +110,13 @@ impl Disk {
     fn look(&self, dir: &Path) -> Arc<OnceLock<Folder>> {
         let cell = self.cell(dir);
         cell.get_or_init(|| {
-            if self.known_missing(dir) {
+            // (Nor is what is on a share that does not answer: it would hold up all the rest.)
+            if self.known_missing(dir) || !in_reach(dir) {
                 return Folder::at(None);
             }
-            let real = std::fs::canonicalize(dir).ok();
+            // (That of a file given by its name alone.)
+            let here = dir.as_os_str().is_empty();
+            let real = std::fs::canonicalize(if here { Path::new(".") } else { dir }).ok();
             // Not there: is what it is in? The next one may be in it too.
             if real.is_none()
                 && let Some(above) = dir.parent().filter(|a| !a.as_os_str().is_empty())
@@ -127,6 +126,39 @@ impl Disk {
             Folder::at(real)
         });
         cell
+    }
+
+    /// [`Disk::file`] for one that is not there as `path` is written: as macOS and Windows find
+    /// it, whose disks compare names without case and accents ([`bae_model::asset::on_disk`]).
+    pub(crate) fn like(&self, path: &Path, base: Option<&Path>) -> Option<AssetFile> {
+        if !cfg!(target_os = "linux") || is_of_windows(path) || !in_reach(path) {
+            return None;
+        }
+        let (dir, name) = (self.folder_like(path.parent()?)?, path.file_name()?);
+        self.file(&dir.join(name), base)
+            .or_else(|| self.file(&self.only(&dir, name)?, base))
+    }
+
+    fn folder_like(&self, dir: &Path) -> Option<PathBuf> {
+        // From the top: a path can have any number of parts.
+        let mut found: Option<PathBuf> = None;
+        for part in dir.ancestors().collect::<Vec<_>>().into_iter().rev() {
+            let written = match (&found, part.components().next_back()) {
+                (Some(above), Some(name)) => above.join(name),
+                _ => part.to_owned(),
+            };
+            found = Some(match self.folder(&written) {
+                Some(real) => real,
+                None => self.folder(&self.only(found.as_deref()?, part.file_name()?)?)?,
+            });
+        }
+        found
+    }
+
+    /// The only thing in the folder `dir` that `name` can mean.
+    fn only(&self, dir: &Path, name: &OsStr) -> Option<PathBuf> {
+        let cell = self.look(dir);
+        Some(dir.join(cell.get()?.names()?.like(name)?))
     }
 
     /// The file at `path`, if it is one, as an asset refers to it; `base`: the
@@ -196,10 +228,11 @@ mod tests {
             ] {
                 // Through another folder, as relative paths go.
                 let path = base.join("../media").join(name);
-                let want = path
-                    .is_file()
-                    .then(|| AssetFile::from_path(&path, Some(&base), false).unwrap());
+                let there = |path: &PathBuf| path.is_file();
+                let want = (bae_model::asset::on_disk(&path).filter(there))
+                    .map(|path| AssetFile::from_path(&path, Some(&base), false).unwrap());
                 let got = disk.file(&path, Some(&base));
+                let got = got.or_else(|| disk.like(&path, Some(&base)));
                 assert_eq!(got.is_some(), want.is_some(), "{name}, round {round}");
                 if let (Some(got), Some(want)) = (got, want) {
                     assert_eq!((got.size, got.mtime_ms), (want.size, want.mtime_ms));
@@ -211,6 +244,43 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Folders and files with another case or other accents, where the disk tells them apart.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn names_are_compared_as_on_other_systems() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("film/bilder/A");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::create_dir(folder.with_file_name("a")).unwrap();
+        for name in ["Cafe\u{301}.png", "logo.PNG", "x.png", "X.png"] {
+            std::fs::write(folder.join(name), name).unwrap();
+        }
+        let disk = Disk::default();
+        let find = |path: &str| {
+            let path = dir.path().join(path);
+            let found = disk.file(&path, None).or_else(|| disk.like(&path, None))?;
+            Some(found.file_name().to_owned())
+        };
+        for round in 0..2 {
+            for folder in ["film/bilder/A", "Film/Bilder/A", "FILM/../film/bilder/A"] {
+                let find = |name: &str| find(&format!("{folder}/{name}"));
+                let logo = find("Logo.png");
+                assert_eq!(logo.as_deref(), Some("logo.PNG"), "{folder}, {round}");
+                let cafe = Some("Cafe\u{301}.png");
+                assert_eq!(find("CAF\u{c9}.png").as_deref(), cafe, "{folder}");
+                // One that is there as written wins; of two others none does.
+                assert_eq!(find("x.png").as_deref(), Some("x.png"));
+                assert_eq!(find("X.png").as_deref(), Some("X.png"));
+                assert_eq!(find("X.PNG"), None);
+                assert_eq!(find("y.png"), None);
+            }
+            // The folder that is there as written is the one, and has no such file.
+            assert_eq!(find("Film/Bilder/a/Logo.png"), None);
+            assert_eq!(find("gone/Bilder/A/Logo.png"), None);
+        }
+        assert_eq!(disk.like(Path::new(r"C:\film\Logo.png"), None), None);
     }
 
     /// Nothing is asked below a folder that is not there.

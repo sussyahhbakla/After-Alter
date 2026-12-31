@@ -129,6 +129,8 @@ parley = { version = "0.13.0", default-features = false, features = ["std", "sys
 # The shaper parley uses: vertical kerning, which parley does not shape.
 harfrust = { version = "0.15.0", default-features = false, features = ["std"] }
 fontique = { version = "0.13.0", default-features = false, features = ["std", "system"] }
+# The library fontique asks on Linux; bae-text asks it what the user has for missing fonts.
+fontconfig_sys = { package = "yeslogic-fontconfig-sys", version = "6.0.1", default-features = false }
 # 0.49 (not 0.50): the version vello 0.12 and parley 0.13 both use.
 skrifa = "0.49.0"
 
@@ -142,6 +144,8 @@ egui_dock = "0.21.1"
 egui_kittest = { version = "0.36.2", default-features = false }
 winit = { version = "0.30.13", default-features = false, features = ["rwh_06"] }
 raw-window-handle = "0.6.2"
+# Linux: what winit does not ask of the X server (`shell::x11`); winit has it already.
+x11rb = { version = "0.13.2", default-features = false }
 muda = { version = "0.21.2", default-features = false }
 # Native open / save / message dialogs (NSOpenPanel / NSSavePanel / NSAlert,
 # IFileDialog / MessageBoxW). No default features: the Linux GTK / portal backends
@@ -197,6 +201,8 @@ image = { version = "0.25.10", default-features = false }
 ufbx = "0.11.8"
 exr = { version = "1.74.3", default-features = false }
 png = "0.18.1"
+# The pages of the manual (xtask alone).
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 # 08 reads TIFF directly (image's TIFF path drops AE's alpha, which is tagged
 # "unspecified"); same version image uses, no CCITT fax codec.
 tiff = { version = "0.11.3", default-features = false, features = ["deflate", "jpeg", "lzw"] }

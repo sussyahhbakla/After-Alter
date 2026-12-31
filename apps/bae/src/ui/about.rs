@@ -65,7 +65,21 @@ const ICON_SIZE: f32 = 84.0;
 const CARD: egui::Vec2 = vec2(168.0, 52.0);
 /// Between the cards.
 const GAP: f32 = 8.0;
-const HOW_TO_REPORT: &str = "Opens GitHub with BAE's version, the system and the graphics card filled in. Nothing is sent before you submit it there.";
+const HOW_TO_REPORT: &str = if links::TAKES_REPORTS {
+    "Opens GitHub with BAE's version, the system and the graphics card filled in. Nothing is sent before you submit it there."
+} else {
+    "Shows BAE's version, the system, the graphics card and what went wrong lately, for you to copy. Nothing is sent."
+};
+/// The systems this BAE is published for.
+const SYSTEMS: &str = match cfg!(target_os = "linux") {
+    true => "Linux",
+    false => "macOS · Windows",
+};
+/// (No plug-ins of After Effects run on Linux yet: `plugin_failures.rs` says so there.)
+const KEEP: &str = match cfg!(target_os = "linux") {
+    true => "Open your .aep directly and keep your AE scripts.",
+    false => "Open your .aep directly and keep your AE plug-ins and scripts.",
+};
 /// What BAE is short for.
 const FULL_NAME: &str = "BetterEffects";
 const INDEPENDENT: &str = "Works with After Effects projects. BAE is an independent program and is not affiliated with Adobe. After Effects is a trademark of Adobe.";
@@ -87,8 +101,12 @@ pub const ZH: &[(&str, &str)] = &[
         "开源、免费的 AE 替代品。",
     ),
     (
-        "Open your .aep directly and keep your AE plug-ins and scripts.",
-        "直接打开你的 .aep，AE 的插件和脚本接着用。",
+        KEEP,
+        if cfg!(target_os = "linux") {
+            "直接打开你的 .aep，AE 的脚本接着用。"
+        } else {
+            "直接打开你的 .aep，AE 的插件和脚本接着用。"
+        },
     ),
     ("Version", "版本"),
     ("License", "许可证"),
@@ -104,7 +122,11 @@ pub const ZH: &[(&str, &str)] = &[
     ("Open Log Folder", "打开日志文件夹"),
     (
         HOW_TO_REPORT,
-        "会打开 GitHub，填好 BAE 版本、系统和显卡，其余的你来写。在那边点提交之前，什么都不会发出去。",
+        if links::TAKES_REPORTS {
+            "会打开 GitHub，填好 BAE 版本、系统和显卡，其余的你来写。在那边点提交之前，什么都不会发出去。"
+        } else {
+            "会显示 BAE 版本、系统、显卡和最近出的问题，供你复制。什么都不会发出去。"
+        },
     ),
     ("Video Introduction (in Chinese)", "视频介绍"),
     ("QQ Group", "QQ 群"),
@@ -127,6 +149,7 @@ pub fn page() -> HostPage {
 struct About {
     group: Option<TextureHandle>,
     face: Option<TextureHandle>,
+    loaded: bae_ui::LoadedInto,
     /// What was copied last, and when.
     copied: Option<(&'static str, f64)>,
 }
@@ -327,6 +350,9 @@ impl About {
     /// Draws the page; what was pressed that the shell runs.
     fn ui(&mut self, ui: &mut Ui) -> Option<&'static str> {
         let mut pressed = None;
+        if self.loaded.another(ui.ctx()) {
+            (self.group, self.face) = (None, None);
+        }
         // (The scroll bar comes over the right edge.)
         ui.set_max_width(ui.available_width() - 8.0);
         ui.add_space(6.0);
@@ -388,7 +414,7 @@ impl About {
         });
         let what = egui::RichText::new(tr("A free, open-source After Effects alternative."));
         ui.label(what.font(bold(ui, 13.0)).color(color::TEXT_STRONG));
-        let more = tr("Open your .aep directly and keep your AE plug-ins and scripts.");
+        let more = tr(KEEP);
         ui.add(egui::Label::new(more).wrap());
         ui.add_space(2.0);
         ui.horizontal_wrapped(|ui| {
@@ -397,7 +423,7 @@ impl About {
             let version = badge(
                 ui,
                 tr("Version"),
-                bae_platform::VERSION,
+                bae_platform::full_version(),
                 &all,
                 Sense::click(),
             );
@@ -409,10 +435,12 @@ impl About {
             if license.on_hover_text(links::LICENSE).clicked() {
                 open(links::LICENSE);
             }
-            let systems = "macOS · Windows";
-            badge(ui, tr("Runs on"), systems, systems, Sense::hover());
+            badge(ui, tr("Runs on"), SYSTEMS, SYSTEMS, Sense::hover());
             self.say_copied(ui, "version");
         });
+        if !bae_platform::SELF_UPDATE {
+            return;
+        }
         ui.add_space(4.0);
         ui.horizontal_wrapped(|ui| {
             if dialog::button(ui, tr("Check for Updates..."), 0.0).clicked() {
@@ -586,17 +614,26 @@ mod tests {
             h.get_by_label(label).click();
             h.run_steps(3);
         };
-        let places = crate::ui::downloads::places(None);
+        let news = links::github_downloads(Some(bae_platform::VERSION));
+        let mut places = crate::ui::downloads::places(None);
+        let new_versions = ["Check for Updates...", "What's New"];
+        // (Whose versions come from elsewhere is not sent to these.)
+        if !bae_platform::SELF_UPDATE {
+            for name in new_versions
+                .into_iter()
+                .chain(places.iter().map(|p| p.name))
+            {
+                assert!(h.query_by_label(tr(name)).is_none(), "{name}");
+            }
+            places.clear();
+        }
         let license = tr("License: {license}").replace("{license}", "Apache-2.0");
         for (label, address) in [
             (license.as_str(), links::LICENSE.to_owned()),
-            (
-                tr("What's New"),
-                links::github_downloads(Some(bae_platform::VERSION)),
-            ),
             (tr("Join the QQ Group"), links::JOIN_QQ_GROUP.to_owned()),
         ]
         .into_iter()
+        .chain((bae_platform::SELF_UPDATE).then_some((tr("What's New"), news)))
         .chain(
             [PAGES, PROJECT]
                 .into_iter()
@@ -612,14 +649,15 @@ mod tests {
                 "{label}"
             );
         }
-        for (label, request) in [
-            ("Check for Updates...", crate::updates::CHECK_NOW),
-            ("Report a Problem...", REPORT),
-            ("Open Log Folder", LOGS),
-        ] {
+        let check = ("Check for Updates...", crate::updates::CHECK_NOW);
+        for (label, request) in [("Report a Problem...", REPORT), ("Open Log Folder", LOGS)]
+            .into_iter()
+            .chain((bae_platform::SELF_UPDATE).then_some(check))
+        {
             click(&mut h, tr(label));
             assert_eq!(h.state().pressed.last(), Some(&request), "{label}");
         }
+        assert!(h.query_by_label(SYSTEMS).is_some());
         assert!(h.query_by_label(FULL_NAME).is_some());
         assert!(h.query_by_label(tr(INDEPENDENT)).is_some());
         assert!(h.query_by_label(tr("Copied")).is_none());

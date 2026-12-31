@@ -220,6 +220,8 @@ fn contents(
     use std::hash::{Hash as _, Hasher as _};
     let mut hasher = std::hash::DefaultHasher::new();
     env!("CARGO_PKG_VERSION").hash(&mut hasher);
+    #[cfg(target_os = "linux")]
+    bae_text::fonts_stamp().hash(&mut hasher);
     if let Some(root) = stage.prim(&PrimPath::root()) {
         for name in root.attr_names() {
             format!("{name} {:?}", root.attr(name)).hash(&mut hasher);
@@ -293,6 +295,9 @@ struct Asked {
 #[derive(Default)]
 pub(crate) struct Pictures {
     kept: Vec<Kept>,
+    loaded: bae_ui::LoadedInto,
+    /// [`bae_render::anim::font_revision`]: texts are drawn anew with other fonts.
+    fonts: u64,
     asked: Option<(u64, Asked)>,
     /// The item and the revision that are to be looked at, and since when.
     since: Option<(PrimPath, u64, Instant)>,
@@ -312,6 +317,15 @@ impl Pictures {
         let thumbnails = cx.resources.get::<Arc<Thumbnails>>()?;
         let stage = cx.stage;
         let files = crate::footage_status::FootageStatus::shared(ctx).latest();
+        if self.loaded.another(ctx) {
+            self.kept.clear();
+        }
+        let fonts = bae_render::anim::font_revision();
+        if std::mem::replace(&mut self.fonts, fonts) != fonts {
+            self.kept.clear();
+            thumbnails.item.forget();
+            self.asked = None;
+        }
         self.take(ctx, thumbnails);
         if self.asked.as_ref().is_some_and(|(_, a)| a.item != *item) {
             thumbnails.item.forget();

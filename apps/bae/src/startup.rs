@@ -62,23 +62,17 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
         tracing::warn!("cannot create application directories: {error}");
     }
     tracing::info!("{}", bae_platform::version_line());
+    #[cfg(target_os = "linux")]
+    if let Some(files) = bae_platform::system::allow_open_files() {
+        tracing::info!("up to {files} files may be open");
+    }
 
     crash::install(CrashConfig {
         build: env!("BAE_BUILD_SHA").to_owned(),
         ..CrashConfig::new(dirs.crash_reports.clone())
     });
     if !is_subcommand {
-        crate::session::begin(&dirs);
         dirs.delete_old_caches();
-    }
-    if !is_subcommand && let Some(report) = crash::take_previous_crash(&dirs.crash_reports) {
-        tracing::warn!("the previous session crashed; report: {}", report.display());
-        app.insert_resource(crate::emergency::PreviousCrash {
-            copy: crate::emergency::recovery_copy(&report),
-            card: crate::emergency::card_was_gone(&report),
-        });
-    }
-    if !is_subcommand {
         let plugged = plugged_presets(&app);
         bae_ui_motion::register_preset_index(
             &mut app,
@@ -114,8 +108,9 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
         desktop.use_preferences(&prefs);
     }
     bae_host::prefs::apply(&prefs);
-    if global.smoke_test.is_none() {
-        crate::graphics_card::choose(&mut app, &dirs, &prefs, !is_subcommand);
+    // (The one with the window tries it once it knows that it is that one: `shell::run`.)
+    if global.smoke_test.is_none() && !matches!(invocation, Invocation::Gui(_)) {
+        crate::graphics_card::choose(&mut app, &dirs, &prefs, false);
     }
 
     // Installed plugins (user, system, bundled, BAE_PLUGIN_PATH) and the AE

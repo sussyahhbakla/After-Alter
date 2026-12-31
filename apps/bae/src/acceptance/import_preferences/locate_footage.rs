@@ -408,3 +408,62 @@ fn one_file_brings_the_others_back_on_another_computer() {
         assert_eq!(missing(&h), before);
     }
 }
+
+/// A picture on another computer's disk that is here, saved again by another program: BAE reads
+/// it when it comes to the front, and the project goes on saying where that computer has it.
+#[cfg(target_os = "linux")]
+#[test]
+fn footage_on_another_computers_disk_is_read_again() {
+    static DISK: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    let disk = tempfile::tempdir().unwrap();
+    let disk = disk.path();
+    DISK.set(disk.to_owned()).unwrap();
+    bae_model::asset::look_also(|path, _| {
+        let there = path.strip_prefix("T:/").zip(DISK.get());
+        let there = there.map(|(rest, disk)| disk.join(rest));
+        there.into_iter().collect()
+    });
+    let logo = disk.join("Logo.png");
+    std::fs::write(&logo, PNG).unwrap();
+    let mut h = gui();
+    let mut prefs = (*h.state().prefs.current()).clone();
+    prefs.set("import.auto_reload_mode", "all_footage_types");
+    h.state().prefs.set(prefs).unwrap();
+    let probed = bae_ui_motion::import::probe(std::slice::from_ref(&logo), &Default::default());
+    h.state_mut().dispatch(Invocation::with_params(
+        "item.import",
+        serde_json::json!({"files": probed.files}),
+    ));
+    let item = h.state().stage().prims_of(&bae_model::PrimType::ASSET)[0].clone();
+    let there = bae_model::Value::String("T:/Logo.png".into());
+    h.state_mut().dispatch(Invocation::with_params(
+        "attr.set",
+        serde_json::json!({"path": item, "attr": "file:original", "value": there}),
+    ));
+    settle(&mut h);
+    assert_eq!(missing(&h), [""; 0]);
+    let focus = |h: &mut Ui, active| {
+        h.input_mut().focused = active;
+        send(h, Event::WindowFocused(active));
+    };
+    focus(&mut h, false);
+    std::fs::write(&logo, [PNG, &[0]].concat()).unwrap();
+    // As if a while had gone by: the disk is asked again.
+    bae_model::asset::remember(&bae_model::PathMapping {
+        from: "S:/".into(),
+        to: "/nowhere/".into(),
+    });
+    assert_eq!(missing(&h), [""; 0]);
+    focus(&mut h, true);
+    let file = |h: &Ui| {
+        let view = h.state().stage().prim(&item).unwrap();
+        bae_model::AssetFile::from_prim(&view).unwrap()
+    };
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(20);
+    while file(&h).size != PNG.len() as u64 + 1 {
+        assert!(std::time::Instant::now() < deadline, "not read again");
+        frame(&mut h);
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    assert_eq!(file(&h).original, "T:/Logo.png");
+}

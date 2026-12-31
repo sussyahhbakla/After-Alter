@@ -83,9 +83,21 @@ pub(crate) fn header(frame: &[u8]) -> Result<Header, Bad> {
     })
 }
 
+impl Header {
+    /// The frame's matrix; where it names none, the one the movie does.
+    pub fn matrix_or(&self, movie: MatrixCoefficients) -> MatrixCoefficients {
+        match self.matrix {
+            MatrixCoefficients::Unspecified => movie,
+            matrix => matrix,
+        }
+    }
+}
+
 /// How to decode a frame into RGBA pixels.
 #[derive(Clone, Copy, Default)]
 pub(crate) struct Wish {
+    /// The matrix the movie names, for a frame that says nothing ([`Header::matrix_or`]).
+    pub matrix: MatrixCoefficients,
     /// The alpha goes into the colours afterwards: nobody sees those of transparent
     /// pixels (they come out black, where that is less work).
     pub covers: bool,
@@ -123,7 +135,10 @@ pub(crate) fn decode<'a>(
     if out.len() != stride * h || stride < w * 8 {
         return Err("ProRes output buffer of the wrong size");
     }
-    let (kr, kb) = header.matrix.luma_weights(w as u32, h as u32);
+    // (Where nobody names one the size decides: that of the movie, also for half of it.)
+    let (kr, kb) = header
+        .matrix_or(wish.matrix)
+        .luma_weights(header.width as u32, header.height as u32);
     let colors = Colors::new(kr, kb);
     let covers = wish.covers && header.alpha != 0;
     if header.interlace == 0 {
@@ -1489,7 +1504,12 @@ mod tests {
             for half in [false, true] {
                 let mut out = vec![0; 160 * 96 * if half { 2 } else { 8 }];
                 let row = if half { 80 * 8 } else { 160 * 8 };
-                let _ = decode(&frame, &mut out[..], row, 1, Wish { covers: half, half });
+                let wish = Wish {
+                    covers: half,
+                    half,
+                    ..Wish::default()
+                };
+                let _ = decode(&frame, &mut out[..], row, 1, wish);
             }
         }
     }
