@@ -33,8 +33,9 @@ use crate::time::UtcTime;
 
 /// Filter used when nothing else is configured. Keep per-frame GPU,
 /// CRDT export and plug-in diagnostics behind explicit logging.
+/// (`pulseaudio` calls it an error when BAE closes an output. What matters is in BAE's own lines.)
 pub const DEFAULT_FILTER: &str = "info,wgpu_core=warn,wgpu_hal=warn,naga=warn,egui_wgpu=warn,winit=warn,\
-     loro=warn,bae_aex_runner=warn";
+     loro=warn,bae_aex_runner=warn,pulseaudio=off";
 
 /// Environment variable with filter directives (takes precedence over `RUST_LOG`).
 pub const LOG_ENV: &str = "BAE_LOG";
@@ -131,7 +132,7 @@ pub fn parse_filter(filter: &str) -> Result<Targets, LogError> {
 /// Installs the global `tracing` subscriber.
 /// The filter while Help ▸ Enable Logging is on: everything of BAE at debug.
 const VERBOSE_FILTER: &str =
-    "debug,wgpu_core=warn,wgpu_hal=warn,naga=warn,egui_wgpu=warn,winit=warn";
+    "debug,wgpu_core=warn,wgpu_hal=warn,naga=warn,egui_wgpu=warn,winit=warn,pulseaudio=warn";
 
 /// Switches the filter at run time (Help ▸ Enable Logging), and the filter
 /// [`init`] started with.
@@ -659,6 +660,11 @@ mod tests {
             assert!(normal.would_enable(target, &Level::ERROR));
             assert!(verbose.would_enable(target, &Level::INFO));
         }
+        // "Reactor error": BAE has closed an output.
+        let sound = "pulseaudio::client::reactor";
+        assert!(!normal.would_enable(sound, &Level::ERROR));
+        assert!(verbose.would_enable(sound, &Level::ERROR));
+        assert!(normal.would_enable("bae_media::playback", &Level::INFO));
         assert!(normal.would_enable("bae_sync", &Level::INFO));
         assert!(normal.would_enable("bae_aex_host", &Level::INFO));
     }
