@@ -327,6 +327,25 @@ impl Reader {
         };
         picture.map_or(0.0, |picture| begins(self.stream()) - begins(picture))
     }
+    /// Sample frames in front of the sound that the file does not speak of: left out by After
+    /// Effects, and where the system's own decoders read it.
+    pub fn lead(&self) -> i64 {
+        use crate::system_sound::{SBR_DELAY, aac_stream_lead};
+        // SAFETY: the stream's parameters are owned by the open input; what reads it, and its
+        // name, are constants of the library.
+        let (params, input) = unsafe {
+            let input = (*self.fmt).input.as_ref();
+            let name = input.map(|input| CStr::from_ptr(input.name));
+            (&*self.stream().params, name)
+        };
+        // HE-AAC, without and with parametric stereo.
+        let sbr = self.name(params) == "aac" && matches!(params.profile, 4 | 28);
+        match input == Some(c"aac") {
+            true => aac_stream_lead(sbr),
+            false if sbr => SBR_DELAY,
+            false => 0,
+        }
+    }
     fn start(&self) -> i64 {
         let t = self.stream().start;
         if t == NOPTS { 0 } else { t }
@@ -392,7 +411,9 @@ impl Reader {
                 }
                 loop {
                     let code = (a.av_read_frame)(self.fmt, self.packet);
-                    if code == EOF {
+                    // (Once a read was interrupted, FFmpeg can say so again at the end.)
+                    let ended = code == EXIT && !self.cancel.load(Ordering::Relaxed);
+                    if ended || code == EOF {
                         self.draining = true;
                         self.check((a.avcodec_send_packet)(self.codec, null()))?;
                         break;
@@ -493,5 +514,43 @@ impl Image {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(all(test, target_os = "linux", feature = "movie-tests"))]
+mod tests {
+    use super::*;
+
+    /// As one does when somebody jumps while it reads ahead.
+    #[test]
+    fn an_interrupted_file_ends_where_it_did() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        for name in ["late-picture.mkv", "late-picture.ts", "h264-192x128.mp4"] {
+            let cancel = Arc::new(AtomicBool::new(false));
+            let mut reader = Reader::open(&fixtures.join(name), 0, false, cancel.clone()).unwrap();
+            let count = |reader: &mut Reader| {
+                let mut pictures = 0;
+                while reader
+                    .next()
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+                {
+                    pictures += 1;
+                }
+                pictures
+            };
+            let all = count(&mut reader);
+            assert!(all > 10, "{name}: {all}");
+            reader.seek(0.0).unwrap();
+            cancel.store(true, Ordering::Relaxed);
+            // SAFETY: as in `next`. (That does not begin while the flag is up.)
+            unsafe {
+                while (reader.api.av_read_frame)(reader.fmt, reader.packet) >= 0 {
+                    (reader.api.av_packet_unref)(reader.packet);
+                }
+            }
+            cancel.store(false, Ordering::Relaxed);
+            reader.seek(0.0).unwrap();
+            assert_eq!(count(&mut reader), all, "{name}");
+        }
     }
 }

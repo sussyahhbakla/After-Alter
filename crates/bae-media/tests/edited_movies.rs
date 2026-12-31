@@ -1,7 +1,7 @@
 //! Movies whose edit lists say when picture and sound begin: a click stays with the picture it was
 //! made with, also in what is cut out without encoding again. Each picture says which one it is, and
 //! with every tenth comes a click (`fixtures/generate_uneven.py`).
-#![cfg(any(windows, target_os = "macos"))]
+#![cfg(any(windows, target_os = "macos", feature = "movie-tests"))]
 
 use std::path::{Path, PathBuf};
 
@@ -129,4 +129,71 @@ fn a_click_stays_with_its_picture() {
         }
     }
     assert!(wrong.is_empty(), "{wrong:#?}");
+}
+
+/// Of movies as other programs write them: without edits, where the first picture comes as late as
+/// the others are reordered; whose edits begin within a group; whose groups begin with pictures that
+/// need the group before. What cannot be copied is encoded again.
+#[cfg(target_os = "linux")]
+#[test]
+fn a_part_has_the_pictures_it_was_asked_for() {
+    let dir = tempfile::tempdir().unwrap();
+    let make = |name: &str, options: &[&str]| {
+        let path = dir.path().join(name);
+        let named = std::env::var_os("BAE_FFMPEG").filter(|v| !v.is_empty());
+        let mut command = std::process::Command::new(named.unwrap_or_else(|| "ffmpeg".into()));
+        command
+            .args(["-v", "error", "-i"])
+            .arg(fixture("clicks.mp4"));
+        let done = command.arg("-an").args(options).arg(&path).status();
+        assert!(done.unwrap().success());
+        path
+    };
+    let plain = make("plain.mp4", &["-c", "copy", "-use_editlist", "0"]);
+    let groups = "keyint=10:min-keyint=10:scenecut=0:bframes=3:b-adapt=0:open-gop=1";
+    let open = make("open.mp4", &["-c:v", "libx264", "-x264-params", groups]);
+    let cut = fixture("clicks-cut.mp4");
+    for (source, before, from, to, copied) in [
+        (&plain, 0, 0, 20, Some(0)),
+        (&plain, 0, 33, 58, Some(30)),
+        (&cut, 25, 0, 20, None),
+        (&cut, 25, 7, 20, Some(5)),
+        (&open, 0, 33, 58, None),
+        (&open, 0, 0, 15, None),
+    ] {
+        let name = source.file_name().unwrap().to_string_lossy();
+        assert!(
+            pictures(source).unwrap().into_iter().eq(before..100),
+            "{name}"
+        );
+        let info = MediaFormats::builtin().open(source, &OpenOptions::default());
+        let info = info.unwrap().info().clone();
+        let trimmers = bae_media::builtin_trimmers();
+        let trimmer = trimmers.iter().find(|t| t.supports(&info)).unwrap();
+        let request = |mode| TrimRequest {
+            source: source.clone(),
+            output: dir.path().join(format!("{from}-{mode:?}-{name}")),
+            range: TimeRange::new(RATE.frame_to_time(from), RATE.frame_to_time(to)),
+            handles: Time::ZERO,
+            mode,
+            reencode_codec: None,
+        };
+        let part = request(TrimMode::PreferPassthrough);
+        let done = trimmer.trim(&part).unwrap();
+        let (first, end) = (done.first_frame, done.first_frame + done.frame_count as i64);
+        assert_eq!(
+            (done.passthrough, first),
+            (copied.is_some(), copied.unwrap_or(from)),
+            "{name}"
+        );
+        assert!(end >= to, "{name}: {end}");
+        let shown = pictures(&part.output).unwrap();
+        assert_eq!(
+            shown,
+            (before + first..before + end).collect::<Vec<_>>(),
+            "{name} {from}"
+        );
+        let only = trimmer.trim(&request(TrimMode::Passthrough));
+        assert_eq!(only.is_ok(), copied.is_some(), "{name} {from}: {only:?}");
+    }
 }

@@ -1,6 +1,6 @@
 //! Throughput from an opened 4K source to converted working textures.
 //! Each playhead has its own demux cursor. Include the final GPU drain.
-#![cfg(any(windows, target_os = "macos"))]
+#![cfg(any(windows, target_os = "macos", feature = "movie-tests"))]
 #[cfg(windows)]
 use bae_gpu::WarmUp;
 use bae_gpu::wgpu;

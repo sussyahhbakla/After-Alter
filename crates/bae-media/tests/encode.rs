@@ -1,8 +1,12 @@
-//! macOS movie encoding (AVAssetWriter / VideoToolbox), checked by decoding
-//! the result with the AVFoundation decoder: frame order, codec, alpha, bit
-//! depth, color tags, pixel aspect.
+//! macOS movie encoding (AVAssetWriter / VideoToolbox), and that of Linux (the
+//! `ffmpeg` program), checked by decoding the result (with the AVFoundation
+//! decoder; the decoder component): frame order, codec, alpha, bit depth, color
+//! tags, pixel aspect.
 
-#![cfg(target_vendor = "apple")]
+#![cfg(any(
+    target_vendor = "apple",
+    all(target_os = "linux", feature = "movie-tests")
+))]
 
 mod common;
 
@@ -187,6 +191,7 @@ fn hardware_prores_writes_the_frames() {
 }
 
 /// Software and hardware ProRes 422 HQ at 1080p (`--ignored --nocapture`).
+#[cfg(target_vendor = "apple")]
 #[test]
 #[ignore = "ProRes encoding benchmark"]
 fn prores_hardware_bench() {
@@ -300,18 +305,19 @@ fn opaque_and_transparent_frames_have_one_description() {
         }
     }
     // The others never made two.
-    let hevc = write(
-        "alpha_hevc.mov",
-        VideoCodec::Hevc,
-        AlphaMode::Straight,
-        &|n| n < OPAQUE,
-    );
+    // (HEVC has no alpha on Linux.)
+    let of_hevc = match cfg!(target_vendor = "apple") {
+        true => AlphaMode::Straight,
+        false => AlphaMode::Opaque,
+    };
+    let hevc = write("alpha_hevc.mov", VideoCodec::Hevc, of_hevc, &|n| n < OPAQUE);
     let h264 = write("h264.mov", VideoCodec::H264, AlphaMode::Opaque, &|n| {
         n < OPAQUE
     });
     assert_eq!([descriptions(&hevc), descriptions(&h264)], [1, 1]);
 }
 
+#[cfg(target_vendor = "apple")]
 #[test]
 fn hevc_with_premultiplied_alpha() {
     let dir = tempfile::tempdir().unwrap();
@@ -371,7 +377,7 @@ fn abort_deletes_the_movie_and_bad_settings_fail_early() {
 /// 720 lines are BT.601, larger ones BT.709. (Frames were once converted with
 /// BT.709 in both, which moved saturated colours of the small ones by 22 of
 /// 255 levels.) Mid tones are not darker either.
-#[cfg(target_arch = "aarch64")]
+#[cfg(any(target_arch = "aarch64", target_os = "linux"))]
 #[test]
 fn colours_come_back_at_every_size() {
     let dir = tempfile::tempdir().unwrap();
