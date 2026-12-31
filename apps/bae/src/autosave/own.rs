@@ -80,10 +80,27 @@ pub fn wrote(path: &Path) {
 
 /// [`wrote`] in a panic hook: the thread that crashed may be in here.
 pub fn wrote_while_crashing(path: &Path) {
+    if let Some(own) = own_if_free() {
+        note(own, path);
+    }
+}
+
+/// The same: the copy at `from` is at `to` now, byte for byte.
+pub fn carried_while_crashing(from: &Path, to: &Path) {
+    if let Some(mut own) = own_if_free() {
+        own.copies.retain(|c| c.path != to);
+        if let Some(copy) = own.copies.iter_mut().find(|c| c.path == from) {
+            copy.path = to.to_owned();
+        }
+        own.write();
+    }
+}
+
+fn own_if_free() -> Option<MutexGuard<'static, Own>> {
     match OWN.try_lock() {
-        Ok(own) => note(own, path),
-        Err(TryLockError::Poisoned(own)) => note(own.into_inner(), path),
-        Err(TryLockError::WouldBlock) => {}
+        Ok(own) => Some(own),
+        Err(TryLockError::Poisoned(own)) => Some(own.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
     }
 }
 

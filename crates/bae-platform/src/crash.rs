@@ -218,6 +218,19 @@ fn run_saves(saves: Vec<(String, SaveFn)>) -> Vec<EmergencyOutcome> {
         .collect()
 }
 
+/// The report whose saves run: where it is, what it says so far, and how many they are.
+static BEING_SAVED: Mutex<Option<(PathBuf, String, usize)>> = Mutex::new(None);
+
+/// For an emergency save that goes on: what it has by now. The report says so at once, because the
+/// process may be ended before the save is done.
+pub fn saved_already(name: &str, what: &str) {
+    let being_saved = BEING_SAVED.try_lock().ok();
+    if let Some((path, report, saves)) = being_saved.as_ref().and_then(|b| b.as_ref()) {
+        let has = format!("emergency saves:\n  ok    {name}: {what}\n");
+        replace_report(path, &report.replacen(&not_finished(*saves), &has, 1));
+    }
+}
+
 /// Path of the crash report written during this process, if any.
 pub fn last_report() -> Option<PathBuf> {
     state().last_report.clone()
@@ -491,14 +504,22 @@ fn report_end(message: &str, crash: Option<Crash<'_>>) -> Vec<EmergencyOutcome> 
     };
     // The report goes to disk before the saves run: with `panic = "abort"` a
     // save that panics (or hangs past the OS's patience) ends the process.
-    let path = write_report(&config, &report(&[], saves.len()));
+    let begun = report(&[], saves.len());
+    let path = write_report(&config, &begun);
+    let being_saved = |report| {
+        if let Ok(mut being_saved) = BEING_SAVED.try_lock() {
+            *being_saved = report;
+        }
+    };
+    being_saved(path.clone().map(|path| (path, begun, saves.len())));
     let outcomes = run_saves(saves);
+    being_saved(None);
     crate::logging::flush();
     let Some(path) = path else {
         return outcomes;
     };
     if !outcomes.is_empty() {
-        let _ = std::fs::write(&path, report(&outcomes, 0));
+        replace_report(&path, &report(&outcomes, 0));
     }
     // (`eprintln!` panics where nobody reads it, and that ends the process here and now.)
     let what = match crashed {
@@ -579,11 +600,7 @@ fn format_report(input: &ReportInput<'_>) -> String {
         }
         out.push('\n');
     } else if input.saves_running > 0 {
-        let _ = writeln!(
-            out,
-            "emergency saves: {} did not finish (the process ended first)\n",
-            input.saves_running
-        );
+        let _ = writeln!(out, "{}", not_finished(input.saves_running));
     }
     if !input.frames.is_empty() {
         let _ = writeln!(
@@ -599,6 +616,19 @@ fn format_report(input: &ReportInput<'_>) -> String {
         let _ = writeln!(out, "backtrace:\n{}", input.backtrace);
     }
     out
+}
+
+/// What a report says until its saves are done.
+fn not_finished(saves: usize) -> String {
+    format!("emergency saves: {saves} did not finish (the process ended first)\n")
+}
+
+/// In one step: whenever the process is ended, one of the two is there.
+fn replace_report(path: &Path, report: &str) {
+    let new = path.with_extension("new");
+    if (std::fs::write(&new, report).and_then(|()| std::fs::rename(&new, path))).is_err() {
+        let _ = std::fs::remove_file(&new);
+    }
 }
 
 fn write_report(config: &CrashConfig, report: &str) -> Option<PathBuf> {
@@ -719,6 +749,38 @@ mod tests {
         // The next launch sees the report exactly once.
         assert_eq!(take_previous_crash(dir.path()), Some(report_path));
         assert_eq!(take_previous_crash(dir.path()), None);
+
+        // What a save has already is in the report while it goes on.
+        let reports = dir.path().to_owned();
+        let goes_on = register_emergency_save("goes on", move || {
+            let report = || {
+                let path = std::fs::read_to_string(reports.join(LAST_CRASH_MARKER)).unwrap();
+                std::fs::read_to_string(path).unwrap()
+            };
+            let begun = report();
+            assert!(report_outcomes(&begun).is_empty() && begun.contains("3 did not finish"));
+            saved_already("goes on", "here");
+            let has = report();
+            let here = EmergencyOutcome {
+                name: "goes on".into(),
+                result: Ok("here".into()),
+            };
+            assert_eq!(report_outcomes(&has), [here]);
+            assert!(has.contains("\nmessage:\nit goes on\n") && has.ends_with("\n\n"));
+            Ok("there".into())
+        });
+        let outcomes = report_closed("it goes on");
+        assert_eq!(outcomes[0].result, Ok("there".into()));
+        let report = std::fs::read_to_string(take_previous_crash(dir.path()).unwrap()).unwrap();
+        assert_eq!(report_outcomes(&report), outcomes);
+        saved_already("goes on", "nobody asks any more");
+        let left = std::fs::read_dir(dir.path()).unwrap().flatten();
+        assert!(
+            !left
+                .into_iter()
+                .any(|e| e.path().extension().is_some_and(|e| e == "new"))
+        );
+        drop(goes_on);
 
         // An end that is no panic does the same, also right after one.
         saved.store(false, Ordering::SeqCst);
