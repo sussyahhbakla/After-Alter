@@ -1,12 +1,14 @@
 //! What BAE and its helper processes (plug-in runners) share: control
 //! messages as length-prefixed JSON over the child's stdin/stdout, and frames
-//! in shared memory both map ([`shm`]).
+//! in shared memory both map ([`shm`]). A helper that is a program of Windows and runs in Wine
+//! has other names for files than BAE on Linux ([`in_wine`]).
 
 use std::fs::File;
 use std::io::{self, Read, Write};
 
 use serde::Serialize;
 
+pub mod in_wine;
 pub mod shm;
 
 /// Largest control message accepted (pixels never go through the channel).
