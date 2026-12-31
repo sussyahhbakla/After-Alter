@@ -1,9 +1,9 @@
 //! A message in a box of the desktop's, for when BAE has no window to say it in: it cannot start,
 //! or its windows are gone. (rfd shows one with `zenity` only, which a KDE desktop does not have.)
 
-use std::io::Write as _;
-use std::path::PathBuf;
-use std::process::{Command, Stdio};
+use std::io::{self, Write as _};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
 use crate::{APP_NAME, Launch};
@@ -17,7 +17,7 @@ const TOO_SOON: Duration = Duration::from_millis(300);
 /// Shows `text` in a box. It is on standard error as well, and only there where no desktop is.
 pub fn say(title: &str, text: &str) {
     // (Not `eprintln`, which panics where nobody listens any more.)
-    let _ = writeln!(std::io::stderr(), "{title}: {text}");
+    let _ = writeln!(io::stderr(), "{title}: {text}");
     if crate::recorded(Launch::Message(text.to_owned())) {
         return;
     }
@@ -105,10 +105,48 @@ fn shows(mut command: Command) -> bool {
     }
 }
 
+/// The argument that makes BAE's program say the next one ([`say`]), and nothing else.
+pub const SAY: &str = "--say";
+
+/// A shell that has a text said when this process is gone and this is still there. A library that
+/// crashes, such as a graphics driver, ends the process at once: nobody in it can say anything.
+#[derive(Debug)]
+pub struct Watch(Option<Child>);
+
+/// Watches until the [`Watch`] is dropped.
+pub fn watch(text: &str) -> io::Result<Watch> {
+    watch_with(&std::env::current_exe()?, text)
+}
+
+fn watch_with(program: &Path, text: &str) -> io::Result<Watch> {
+    // (The other end of its input is closed when this process ends, however it does.)
+    let shell = Command::new("/bin/sh")
+        .args(["-c", "read -r _ || exec \"$0\" \"$@\""])
+        .arg(program)
+        .args([SAY, text])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .spawn()?;
+    Ok(Watch(Some(shell)))
+}
+
+impl Drop for Watch {
+    fn drop(&mut self) {
+        let Some(mut shell) = self.0.take() else {
+            return;
+        };
+        if let Some(mut input) = shell.stdin.take() {
+            let _ = input.write_all(b"\n");
+        }
+        // (Its end is not waited for here: this may be the thread of the windows.)
+        let thread = std::thread::Builder::new().name("bae-watch-ends".into());
+        let _ = thread.spawn(move || shell.wait());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::path::Path;
 
     /// A stand-in for a program: writes down its arguments, then does `then`.
     fn stand_in(folder: &Path, name: &str, then: &str) {
@@ -179,6 +217,45 @@ mod tests {
             format!("--title\nBAE\n--error\n{text}\n")
         );
         assert_eq!(said("zenity"), None);
+    }
+
+    const TAKEN_DOWN: &str = "The driver & BAE are \"gone\".\n\n$HOME: restart.";
+
+    /// What the next test starts, in a process of its own.
+    #[test]
+    #[ignore = "it is taken down"]
+    fn is_taken_down_while_it_is_watched() {
+        let says = std::env::var_os("BAE_TEST_SAYS").expect("set by the next test");
+        let watch = watch_with(Path::new(&says), TAKEN_DOWN).unwrap();
+        if std::env::var_os("BAE_TEST_IS_UP").is_some() {
+            drop(watch);
+        }
+        // SAFETY: ends this process, with nothing it could do about it.
+        unsafe { libc::kill(libc::getpid(), libc::SIGKILL) };
+    }
+
+    #[test]
+    fn a_process_that_is_taken_down_is_spoken_for() {
+        use std::os::unix::process::ExitStatusExt as _;
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path();
+        stand_in(folder, "bae", "exit 0");
+        for is_up in [true, false] {
+            let mut program = Command::new(std::env::current_exe().unwrap());
+            program
+                .args(["--ignored", "--exact"])
+                .arg("message::tests::is_taken_down_while_it_is_watched")
+                .env("BAE_TEST_SAYS", folder.join("bae"));
+            if is_up {
+                program.env("BAE_TEST_IS_UP", "1");
+            }
+            // (Until everything that has its output is gone: the shell, and what that starts.)
+            let ended = program.output().unwrap().status;
+            assert_eq!(ended.signal(), Some(libc::SIGKILL), "{ended}");
+            let said = std::fs::read_to_string(folder.join("bae.said")).ok();
+            let expected = (!is_up).then(|| format!("{SAY}\n{TAKEN_DOWN}\n"));
+            assert_eq!(said, expected);
+        }
     }
 
     #[test]

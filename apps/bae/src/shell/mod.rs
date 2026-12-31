@@ -5993,6 +5993,10 @@ impl ApplicationHandler<UserEvent> for Shell {
             Ok(window) => window,
             Err(error) => return self.fail(event_loop, &error),
         };
+        #[cfg(target_os = "linux")]
+        if self.smoke.is_none() {
+            no_start_linux::opens_driver();
+        }
         match self.create_view(window) {
             Ok(mut view) => {
                 // Screen readers (VoiceOver, Narrator) and UI automation read the
@@ -6608,6 +6612,8 @@ impl ApplicationHandler<UserEvent> for Shell {
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
         self.save_window_state();
         self.take_windows_away();
+        #[cfg(target_os = "linux")]
+        no_start_linux::is_up();
         leaving::begins(self.what_is_left());
         // What is still to send to the shared folder or hub goes out first
         // (Quit closed the link and asked already; this is every other way
