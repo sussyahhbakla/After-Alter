@@ -19,15 +19,20 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::compose::PrimView;
+use crate::ids::file_key;
 use crate::op::Op;
 use crate::path::PrimPath;
 use crate::time::{FrameRate, Time};
 use crate::value::Value;
 
+mod elsewhere;
 mod look;
 mod places;
+mod spelling;
+pub use elsewhere::{elsewhere, is_same_elsewhere, look_also, remember, remember_in};
 pub use look::FolderLook;
 pub use places::{Place, keep_in, known, named, project_is_at, shown};
+pub use spelling::{Names, is_of_windows, on_disk};
 
 /// Attribute names on `Asset` prims.
 pub mod attrs {
@@ -480,7 +485,10 @@ pub struct PathMapping {
 
 impl PathMapping {
     pub fn apply(&self, path: &str) -> Option<String> {
-        let rest = strip_prefix_ci(path, &self.from)?;
+        // (Footage of an After Effects project that is missing has the path from there.)
+        let windows = is_of_windows(Path::new(path));
+        let slashes = windows.then(|| path.replace('\\', "/"));
+        let rest = strip_prefix_ci(slashes.as_deref().unwrap_or(path), &self.from)?;
         let mut out = self.to.trim_end_matches('/').to_owned();
         if !rest.is_empty() {
             out.push('/');
@@ -549,12 +557,9 @@ impl AssetResolver {
         if !linked.is_missing() {
             return linked;
         }
+        let name = file_key(file.file_name());
         self.search(&|| false, |entry| {
-            if !entry
-                .file_name()
-                .to_string_lossy()
-                .eq_ignore_ascii_case(file.file_name())
-            {
+            if file_key(&entry.file_name().to_string_lossy()) != name {
                 return false;
             }
             matches(&entry.path(), file, &|| false)
@@ -562,29 +567,41 @@ impl AssetResolver {
         .map_or(Resolution::Missing, Resolution::Searched)
     }
 
-    /// Check the recorded reference and team mappings without walking a directory.
+    /// Check the recorded reference and team mappings without walking a directory: as they are
+    /// written, then as the disk may spell them, then where other computers' files are here.
     pub fn resolve_recorded(&self, file: &AssetFile) -> Resolution {
-        if let (Some(base), Some(rel)) = (&self.base_dir, &file.relative) {
-            let p = join_relative(base, rel);
-            if p.is_file() {
-                return Resolution::Relative(p);
-            }
+        let linked = self.linked(file, |p| p.is_file().then_some(p));
+        if !linked.is_missing() {
+            return linked;
+        }
+        let linked = self.linked(file, |p| spelling::spelled(&p).filter(|p| p.is_file()));
+        if !linked.is_missing() || file.trim_start.is_some() || !is_absolute(&file.original) {
+            return linked;
+        }
+        elsewhere(&file.original, file.size).map_or(Resolution::Missing, Resolution::Mapped)
+    }
+
+    /// Where the references lead, if a file is `there`.
+    fn linked(&self, file: &AssetFile, there: impl Fn(PathBuf) -> Option<PathBuf>) -> Resolution {
+        if let (Some(base), Some(rel)) = (&self.base_dir, &file.relative)
+            && let Some(p) = there(join_relative(base, rel))
+        {
+            return Resolution::Relative(p);
         }
         // A trimmed copy's `original` is the untrimmed source: its times differ,
         // so only the copy itself (relative path, or its name and size) will do.
-        let original = original_path(&file.original);
-        if file.trim_start.is_none() && is_absolute(&file.original) && original.is_file() {
+        if file.trim_start.is_some() {
+            return Resolution::Missing;
+        }
+        if is_absolute(&file.original)
+            && let Some(original) = there(original_path(&file.original))
+        {
             return Resolution::Original(original);
         }
-        for m in self.mappings.iter().filter(|_| file.trim_start.is_none()) {
-            if let Some(mapped) = m.apply(&file.original) {
-                let p = PathBuf::from(from_slash(&mapped));
-                if p.is_file() {
-                    return Resolution::Mapped(p);
-                }
-            }
-        }
-        Resolution::Missing
+        let mut mapped = self.mappings.iter().filter_map(|m| m.apply(&file.original));
+        mapped
+            .find_map(|mapped| there(PathBuf::from(from_slash(&mapped))))
+            .map_or(Resolution::Missing, Resolution::Mapped)
     }
 
     /// Which otherwise unlinked items the ordinary name/fingerprint search
@@ -597,14 +614,14 @@ impl AssetResolver {
         let mut names = HashMap::<String, Vec<_>>::new();
         for (item, file) in files {
             names
-                .entry(file.file_name().to_ascii_lowercase())
+                .entry(file_key(file.file_name()))
                 .or_default()
                 .push((item, file));
         }
         let mut found = HashSet::new();
         if !names.is_empty() {
             self.search(&cancelled, |entry| {
-                let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+                let name = file_key(&entry.file_name().to_string_lossy());
                 if let Some(items) = names.get_mut(&name) {
                     items.retain(|(item, file)| {
                         if !matches(&entry.path(), file, &cancelled) {
@@ -634,7 +651,7 @@ impl AssetResolver {
         let mut names = HashMap::<String, Vec<_>>::new();
         for (item, file) in files {
             names
-                .entry(file.file_name().to_ascii_lowercase())
+                .entry(file_key(file.file_name()))
                 .or_default()
                 .push((item, file));
         }
@@ -644,7 +661,7 @@ impl AssetResolver {
         }
         let (mut budget, depth) = (SEARCHED, self.search_depth);
         search(dir, depth, &mut budget, &cancelled, &mut |entry| {
-            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            let name = file_key(&entry.file_name().to_string_lossy());
             for (item, file) in names.get(&name).into_iter().flatten() {
                 if matches(&entry.path(), file, &cancelled) {
                     let paths = found.entry((*item).clone()).or_default();
@@ -680,7 +697,7 @@ pub fn infer_mapping(original: &str, found: &Path) -> Option<PathMapping> {
         .iter()
         .rev()
         .zip(b.iter().rev())
-        .take_while(|(x, y)| x.eq_ignore_ascii_case(y))
+        .take_while(|(x, y)| file_key(x) == file_key(y))
         .count();
     if common == 0 || common == a.len().min(b.len()) && a.len() == b.len() {
         return None;
@@ -858,13 +875,17 @@ fn relative_path(base: &Path, path: &Path) -> Option<String> {
     Some(parts.join("/"))
 }
 
+/// What follows the folder `prefix` in `s`; how it is spelled does not matter.
 fn strip_prefix_ci<'a>(s: &'a str, prefix: &str) -> Option<&'a str> {
-    let prefix = prefix.trim_end_matches('/');
-    if !s.get(..prefix.len())?.eq_ignore_ascii_case(prefix) {
-        return None;
+    let mut rest = s;
+    for part in prefix.trim_end_matches('/').split('/') {
+        let (first, after) = rest.split_once('/').unwrap_or((rest, ""));
+        if file_key(first) != file_key(part) {
+            return None;
+        }
+        rest = after;
     }
-    let rest = &s[prefix.len()..];
-    (rest.is_empty() || rest.starts_with('/')).then_some(rest)
+    Some(rest)
 }
 
 /// The first and the last frame number the numbered image sequence `item` is
@@ -1116,6 +1137,21 @@ mod tests {
         assert_eq!(m.apply("Z:/proj/a.mov").unwrap(), "/Volumes/NAS/proj/a.mov");
         assert_eq!(m.apply("z:/proj").unwrap(), "/Volumes/NAS/proj");
         assert_eq!(m.apply("Y:/proj"), None);
+        assert_eq!(
+            m.apply(r"Z:\proj\a.mov").unwrap(),
+            "/Volumes/NAS/proj/a.mov"
+        );
+        // However the folder is spelled: `é` as one character, and as `e` with an accent.
+        let cafe = PathMapping {
+            from: "C:/Caf\u{e9}/film/".into(),
+            to: "/film/".into(),
+        };
+        assert_eq!(
+            cafe.apply("c:/CAFE\u{301}/Film/a.mov").unwrap(),
+            "/film/a.mov"
+        );
+        assert_eq!(cafe.apply("C:/Caf\u{e9}/films/a.mov"), None);
+        assert_eq!(cafe.apply("C:/Caf\u{e9}"), None);
         let inferred = infer_mapping(
             "Z:/proj/footage/a.mov",
             Path::new("/Volumes/NAS/proj/footage/a.mov"),
@@ -1128,6 +1164,12 @@ mod tests {
             "/Volumes/NAS/proj/footage/b.mov"
         );
         assert_eq!(infer_mapping("/a/b.mov", Path::new("/a/b.mov")), None);
+        // What the names have in common is told as other systems compare them.
+        let inferred = infer_mapping(
+            "C:/film/Bilder/E\u{301}te\u{301}.png",
+            Path::new("/home/me/bilder/\u{e9}t\u{e9}.PNG"),
+        );
+        assert_eq!(inferred.unwrap().from, "C:/film/");
     }
 
     #[test]
