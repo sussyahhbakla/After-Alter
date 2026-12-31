@@ -37,6 +37,8 @@ The variables that change them (`PRETEND_VRAM_MB`, `PRETEND_VRAM_OTHERS_MB`, `PR
 - The same with a word in the file: `acquire`, `submit`, `present` or `swapchain` is then the call that says first that the
   card is gone, as each driver has its own way. (`echo submit > /tmp/new; mv /tmp/new /tmp/lose`, for an empty file is taken
   at once.) With `PRETEND_LOST_FOR=3` there is time to write `swapchain` into a second one: the new device is lost as well.
+  `tools/linux/pretend_card/lose.sh` does all of that by itself with short runs on X11 and on Wayland, and says `ok` or
+  `FAILED` of each.
 - The same with `twins` and `PRETEND_LOST_FOR=60`: the lost card stays away, and after eight seconds BAE goes on with the
   other one and says so.
 
