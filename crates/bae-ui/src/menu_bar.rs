@@ -26,8 +26,6 @@ use crate::a11y::Accessible as _;
 use crate::theme::color;
 use crate::widgets::{SUBMENU_ARROW, paint_check};
 
-pub mod windows;
-
 /// Left and right of a title.
 const TITLE_PAD: f32 = 8.0;
 /// Where the check marks are.
@@ -353,8 +351,6 @@ impl MenuBar {
             letters: self.letters,
             before: std::mem::take(&mut self.submenus),
             submenus: Vec::new(),
-            in_windows: false,
-            opened: None,
             chosen: None,
         };
         let room = ctx.content_rect().bottom() - title.rect.bottom() - EDGE;
@@ -398,10 +394,6 @@ struct Drawn<'a> {
     /// [`MenuBar::submenus`], and this frame's.
     before: Vec<Rect>,
     submenus: Vec<Rect>,
-    /// Each level has a window of its own ([`windows`]): where the line is whose submenu is open,
-    /// instead of the submenu.
-    in_windows: bool,
-    opened: Option<Rect>,
     chosen: Option<String>,
 }
 
@@ -415,10 +407,14 @@ impl Drawn<'_> {
     /// The menu of `level`, scrolling when it is higher than `room`.
     fn level(&mut self, ui: &mut Ui, lines: &[Line], level: usize, room: f32) {
         ui.spacing_mut().item_spacing.y = 0.0;
-        let row = row_height(ui);
+        let row = ui.spacing().interact_size.y + 2.0;
+        let height = |line: &Line| match line {
+            Line::Separator => SEPARATOR,
+            _ => row,
+        };
         let size = vec2(width_of(ui, lines), row);
         let room = (room - ui.spacing().menu_margin.sum().y).max(4.0 * row);
-        if height_of(ui, lines) <= room {
+        if lines.iter().map(height).sum::<f32>() <= room {
             self.lines(ui, lines, level, size);
             return;
         }
@@ -465,10 +461,7 @@ impl Drawn<'_> {
                         self.place.point(level, i, true, true);
                     }
                     if self.place.is_lit(level, i) && self.place.open > level {
-                        match self.in_windows {
-                            true => self.opened = Some(drawn.rect),
-                            false => self.submenu(ui, &drawn, lines, level + 1),
-                        }
+                        self.submenu(ui, &drawn, lines, level + 1);
                     }
                 }
             }
@@ -589,19 +582,6 @@ fn separator(ui: &mut Ui, width: f32) {
     let y = rect.center().y;
     ui.painter()
         .hline(rect.x_range(), y, Stroke::new(1.0, color::DIVIDER));
-}
-
-fn row_height(ui: &Ui) -> f32 {
-    ui.spacing().interact_size.y + 2.0
-}
-
-/// How high `lines` are together.
-fn height_of(ui: &Ui, lines: &[Line]) -> f32 {
-    let height = |line: &Line| match line {
-        Line::Separator => SEPARATOR,
-        _ => row_height(ui),
-    };
-    lines.iter().map(height).sum()
 }
 
 /// The width all of `lines` get.

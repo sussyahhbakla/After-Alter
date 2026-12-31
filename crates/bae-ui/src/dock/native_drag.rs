@@ -49,7 +49,7 @@ pub fn set_desktop_unit(ctx: &egui::Context, pixels: Option<f32>) {
 }
 
 /// How long a point of `window` is on the desktop.
-pub(crate) fn point_on_desktop(ctx: &egui::Context, window: ViewportId) -> f32 {
+pub(super) fn point_on_desktop(ctx: &egui::Context, window: ViewportId) -> f32 {
     match ctx.data(|d| d.get_temp::<Option<f32>>(unit_id())).flatten() {
         Some(unit) => ctx.input_for(window, |i| i.pixels_per_point()) / unit,
         None => 1.0,
