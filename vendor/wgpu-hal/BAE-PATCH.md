@@ -149,6 +149,7 @@ BAE 建设备时开了 `memory_budget_thresholds.for_resource_creation = 95`（`
 - 先不借时（`only_on_the_card`）被拒是常事，画的人会少画一些再来，日志里记成 `debug`，不是警告。
 - `small_memory_blocks`、`lend`、`only_on_the_card`、`in_computers_memory`、`made_in_computers_memory`、`budget_at_most`：名字和意思同上面 D3D12 的几节。有两点不同：Linux 上每张有自己显存的显卡都能借（`bae_gpu::lends`），不只是小显卡，因为 Linux 不会替前台的程序把别人的显存挪开；而且要 `BAE_GPU_LEND=1` 才借，因为还没在真显卡上看过。不设就是 `lend(0)`：放不下的那一帧报错。
 - `Adapter::card_memory()`：显卡有多少显存，这个程序用了多少，最多能用多少。AMD 和 Intel 的驱动把窗口里外分成两个堆，要加起来；NVIDIA 的第一个堆就是全部。`memory_in_words()` 给日志用。
+- `command.rs`：开始画一遍时要不到帧缓冲的内存，报错，不再 panic（wgpu-core 当成设备丢了，BAE 换一个新的）。
 - `check_if_oom` 用同一份数。`create_query_set` 不再估算（上游每个查询按 256 字节算，最多 1 MB）。
 
 `Cargo.toml` 里去掉了上游的例子和只给它们用的依赖，这样在仓库里就能跑这个文件的测试：`cargo test -p wgpu-hal --lib vulkan::memory`。

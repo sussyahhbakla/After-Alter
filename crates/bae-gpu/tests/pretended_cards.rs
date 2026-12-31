@@ -382,3 +382,93 @@ fn what_has_no_room_goes_elsewhere_or_fails() {
     assert!(!gpu.is_lost());
     assert_eq!(bae_gpu::out_of_memory_errors(), failed);
 }
+
+/// A driver that was reset, or a card that stopped: what is asked of the device from then on
+/// fails. wgpu ended the program for the first question how far the work is.
+#[test]
+fn a_card_that_goes_ends_nothing() {
+    let file = format!(
+        "{}/lose-{}",
+        env!("CARGO_TARGET_TMPDIR"),
+        std::process::id()
+    );
+    let lose = [("PRETEND_LOSE", &*file)];
+    on(
+        &[("nvidia", &lose), ("amd-rebar", &lose)],
+        "another_device_comes_after_the_lost_one",
+    );
+}
+
+#[test]
+#[ignore = "another test starts it with a card that goes"]
+fn another_device_comes_after_the_lost_one() {
+    use std::sync::mpsc;
+    if std::env::var_os(HERE).is_none() {
+        return;
+    }
+    let go = std::env::var_os("PRETEND_LOSE").expect("the file that takes it away");
+    let Some(mut gpu) = shared_context() else {
+        return;
+    };
+    for asks in ["before a frame", "whether all is done", "for a picture"] {
+        let buffer = |usage| {
+            gpu.device().create_buffer(&wgpu::BufferDescriptor {
+                label: Some("numbers"),
+                size: 4096,
+                usage,
+                mapped_at_creation: false,
+            })
+        };
+        let from = buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::COPY_SRC);
+        let read = buffer(wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ);
+        gpu.queue().write_buffer(&from, 0, &[7; 4096]);
+        let mut encoder = gpu.device().create_command_encoder(&Default::default());
+        encoder.copy_buffer_to_buffer(&from, 0, &read, 0, 4096);
+        let submission = gpu.queue().submit([encoder.finish()]);
+        let (send, told) = mpsc::channel();
+        let done = send.clone();
+        (gpu.queue()).on_submitted_work_done(move || done.send("done").unwrap());
+        read.slice(..).map_async(wgpu::MapMode::Read, move |read| {
+            send.send(if read.is_ok() { "read" } else { "nothing" })
+                .unwrap();
+        });
+
+        std::fs::write(&go, "").unwrap();
+        match asks {
+            "before a frame" => assert!(gpu.notice_loss()),
+            "whether all is done" => _ = gpu.wait_idle(),
+            _ => _ = gpu.wait_for(submission, || false),
+        }
+        assert!(gpu.is_lost(), "{asks}");
+        // Whoever waits is told, and gets no picture that never came.
+        let mut told: Vec<&str> = told.iter().collect();
+        told.sort_unstable();
+        assert_eq!(told, ["done", "nothing"], "{asks}");
+        let picture = made(&gpu, 1 << 20);
+        let read = bae_gpu::transfer::read_texture(&gpu, &picture);
+        let lost = matches!(read, Err(bae_gpu::GpuError::DeviceLost(_)));
+        assert!(lost, "{asks}: {:?}", read.map(|_| "a picture"));
+
+        // A frame that is being drawn goes on, to nowhere. (egui ends the program where it gets
+        // nothing here.)
+        let vertices = gpu.device().create_buffer(&wgpu::BufferDescriptor {
+            label: Some("vertices"),
+            size: 4096,
+            usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
+            mapped_at_creation: false,
+        });
+        for buffer in [&from, &vertices] {
+            let size = wgpu::BufferSize::new(4096).unwrap();
+            let view = gpu.queue().write_buffer_with(buffer, 0, size);
+            view.expect("somewhere to write")
+                .copy_from_slice(&[1; 4096]);
+        }
+        gpu.queue().submit([]);
+        gpu.poll();
+
+        gpu = gpu.recreate().expect("the card is there again");
+        assert!(!gpu.notice_loss());
+        gpu.wait_idle().unwrap();
+        assert_eq!(gpu.uncaptured_error_count(), 0);
+    }
+}

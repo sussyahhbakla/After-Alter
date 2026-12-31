@@ -822,6 +822,14 @@ impl GpuContext {
         &self.descriptor
     }
 
+    /// What `make` returns, if the device had nothing against what was made there. `None`
+    /// otherwise, and the error goes no further.
+    pub fn if_valid<T>(&self, make: impl FnOnce() -> T) -> Option<T> {
+        let scope = self.device.push_error_scope(wgpu::ErrorFilter::Validation);
+        let made = make();
+        pollster::block_on(scope.pop()).is_none().then_some(made)
+    }
+
     /// `true` once the device was lost or destroyed.
     pub fn is_lost(&self) -> bool {
         self.lost.lost.load(Ordering::Acquire)
@@ -833,6 +841,14 @@ impl GpuContext {
     pub fn notice_loss(&self) -> bool {
         if self.is_lost() {
             return true;
+        }
+        // (Vulkan does not say it by itself, but to whoever asks how far its work is.)
+        #[cfg(target_os = "linux")]
+        {
+            self.poll();
+            if self.is_lost() {
+                return true;
+            }
         }
         let Some(message) = self.removed_reason() else {
             return false;
@@ -1018,6 +1034,11 @@ impl GpuContext {
         } else {
             self.wait_until(ready)
         }
+    }
+
+    /// The error of a buffer that was not mapped: `error`, unless the device is gone.
+    pub fn not_mapped(&self, error: String) -> GpuError {
+        (self.lost_info()).map_or(GpuError::Map(error), GpuError::DeviceLost)
     }
 
     /// Processes finished work (map callbacks, resource cleanup) without blocking.
