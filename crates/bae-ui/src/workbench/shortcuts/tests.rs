@@ -225,6 +225,25 @@ fn the_tree_is_grouped_like_ae() {
     );
 }
 
+/// Esc closes an open list (the presets', say) and then the dialog.
+#[test]
+fn escape_closes_an_open_list_first() {
+    let mut wb = workbench();
+    wb.handle_editor_open();
+    let ctx = crate::testing::ctx_with_fonts();
+    let mut pass = |events| drop(run_in(&ctx, &mut wb, events));
+    let escape = || vec![key(Key::Escape, Modifiers::NONE)];
+    pass(vec![]);
+    egui::Popup::open_id(&ctx, Id::new("a list"));
+    pass(escape());
+    pass(vec![]);
+    assert!(!egui::Popup::is_any_open(&ctx));
+    assert!(wb.shortcut_editor_open());
+    let mut pass = |events| drop(run_in(&ctx, &mut wb, events));
+    pass(escape());
+    assert!(!wb.shortcut_editor_open());
+}
+
 /// Changes are a draft: OK applies and asks the shell to save, Cancel drops them.
 #[test]
 fn changes_apply_on_ok_only() {
