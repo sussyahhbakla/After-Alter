@@ -4533,6 +4533,8 @@ impl Shell {
                 }
             }
             Err(error) => {
+                // (The open project stays, with what is not saved of it.)
+                self.document.give_up_changes(false);
                 let error = files::open_error(&job.path, &error);
                 if !crate::view_state::script_opens_nothing(&self.app, &error) {
                     self.workspace

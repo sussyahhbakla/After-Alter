@@ -367,6 +367,7 @@ pub fn confirm_quit(
         files::Discard::Go
             if !files::confirm_links_done(doc, dialogs) || !stop_rendering(app, dialogs) =>
         {
+            doc.give_up_changes(false);
             files::Discard::Stay
         }
         answer => answer,
