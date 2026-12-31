@@ -211,6 +211,14 @@ impl ViewportTextureRegistry {
         }
     }
 
+    /// Takes every texture out: their device is gone. The slots stay for what is published next.
+    pub fn take_out_all(&self) {
+        for slot in self.state.lock().slots.values_mut() {
+            (slot.texture, slot.display_handle) = (None, None);
+        }
+        self.bump();
+    }
+
     /// Removes a slot. The shell frees its UI registration on the next sync.
     pub fn remove(&self, id: ViewportTextureId) -> bool {
         let removed = self.state.lock().slots.remove(&id).is_some();

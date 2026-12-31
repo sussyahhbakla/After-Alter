@@ -77,17 +77,20 @@ fn check_file(path: &Path, previous: Option<u64>, cache: Option<&ConformedAudio>
     PeakUpdate::Decoded(id, levels)
 }
 
+/// A file, what is known of it, and who draws it (another one once the graphics card was lost).
+type Request = (PathBuf, Option<u64>, egui::Context);
+
 struct Worker {
-    requests: Sender<(PathBuf, Option<u64>)>,
+    requests: Sender<Request>,
     results: Receiver<(PathBuf, PeakUpdate)>,
 }
 
 impl Worker {
-    fn start(ctx: egui::Context, cache: Option<Arc<ConformedAudio>>) -> Self {
-        let (requests, jobs) = mpsc::channel::<(PathBuf, Option<u64>)>();
+    fn start(cache: Option<Arc<ConformedAudio>>) -> Self {
+        let (requests, jobs) = mpsc::channel::<Request>();
         let (complete, results) = mpsc::channel();
         std::thread::spawn(move || {
-            for (path, previous) in jobs {
+            for (path, previous, ctx) in jobs {
                 let update = check_file(&path, previous, cache.as_deref());
                 if complete.send((path, update)).is_err() {
                     break;
@@ -126,7 +129,7 @@ impl Waveforms {
     fn levels(&mut self, ctx: &egui::Context, file: PathBuf, now: Instant) -> &[Waveform] {
         let worker = self
             .worker
-            .get_or_insert_with(|| Worker::start(ctx.clone(), self.cache.clone()));
+            .get_or_insert_with(|| Worker::start(self.cache.clone()));
         for (path, result) in worker.results.try_iter() {
             if let Some(entry) = self.files.get_mut(&path) {
                 entry.finish(result, now);
@@ -139,7 +142,7 @@ impl Waveforms {
         if let Some(due) = entry.next_check {
             if now >= due {
                 let previous = entry.peaks.as_ref().map(|(id, _)| *id);
-                if worker.requests.send((file, previous)).is_ok() {
+                if worker.requests.send((file, previous, ctx.clone())).is_ok() {
                     entry.next_check = None;
                 }
             } else {
