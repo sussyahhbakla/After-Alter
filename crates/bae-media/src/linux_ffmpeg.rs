@@ -39,6 +39,18 @@ fn ffmpeg(path: &Path) -> Command {
     command
         .env("LC_ALL", "C")
         .args(["-hide_banner", "-v", "error", "-y"]);
+    // SAFETY: both calls may be made between fork and exec.
+    unsafe {
+        command.pre_exec(|| {
+            // It would get the signals that this thread holds back, and never end by one.
+            let mut none = std::mem::zeroed();
+            libc::sigemptyset(&mut none);
+            match libc::sigprocmask(libc::SIG_SETMASK, &none, std::ptr::null_mut()) {
+                0 => Ok(()),
+                _ => Err(io::Error::last_os_error()),
+            }
+        });
+    }
     command
 }
 
@@ -969,6 +981,21 @@ mod tests {
         }
         let gone = PathBuf::from("/nowhere/ffmpeg");
         assert_eq!(candidates(Some(gone.clone()), &folders), [gone]);
+    }
+
+    /// The signals that a thread of BAE holds back, for BAE's own end, reach the program.
+    #[test]
+    fn the_program_can_be_ended() {
+        // SAFETY: a set of this thread's own.
+        unsafe {
+            let mut all = std::mem::zeroed();
+            libc::sigfillset(&mut all);
+            libc::pthread_sigmask(libc::SIG_BLOCK, &all, std::ptr::null_mut());
+        }
+        let program = Running::start(&mut ffmpeg(Path::new("echo"))).unwrap();
+        let status = format!("/proc/{}/status", program.child.id());
+        let status = std::fs::read_to_string(status).unwrap();
+        assert!(status.contains("SigBlk:\t0000000000000000\n"), "{status}");
     }
 
     fn told(settings: &EncodeSettings) -> String {
