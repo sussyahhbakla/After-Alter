@@ -25,6 +25,7 @@
 pub mod animator;
 pub mod blur;
 pub mod fonts;
+mod here;
 pub mod layout;
 #[cfg(feature = "render")]
 mod look;
@@ -45,6 +46,7 @@ pub use fonts::{
     know_fonts, place_on_axis, project_font_count, read_font_names, reload_system_fonts,
     system_fonts, wait_for_fonts,
 };
+pub use here::drawn_here;
 pub use layout::{
     CharKind, GlyphRun, Justification, PositionedGlyph, TextChar, TextLayout, TextLine, TextPaint,
     TextStroke, layout_text, pair_kerning,
