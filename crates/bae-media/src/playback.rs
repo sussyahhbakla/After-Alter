@@ -348,7 +348,8 @@ impl AudioOutput {
         // (Past a server that has the devices they could not be opened, or it would lose them.)
         #[cfg(target_os = "linux")]
         if let Some(server) = server::connect() {
-            return Self::open_on(&server?, request);
+            server?;
+            return Self::open_on(&server::connect_output()?, request);
         }
         let host = cpal::default_host();
         // A saved device that is gone (unplugged, renamed) plays on the

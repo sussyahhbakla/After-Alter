@@ -1,7 +1,8 @@
 //! The sound server of a Linux desktop: PipeWire, which speaks PulseAudio's protocol, or
 //! PulseAudio itself. Unless an output was chosen the sound is for the server's default one:
-//! the server takes it along when another becomes that, or when the one in use goes away. It
-//! knows the program by its name, and keeps the volume that was set for it.
+//! the server takes it along when another becomes that, or when the one in use goes away. An
+//! output that was chosen keeps it. It knows the program by its name, and keeps the volume that
+//! was set for it.
 //!
 //! (cpal's host for this server ties a stream to one output, under another name in each run.)
 
@@ -44,12 +45,16 @@ const WAKING: Duration = Duration::from_secs(1);
 const LOOK_AT_FIRST: Duration = Duration::from_millis(10);
 const LOOK: Duration = Duration::from_millis(100);
 const LOOK_ASLEEP: Duration = Duration::from_secs(5);
+/// How often it is asked for an output that was chosen and is away.
+const LOOK_FOR: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 1000 });
+/// An output that is lost at once is not opened again before this.
+const LOST_AT_ONCE: Duration = Duration::from_millis(if cfg!(test) { 300 } else { 1000 });
 /// So many of its answers count: it goes on in steps, and says a little less between them.
 const ANSWERS: usize = 8;
 /// Two numbers, left and right.
 const FRAME: usize = 8;
 
-/// The program's connection to the server. `None`: this system has none.
+/// The program's connection to the server, for its questions. `None`: this system has none.
 pub(super) fn connect() -> Option<Result<Client, String>> {
     static SERVER: Mutex<Option<Client>> = Mutex::new(None);
     let mut server = locked(&SERVER);
@@ -61,6 +66,9 @@ pub(super) fn connect() -> Option<Result<Client, String>> {
     }
     match connected() {
         Ok(client) => {
+            if let Ok(info) = wait(client.server_info()) {
+                tracing::info!("sound goes through {}", called(&info));
+            }
             *server = Some(client.clone());
             Some(Ok(client))
         }
@@ -77,11 +85,13 @@ pub(super) fn connect() -> Option<Result<Client, String>> {
 fn connected() -> io::Result<Client> {
     let path = pulseaudio::socket_path_from_env().ok_or(io::ErrorKind::NotFound)?;
     let socket = UnixStream::connect(path)?;
-    let client = greeted(socket, pulseaudio::cookie_path_from_env())?;
-    if let Ok(info) = wait(client.server_info()) {
-        tracing::info!("sound goes through {}", called(&info));
-    }
-    Ok(client)
+    greeted(socket, pulseaudio::cookie_path_from_env())
+}
+
+/// A connection for one output. On a common one PipeWire gives the number of a stream that it
+/// has ended, with its output, to the next: the farewell to the first would end that one, too.
+pub(super) fn connect_output() -> Result<Client, String> {
+    connected().map_err(|error| error.to_string())
 }
 
 /// `cookie`: the file whose contents open the door to the server of somebody else. One's own
@@ -111,6 +121,8 @@ pub(super) fn devices(client: &Client) -> Result<OutputDevices, String> {
 /// Where the sound goes: to an output that was chosen and is there, or to the default one.
 pub(super) struct Output {
     chosen: Option<CString>,
+    /// Chosen, and not there now.
+    missed: Option<CString>,
     pub name: String,
     pub rate: u32,
     /// It is one of PipeWire's.
@@ -127,8 +139,10 @@ pub(super) fn output(client: &Client, wanted: &str) -> Result<Output, String> {
     let chosen = find(&|sink| id(sink) == wanted);
     let sink = chosen.or_else(|| find(&|sink| Some(&*sink.name) == default));
     let rate = sink.map_or(info.sample_spec, |sink| sink.sample_spec);
+    let missed = chosen.is_none().then(|| named.clone()).flatten();
     Ok(Output {
         chosen: chosen.map(|sink| sink.name.clone()),
+        missed,
         name: sink.map(name).unwrap_or_default(),
         rate: rate.sample_rate.clamp(8_000, 192_000),
         pipewire: called(&info).starts_with("PipeWire"),
@@ -293,6 +307,9 @@ impl Playing {
             },
             flags: StreamFlags {
                 start_corked: true,
+                // The server would take the sound along from a chosen output, too, when another
+                // becomes the default. (It ends it instead when that output goes.)
+                no_move: output.chosen.is_some(),
                 // The output's own buffer is part of that length: but PipeWire then asks for more
                 // when a third of it is left. A busy computer has no time for the answer.
                 // (PulseAudio leaves more gaps when it is told to ask early.)
@@ -306,9 +323,10 @@ impl Playing {
         params.props.set(Prop::ApplicationIconName, ICON);
         let stream = wait(client.create_playback_stream(params, source.as_playback_source()))?;
         let (followed, its) = (stream.clone(), place.clone());
+        let missed = output.missed.clone().map(|name| (client.clone(), name));
         let follower = thread::Builder::new()
             .name("bae-audio-clock".into())
-            .spawn(move || follow(&followed, &its, &monitor, rate))
+            .spawn(move || follow(&followed, &its, &monitor, rate, missed))
             .map_err(|error| error.to_string())?;
         Ok(Self {
             stream,
@@ -365,23 +383,45 @@ impl Drop for Playing {
 }
 
 /// Asks the server again and again where the sound is, notices when it is gone, and lets the
-/// output sleep when there is nothing to play.
-fn follow(stream: &PlaybackStream, place: &Place, monitor: &Monitor, rate: u32) {
+/// output sleep when there is nothing to play. `missed`: the output that was chosen, if the
+/// sound goes elsewhere because it is away. When it is back this one counts as gone.
+fn follow(
+    stream: &PlaybackStream,
+    place: &Place,
+    monitor: &Monitor,
+    rate: u32,
+    missed: Option<(Client, CString)>,
+) {
     let mut answers = Vec::with_capacity(ANSWERS);
     let mut awake = None;
     let mut played = Instant::now();
+    let mut looked = Instant::now();
     while !place.over.load(Ordering::Acquire) {
         let asked = place.now();
         let answer = match wait(stream.timing_info()) {
             Ok(answer) => answer,
             Err(error) => {
+                // (It is opened again when this is known: not many times a second.)
+                while place.begun.elapsed() < LOST_AT_ONCE && !place.over.load(Ordering::Acquire) {
+                    thread::park_timeout(LOST_AT_ONCE.saturating_sub(place.begun.elapsed()));
+                }
                 if !place.over.load(Ordering::Acquire) {
-                    tracing::warn!(%error, "The sound server is gone");
+                    tracing::warn!(%error, "The sound server or its output is gone");
                     monitor.failed.store(true, Ordering::Relaxed);
                 }
                 return;
             }
         };
+        if let Some((client, name)) = &missed
+            && looked.elapsed() >= LOOK_FOR
+        {
+            looked = Instant::now();
+            if wait(client.sink_info_by_name(name.clone())).is_ok() {
+                tracing::info!("The chosen sound output is back");
+                monitor.failed.store(true, Ordering::Relaxed);
+                return;
+            }
+        }
         let now = place.now();
         let state = *locked(&place.state);
         let pause = match state {
