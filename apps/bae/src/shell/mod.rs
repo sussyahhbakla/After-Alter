@@ -3502,8 +3502,15 @@ impl Shell {
         let offer = location.and_then(|at| self.autosave.left_copy(at, opened));
         // (After a crash the user may start BAE with the project. One question is enough.)
         if let Some(offer) = offer.filter(|o| !self.workspace.crash_repair_offers(o.path())) {
+            self.is_there(offer.path());
             self.offer(offer);
         }
+    }
+
+    /// The start may have said that the disk of `copy` is not connected.
+    fn is_there(&mut self, copy: &std::path::Path) {
+        let said = crate::autosave::Offer::NotThere(copy.to_owned()).alert();
+        self.workspace.take_back(&said.alert);
     }
 
     /// The user gave BAE files from outside.
@@ -3527,6 +3534,7 @@ impl Shell {
 
     /// The file at `path` is the open project now ([`crate::autosave::AutoSave::opened`]).
     fn opened(&mut self, path: &std::path::Path) {
+        self.is_there(path);
         if let Some(project) = self.autosave.opened(path, &self.document) {
             self.document.recovered_of(&project);
         }
