@@ -43,7 +43,7 @@ impl Camera {
 }
 
 fn hash(x: i64, y: i64, seed: i64) -> f32 {
-    let mut h = (x.wrapping_mul(0x2545_F491_4F6C_DD1D) ^ y.wrapping_mul(0x9E37_79B9_7F4A_7C1))
+    let mut h = (x.wrapping_mul(0x2545_F491_4F6C_DD1D) ^ y.wrapping_mul(0x09E3_779B_97F4_A7C1))
         .wrapping_add(seed.wrapping_mul(0x5851_F42D_4C95_7F2D)) as u64;
     h ^= h >> 31;
     h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
