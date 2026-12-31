@@ -2247,7 +2247,7 @@ impl Dock {
         context: bool,
     ) {
         let popup = if context {
-            egui::Popup::context_menu(resp)
+            crate::native_menu::popup_at_pointer(resp)
         } else {
             egui::Popup::menu(resp)
         };

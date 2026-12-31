@@ -253,7 +253,17 @@ pub fn show_popup(popup: egui::Popup<'_>, add: &mut dyn FnMut(&mut Ui)) {
 
 /// A scrollable context menu at the pointer.
 pub fn context_menu(resp: &Response, add: &mut dyn FnMut(&mut Ui)) {
-    show_popup(egui::Popup::context_menu(resp), add);
+    show_popup(popup_at_pointer(resp), add);
+}
+
+/// The popup of a context menu. Another right click on `resp` opens it at the new place, as every
+/// system has it: egui alone would close it, with the click that asks for it.
+pub(crate) fn popup_at_pointer(resp: &Response) -> egui::Popup<'_> {
+    let popup = egui::Popup::context_menu(resp);
+    match resp.secondary_clicked() {
+        true => popup.close_behavior(egui::PopupCloseBehavior::IgnoreClicks),
+        false => popup,
+    }
 }
 
 /// About how big `items` are drawn as an egui menu in `ui`'s style.
@@ -420,7 +430,7 @@ pub fn below(button: &Response, id: Id, items: impl FnOnce() -> Vec<Item>) -> Op
 
 /// [`menu`] at the pointer, for the right button on `response`.
 pub fn context(response: &Response, items: impl FnOnce() -> Vec<Item>) -> Option<Vec<usize>> {
-    let popup = egui::Popup::context_menu(response).show(|ui| {
+    let popup = popup_at_pointer(response).show(|ui| {
         let pointer = ui.input(|i| i.pointer.interact_pos());
         menu(ui, pointer.unwrap_or(ui.min_rect().min), items())
     });
@@ -563,6 +573,52 @@ mod tests {
             egui::Area::new(Id::new("popup")).show(ui.ctx(), |ui| f(ui));
         });
         output.textures_delta.clear();
+    }
+
+    #[test]
+    fn another_right_click_opens_the_menu_at_the_new_place() {
+        let ctx = crate::testing::ctx_with_fonts();
+        let mut time = 0.0;
+        let mut opened_at = |events: Vec<egui::Event>| {
+            time += 0.1;
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0))),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let mut at = None;
+            let mut output = ctx.run_ui(input, |ui| {
+                let layer = ui.allocate_response(ui.available_size(), egui::Sense::click());
+                context_menu(&layer, &mut |ui| {
+                    at = Some(ui.label("Line").rect.min);
+                });
+            });
+            output.textures_delta.clear();
+            at
+        };
+        let button = |pos, button, pressed| egui::Event::PointerButton {
+            pos,
+            button,
+            pressed,
+            modifiers: egui::Modifiers::NONE,
+        };
+        let right = egui::PointerButton::Secondary;
+        for place in [egui::pos2(300.0, 200.0), egui::pos2(100.0, 50.0)] {
+            opened_at(vec![egui::Event::PointerMoved(place)]);
+            opened_at(vec![button(place, right, true)]);
+            opened_at(vec![button(place, right, false)]);
+            opened_at(vec![]);
+            let at = opened_at(vec![]).expect("it is open");
+            assert!(at.distance(place) < 20.0, "{at:?} for {place:?}");
+        }
+        // The left button closes it.
+        let beside = egui::pos2(20.0, 300.0);
+        let left = egui::PointerButton::Primary;
+        opened_at(vec![egui::Event::PointerMoved(beside)]);
+        opened_at(vec![button(beside, left, true)]);
+        opened_at(vec![button(beside, left, false)]);
+        assert_eq!(opened_at(vec![]), None);
     }
 
     #[test]
