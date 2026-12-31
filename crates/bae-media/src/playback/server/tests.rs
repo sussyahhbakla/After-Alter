@@ -426,6 +426,12 @@ fn a_chosen_output_is_taken_if_it_is_there() {
         assert_eq!(output.sample_rate(), RATE);
         let asked = locked(&server.state).asked.take().unwrap();
         assert_eq!((asked.sink_index, asked.sink_name.as_deref()), (None, sink));
+        // (Its default output may become another one.)
+        let follows = sink.is_none();
+        assert_eq!(
+            (output.follows_default(), asked.flags.no_move),
+            (follows, !follows)
+        );
         assert!(asked.flags.start_corked && asked.flags.early_requests);
         let buffer = asked.buffer_attr.target_length / FRAME as u32;
         assert_eq!(buffer, RATE * LATENCY_MS / 1000);

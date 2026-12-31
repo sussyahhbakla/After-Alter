@@ -326,6 +326,8 @@ pub struct AudioOutput {
     device_name: String,
     channels: u16,
     buffer_frames: Option<u32>,
+    /// The sound goes along when another device becomes the system's default.
+    follows: bool,
     by_name: Option<cpal::DeviceId>,
     asked: Mutex<Asked>,
 }
@@ -368,9 +370,14 @@ impl AudioOutput {
         // long as one of those is a COM single-threaded apartment (`RPC_E_CHANGED_MODE`,
         // #2820), which cpal makes of the thread it is told on that a device went. By its
         // name the same device is opened without that thread.
-        let error = match Self::open_device(&device, request.latency_ms) {
+        let opened = Self::open_device(&device, request.latency_ms);
+        let error = match opened {
             Err(error) if cfg!(windows) => error,
-            opened => return opened,
+            Ok(mut output) => {
+                output.follows = true;
+                return Ok(output);
+            }
+            Err(error) => return Err(error),
         };
         let id = device.id().ok();
         let named = id.and_then(|id| Some((host.device_by_id(&id)?, id)));
@@ -381,6 +388,12 @@ impl AudioOutput {
         let mut output = Self::open_device(&device, request.latency_ms)?;
         output.by_name = Some(id);
         Ok(output)
+    }
+
+    /// The sound goes to the system's default device, whichever that is now: [`Self::device_info`]
+    /// has the name of the one it was when it was opened.
+    pub fn follows_default(&self) -> bool {
+        self.follows
     }
 
     /// The default device that had to be opened by its name: the sound stays there when
@@ -438,6 +451,7 @@ impl AudioOutput {
             device_name,
             channels,
             buffer_frames,
+            follows: false,
             by_name: None,
             asked: Mutex::new(Asked(0, Instant::now())),
         })
@@ -458,6 +472,7 @@ impl AudioOutput {
             commands: producer(writer, &monitor, rate)?,
             monitor,
             rate,
+            follows: output.follows(),
             device_name: output.name,
             channels: 2,
             by_name: None,

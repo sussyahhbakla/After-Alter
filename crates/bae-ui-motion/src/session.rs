@@ -1280,6 +1280,8 @@ impl SharedSession {
 
     /// Refresh the device picker when opened after a device was plugged in.
     pub fn refresh_output_devices(&self) {
+        // (An output that went is opened again first: what the page says is of that.)
+        self.retry_audio();
         let mut s = self.lock();
         if s.refreshing_devices || s.opening_audio {
             return;
@@ -1647,7 +1649,10 @@ impl Session {
     pub fn audio_output_info(&self) -> Option<(&str, u16, u32)> {
         let output = self.output.as_ref().filter(|o| !o.device_lost())?;
         let (name, channels) = output.device_info();
-        Some((name, channels, output.sample_rate()))
+        // (The system may have another default device since it was opened.)
+        let now = Some(&*self.output_devices.default_name);
+        let now = now.filter(|now| output.follows_default() && !now.is_empty());
+        Some((now.unwrap_or(name), channels, output.sample_rate()))
     }
 
     pub(crate) fn text_range(&self, layer: Option<&PrimPath>) -> Option<std::ops::Range<usize>> {

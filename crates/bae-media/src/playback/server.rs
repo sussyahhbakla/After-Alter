@@ -149,6 +149,13 @@ pub(super) fn output(client: &Client, wanted: &str) -> Result<Output, String> {
     })
 }
 
+impl Output {
+    /// It is the server's default one, whichever that is.
+    pub(super) fn follows(&self) -> bool {
+        self.chosen.is_none()
+    }
+}
+
 /// The outputs. The whole list cannot be read while PipeWire says of one that it is out of order
 /// (another program has its card): only those that are `named` are known then.
 fn sinks(client: &Client, named: [Option<&CStr>; 2]) -> Vec<SinkInfo> {
