@@ -550,6 +550,12 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         use winit::platform::windows::EventLoopBuilderExtWindows as _;
         builder.with_msg_hook(win_keys::hook());
     }
+    // TRIAL ONLY, not to be committed: as the package `window` makes it the default.
+    #[cfg(target_os = "linux")]
+    if std::env::var_os("BAE_DISPLAY").is_some_and(|d| d == "x11") {
+        use winit::platform::x11::EventLoopBuilderExtX11 as _;
+        builder.with_x11();
+    }
     let event_loop = match builder.build() {
         Ok(event_loop) => event_loop,
         Err(error) => {
