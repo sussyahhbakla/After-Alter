@@ -1,0 +1,351 @@
+//! Footage that another computer has in a place this one does not have: a project says
+//! `D:\Footage\a.mov`, and the disk is `/run/media/me/DATA` here.
+//!
+//! The app says where such a path may be ([`look_also`]). Where the user once found missing
+//! footage is remembered for the next project from there ([`remember`]). The project goes on
+//! saying what it said: it opens on the other computer as before.
+
+use std::collections::HashMap;
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::sync::{Mutex, RwLock};
+use std::time::{Duration, Instant};
+
+use super::{PathMapping, on_disk};
+use crate::file_key;
+
+/// Where the file at a path of another computer may be on this one, the likeliest first.
+pub type Places = fn(&str) -> Vec<PathBuf>;
+
+/// What the disks said is believed this long: a project asks for all its missing footage at
+/// once, and again every few seconds.
+const BELIEVED: Duration = Duration::from_secs(10);
+/// So many folders in which the user found footage are remembered.
+const REMEMBERED: usize = 200;
+
+static SEARCH: RwLock<Search> = RwLock::new(Search {
+    places: None,
+    list: None,
+    found: Vec::new(),
+});
+static ASKED: Mutex<Asked> = Mutex::new(Asked(None));
+
+/// From now on footage that is not where a project says is also looked for at `places`. For the
+/// whole process.
+pub fn look_also(places: Places) {
+    SEARCH.write().unwrap().places = Some(places);
+}
+
+/// From now on what [`remember`] is told is kept in the file `list`, and what is in there counts.
+/// For the whole process.
+pub fn remember_in(list: &Path) {
+    let mut search = SEARCH.write().unwrap();
+    search.found = read(list);
+    search.list = Some(list.to_owned());
+}
+
+/// The user found footage that was missing, all in one folder: other projects have it there
+/// too. Writes a file: not on the UI thread.
+pub fn remember(found: &PathMapping) {
+    SEARCH.write().unwrap().remember(found);
+    *ASKED.lock().unwrap() = Asked(None);
+}
+
+/// The file that another computer has at `original` and that is `size` bytes long (0: not
+/// known), if it is in another place on this one. Blocks on the disks.
+pub fn elsewhere(original: &str, size: u64) -> Option<PathBuf> {
+    let search = SEARCH.read().unwrap();
+    if search.places.is_none() && search.found.is_empty() {
+        return None;
+    }
+    let search = search.clone();
+    let key = (original.to_owned(), size);
+    let known = Asked::now(&ASKED, |asked| asked.files.get(&key).cloned());
+    if let Some(known) = known
+        && known.as_deref().is_none_or(Path::is_file)
+    {
+        return known;
+    }
+    let found = search.find(original, size, &ASKED);
+    Asked::now(&ASKED, |asked| asked.files.insert(key, found.clone()));
+    found
+}
+
+/// Whether the file at `now` is the one another computer has at `original`, in the place it has
+/// here: it was not moved. Blocks on the disks.
+pub fn is_same_elsewhere(original: &str, now: &Path) -> bool {
+    let search = SEARCH.read().unwrap().clone();
+    let (user, system) = search.of(original);
+    let mut places = user.into_iter().chain(system);
+    places.any(|place| {
+        let there = Asked::file(&ASKED, &place);
+        there.is_some_and(|p| p == now || fs::canonicalize(p).is_ok_and(|p| p == now))
+    })
+}
+
+/// Where to look.
+#[derive(Clone)]
+struct Search {
+    places: Option<Places>,
+    list: Option<PathBuf>,
+    /// Where the user found footage, the last first.
+    found: Vec<PathMapping>,
+}
+
+impl Search {
+    /// Where the user found files of that folder, and where they may be.
+    fn of(&self, original: &str) -> (Vec<PathBuf>, Vec<PathBuf>) {
+        let user = self.found.iter().filter_map(|m| m.apply(original));
+        let user = user.map(PathBuf::from).collect();
+        (
+            user,
+            self.places.map_or_else(Vec::new, |places| places(original)),
+        )
+    }
+
+    fn find(&self, original: &str, size: u64, asked: &Mutex<Asked>) -> Option<PathBuf> {
+        let there = |place: &PathBuf| {
+            let path = Asked::file(asked, place)?;
+            let length = fs::metadata(&path).ok()?.len();
+            (size == 0 || length == size).then_some(path)
+        };
+        let (user, system) = self.of(original);
+        if let Some(path) = user.iter().find_map(there) {
+            return Some(path);
+        }
+        // One that is spelled as the project says before one that is not.
+        let (mut exact, mut similar) = (Vec::new(), Vec::new());
+        for place in system {
+            let Some(path) = there(&place) else {
+                continue;
+            };
+            let paths = if path == place {
+                &mut exact
+            } else {
+                &mut similar
+            };
+            if !paths.contains(&path) {
+                paths.push(path);
+            }
+            if size > 0 && !exact.is_empty() {
+                break;
+            }
+        }
+        let paths = if exact.is_empty() { similar } else { exact };
+        // Without a length to go by nothing tells which of several it is.
+        let one = size > 0 || paths.len() == 1;
+        paths.into_iter().next().filter(|_| one)
+    }
+
+    fn remember(&mut self, found: &PathMapping) {
+        let Some(list) = self.list.clone() else {
+            return;
+        };
+        // (Another BAE may have added to it.)
+        self.found = read(&list);
+        let key = file_key(&found.from);
+        self.found.retain(|m| file_key(&m.from) != key);
+        self.found.insert(0, found.clone());
+        self.found.truncate(REMEMBERED);
+        let written = serde_json::to_vec_pretty(&self.found)
+            .map_err(std::io::Error::from)
+            .and_then(|text| {
+                fs::create_dir_all(crate::project::folder_of(&list))?;
+                crate::project::write_atomic(&list, &text).map_err(std::io::Error::other)
+            });
+        if let Err(error) = written {
+            // Known until BAE ends.
+            tracing::warn!("{}: {error}", list.display());
+        }
+    }
+}
+
+fn read(list: &Path) -> Vec<PathMapping> {
+    let Ok(text) = fs::read(list) else {
+        return Vec::new();
+    };
+    crate::read_json(&text).unwrap_or_else(|error| {
+        tracing::warn!("{}: {error}", list.display());
+        Vec::new()
+    })
+}
+
+/// What the disks said lately.
+struct Asked(Option<Answers>);
+
+struct Answers {
+    since: Instant,
+    /// Folders by the path asked for, as the disk spells them; `None`: not there.
+    folders: HashMap<PathBuf, Option<PathBuf>>,
+    files: HashMap<(String, u64), Option<PathBuf>>,
+}
+
+impl Asked {
+    /// `f` of what is known. (The disks are not asked in it: others wait.)
+    fn now<R>(asked: &Mutex<Asked>, f: impl FnOnce(&mut Answers) -> R) -> R {
+        let mut asked = asked.lock().unwrap();
+        if (asked.0.as_ref()).is_some_and(|a| a.since.elapsed() > BELIEVED) {
+            asked.0 = None;
+        }
+        f(asked.0.get_or_insert_with(|| Answers {
+            since: Instant::now(),
+            folders: HashMap::new(),
+            files: HashMap::new(),
+        }))
+    }
+
+    /// The file at `place`, as the disk spells it.
+    fn file(asked: &Mutex<Asked>, place: &Path) -> Option<PathBuf> {
+        let folder = Self::folder(asked, place.parent()?)?;
+        on_disk(&folder.join(place.file_name()?)).filter(|p| p.is_file())
+    }
+
+    /// The folder at `path`. From the top, each folder once: nothing below one that is not
+    /// there is asked for.
+    fn folder(asked: &Mutex<Asked>, path: &Path) -> Option<PathBuf> {
+        let all: Vec<&Path> = path.ancestors().collect();
+        let mut above: Option<PathBuf> = None;
+        for part in all.into_iter().rev() {
+            if let Some(known) = Self::now(asked, |a| a.folders.get(part).cloned()) {
+                above = Some(known?);
+                continue;
+            }
+            let path = match (&above, part.file_name()) {
+                (Some(above), Some(name)) => above.join(name),
+                _ => part.to_owned(),
+            };
+            let there = on_disk(&path).filter(|p| p.is_dir());
+            Self::now(asked, |a| a.folders.insert(part.to_owned(), there.clone()));
+            above = Some(there?);
+        }
+        above
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn mapping(from: &str, to: &Path) -> PathMapping {
+        PathMapping {
+            from: from.into(),
+            to: format!("{}/", to.display()),
+        }
+    }
+
+    /// A folder for each disk, with these files in them, and a search there.
+    fn disks(files: &[(&str, &str)]) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        for (name, text) in files {
+            let path = dir.path().join(name);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, text).unwrap();
+        }
+        dir
+    }
+
+    fn search(found: Vec<PathMapping>) -> Search {
+        Search {
+            places: None,
+            list: None,
+            found,
+        }
+    }
+
+    /// Found where the user found others, if it is as long as it was; the last place first.
+    #[test]
+    fn where_the_user_found_footage_is_looked_first() {
+        let dir = disks(&[("one/a/x.mov", "1234"), ("two/a/x.mov", "12345678")]);
+        let search = search(vec![
+            mapping("D:/film/", &dir.path().join("two")),
+            mapping("D:/film/", &dir.path().join("one")),
+        ]);
+        let find = |original: &str, size| {
+            let found = search.find(original, size, &Mutex::new(Asked(None)))?;
+            Some(found.strip_prefix(dir.path()).unwrap().to_owned())
+        };
+        for original in ["D:/film/a/x.mov", r"D:\film\a\x.mov", r"d:\FILM\a\x.mov"] {
+            assert_eq!(find(original, 4), Some("one/a/x.mov".into()), "{original}");
+            assert_eq!(find(original, 8), Some("two/a/x.mov".into()));
+            // Not known how long it was.
+            assert_eq!(find(original, 0), Some("two/a/x.mov".into()));
+            assert_eq!(find(original, 5), None);
+        }
+        assert_eq!(find(r"D:\films\a\x.mov", 4), None);
+        assert_eq!(find(r"E:\film\a\x.mov", 4), None);
+        assert_eq!(find(r"D:\film", 4), None);
+    }
+
+    /// Of several places the likeliest with a file of the length counts; without a length only a
+    /// file that is alone.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn places_of_another_computer_are_told_apart() {
+        fn places(original: &str) -> Vec<PathBuf> {
+            let (root, rest) = original.split_once('|').unwrap();
+            let disks = ["A", "B", "C"].into_iter();
+            disks.map(|d| Path::new(root).join(d).join(rest)).collect()
+        }
+        let dir = disks(&[
+            ("A/film/other.mov", "1"),
+            ("A/Film/x.MOV", "1234"),
+            ("B/film/x.mov", "1234"),
+            ("C/film/x.mov", "12345"),
+            ("C/film/alone.mov", "1"),
+            ("A/film/twice.mov", "1"),
+            ("B/film/twice.mov", "1"),
+            ("C/bilder/caf\u{e9}.png", "1"),
+        ]);
+        let search = Search {
+            places: Some(places),
+            ..search(Vec::new())
+        };
+        let asked = Mutex::new(Asked(None));
+        let find = |rest: &str, size| {
+            let original = format!("{}|{rest}", dir.path().display());
+            let found = search.find(&original, size, &asked)?;
+            Some(found.strip_prefix(dir.path()).unwrap().to_owned())
+        };
+        assert_eq!(find("film/x.mov", 4), Some("B/film/x.mov".into()));
+        assert_eq!(find("film/x.mov", 5), Some("C/film/x.mov".into()));
+        assert_eq!(find("film/x.mov", 6), None);
+        assert_eq!(find("film/x.mov", 0), None);
+        assert_eq!(find("film/alone.mov", 0), Some("C/film/alone.mov".into()));
+        assert_eq!(find("film/twice.mov", 0), None);
+        assert_eq!(find("film/twice.mov", 1), Some("A/film/twice.mov".into()));
+        let cafe = Some("C/bilder/caf\u{e9}.png".into());
+        assert_eq!(find("Bilder/Cafe\u{301}.png", 1), cafe);
+        assert_eq!(find("gone/x.mov", 0), None);
+        assert_eq!(find("film", 0), None);
+    }
+
+    /// Kept for the next start, the last found first, and once for each folder.
+    #[test]
+    fn folders_are_remembered() {
+        let dir = tempfile::tempdir().unwrap();
+        let list = dir.path().join("state/found.json");
+        let new = || Search {
+            list: Some(list.clone()),
+            ..search(read(&list))
+        };
+        let (one, two) = (dir.path().join("one"), dir.path().join("two"));
+        assert!(new().found.is_empty());
+        new().remember(&mapping("D:/film/", &one));
+        new().remember(&mapping("/Volumes/Raid/", &two));
+        assert_eq!(new().found[0].from, "/Volumes/Raid/");
+        new().remember(&mapping("d:/Film/", &two));
+        let found = [mapping("d:/Film/", &two), mapping("/Volumes/Raid/", &two)];
+        assert_eq!(new().found, found);
+        for n in 0..REMEMBERED + 5 {
+            new().remember(&mapping(&format!("/{n}/"), &one));
+        }
+        assert_eq!(new().found.len(), REMEMBERED);
+        // A list that does not read is as good as none.
+        fs::write(&list, "{").unwrap();
+        assert!(new().found.is_empty());
+        // Nothing is kept without a list.
+        let mut none = search(Vec::new());
+        none.remember(&mapping("D:/", &one));
+        assert!(none.found.is_empty());
+    }
+}

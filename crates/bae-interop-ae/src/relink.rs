@@ -1,9 +1,10 @@
 //! Finding footage files from the manifest (`docs/interop/bae-interchange.md`
 //! §8) in After Effects' order: the collected copy, then the absolute path AE
 //! recorded (a Windows share also as its macOS mount, `/Volumes/<share>`),
-//! then relative paths (to the interchange file, to the original .aep, and
+//! then relative paths (to the interchange file, to the original .aep), then
+//! where the recorded disk, share or home folder is on this computer, then
 //! the recorded path's last folders under the project's folder or the
-//! folders above it, AE's "relative to the project" when a project moved
+//! folders above it (AE's "relative to the project" when a project moved
 //! with its footage), then the file name near the project.
 
 use std::collections::{HashMap, HashSet};
@@ -12,7 +13,7 @@ use std::sync::OnceLock;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bae_model::asset::AssetFile;
-use bae_model::{AttrSpec, PrimPath, PrimTree, Value};
+use bae_model::{AttrSpec, PrimPath, PrimTree, Value, file_key};
 
 use crate::disk::{Disk, at_once};
 use crate::format::{AssetEntry, Interchange};
@@ -56,11 +57,20 @@ impl<'a> ProjectSearch<'a> {
         self.disk.file(path, self.project)
     }
 
+    /// The file at `path` as macOS and Windows find it, if it is not there as written.
+    fn like(&self, path: &Path) -> Option<AssetFile> {
+        self.disk.like(path, self.project)
+    }
+
     fn by_name(&self, name: &str, size: Option<u64>) -> Option<AssetFile> {
         let paths = self
             .names
             .get_or_init(|| index_names(self.base).unwrap_or_default());
-        self.only(paths.get(name)?.iter().cloned(), size)
+        // Those with the very name first.
+        let (same, like): (Vec<_>, Vec<_>) = (paths.get(&file_key(name))?.iter().cloned())
+            .partition(|p| p.file_name().is_some_and(|n| n == name));
+        let paths = if same.is_empty() { like } else { same };
+        self.only(paths.into_iter(), size)
     }
 
     /// The one file of `paths` that is there, `size` bytes long.
@@ -80,24 +90,51 @@ impl<'a> ProjectSearch<'a> {
     fn find(&self, old: &PrimPath, t: &PrimTree) -> Option<AssetFile> {
         let (entry, original) = recorded(old, t, self.doc)?;
         let size = entry.and_then(|e| e.size);
-        candidates(t, entry, self.doc, self.base, &original)
+        let paths = candidates(t, entry, self.doc, self.base, &original);
+        paths
             .iter()
             .find_map(|p| self.file(p))
+            .or_else(|| paths.iter().find_map(|p| self.like(p)))
+            .or_else(|| {
+                let length = size.or_else(|| match t.spec.attrs.get(SIZE)?.value {
+                    Some(Value::Int(n)) => u64::try_from(n).ok(),
+                    _ => None,
+                });
+                let place = bae_model::asset::elsewhere(&original, length.unwrap_or(0))?;
+                self.file(&place)
+            })
             .or_else(|| {
                 let name = file_name(&original);
-                if let Some(same) = self.duplicates.get(&name.to_ascii_lowercase()) {
+                if let Some(same) = self.duplicates.get(&file_key(name)) {
                     return self.among_same_names(&original, same, size);
                 }
-                let moved = moved_with_project(&original, self.base);
-                let mut there = moved.iter().filter_map(|p| self.file(p));
-                match there.find(|f| size.is_none_or(|s| f.size == s)) {
-                    Some(first) => {
-                        let another = there.any(|f| size.is_none_or(|s| f.size == s));
-                        (!another).then_some(first)
-                    }
-                    None => self.by_name(name, size),
+                let mut moved = self.all(&moved_with_project(&original, self.base));
+                moved.retain(|f| size.is_none_or(|s| f.size == s));
+                match moved.len() {
+                    0 => self.by_name(name, size),
+                    1 => moved.pop(),
+                    _ => None,
                 }
             })
+    }
+
+    /// The files at `paths`, each once: those there as written, or else those that macOS and
+    /// Windows find.
+    fn all(&self, paths: &[PathBuf]) -> Vec<AssetFile> {
+        let each = |file: &dyn Fn(&Path) -> Option<AssetFile>| {
+            let mut found = Vec::<AssetFile>::new();
+            for file in paths.iter().filter_map(|p| file(p)) {
+                if found.iter().all(|f| f.original != file.original) {
+                    found.push(file);
+                }
+            }
+            found
+        };
+        let written = each(&|p| self.file(p));
+        if written.is_empty() {
+            return each(&|p| self.like(p));
+        }
+        written
     }
 }
 
@@ -112,23 +149,24 @@ impl ProjectSearch<'_> {
         same: &HashSet<String>,
         size: Option<u64>,
     ) -> Option<AssetFile> {
-        let with_folder = |path: &str| -> Vec<PathBuf> {
-            let name = file_name(path);
-            let mut found = moved_with_project(path, self.base);
-            found.retain(|p| *p != self.base.join(name) && self.file(p).is_some());
-            found
+        let with_folder = |path: &str| -> Vec<AssetFile> {
+            let mut moved = moved_with_project(path, self.base);
+            moved.retain(|p| *p != self.base.join(file_name(path)));
+            self.all(&moved)
         };
-        let [path] = &with_folder(original)[..] else {
+        let [file] = &with_folder(original)[..] else {
             return None;
         };
+        let key = |path: &str| file_key(&path.replace('\\', "/"));
         // One recorded right there is this file, in the project a second time.
         let another = same.iter().any(|o| {
-            o.as_str() != original.replace('\\', "/")
+            key(o) != key(original)
                 && self.file(Path::new(o)).is_none()
-                && with_folder(o).contains(path)
+                && self.like(Path::new(o)).is_none()
+                && (with_folder(o).iter()).any(|f| f.original == file.original)
         });
-        let file = self.file(path).filter(|_| !another)?;
-        size.is_none_or(|s| file.size == s).then_some(file)
+        let fits = size.is_none_or(|s| file.size == s);
+        (fits && !another).then(|| file.clone())
     }
 }
 
@@ -149,7 +187,7 @@ fn recorded<'d>(
 }
 
 /// Ambiguous source names must never be recovered by basename on initial open:
-/// those names (in lower case) with the paths of each.
+/// those names ([`file_key`]) with the paths of each.
 fn duplicate_names(doc: &Interchange) -> HashMap<String, HashSet<String>> {
     let mut originals = HashMap::<String, HashSet<String>>::new();
     let trees = doc
@@ -163,7 +201,7 @@ fn duplicate_names(doc: &Interchange) -> HashMap<String, HashSet<String>> {
             .filter_map(|entry| entry.path_absolute.clone()),
     ) {
         originals
-            .entry(file_name(&path).to_ascii_lowercase())
+            .entry(file_key(file_name(&path)))
             .or_default()
             .insert(path.replace('\\', "/"));
     }
@@ -391,7 +429,8 @@ fn moved_with_project(original: &str, base_dir: &Path) -> Vec<PathBuf> {
     out
 }
 
-/// A partial scan cannot establish that a basename is unique.
+/// The files under `dir` by their names ([`file_key`]). A partial scan cannot
+/// establish that a basename is unique.
 fn index_names(dir: &Path) -> Option<HashMap<String, Vec<PathBuf>>> {
     let seen = AtomicUsize::new(0);
     let read = |dir: &PathBuf| {
@@ -415,7 +454,7 @@ fn index_names(dir: &Path) -> Option<HashMap<String, Vec<PathBuf>>> {
             below.extend(inner);
             for file in files {
                 if let Some(name) = file.file_name().and_then(|n| n.to_str()) {
-                    names.entry(name.to_owned()).or_default().push(file);
+                    names.entry(file_key(name)).or_default().push(file);
                 }
             }
         }

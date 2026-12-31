@@ -19,7 +19,6 @@ enum Encoding {
         high_first: bool,
     },
     /// One of the system's ([`bae_platform::code_page`]).
-    #[cfg(any(windows, target_os = "macos"))]
     Page(u32),
 }
 
@@ -29,19 +28,16 @@ impl Encoding {
         Some(match upper.as_str() {
             "BINARY" => Self::Binary,
             "UTF-8" | "UTF8" => Self::Utf8,
-            #[cfg(windows)]
+            #[cfg(not(target_os = "macos"))]
             "CP65001" => Self::Utf8,
             "UTF-16" | "UTF16" | "UTF-16LE" | "UCS-2" | "UCS-2LE" | "UCS2" => {
                 Self::Utf16 { high_first: false }
             }
             "UTF-16BE" | "UCS-2BE" => Self::Utf16 { high_first: true },
-            #[cfg(any(windows, target_os = "macos"))]
-            _ => Self::Page(bae_platform::code_page::named(name)?),
             // (A byte is a character of these, too.)
-            #[cfg(not(any(windows, target_os = "macos")))]
+            #[cfg(target_os = "linux")]
             "ASCII" | "ISO-8859-1" | "LATIN1" => Self::Binary,
-            #[cfg(not(any(windows, target_os = "macos")))]
-            _ => return None,
+            _ => Self::Page(bae_platform::code_page::named(name)?),
         })
     }
 
@@ -119,7 +115,6 @@ impl Measured {
 
     /// One of the system's encodings. `character`: what so many bytes are, if they are one.
     /// A byte that begins none is a `\u{fffd}`, and the next one is looked at again.
-    #[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
     fn by_character(bytes: &[u8], character: impl Fn(&[u8]) -> Option<String>) -> Self {
         // (A text has few different ones: each is asked for once.)
         let mut known: HashMap<&[u8], Option<String>> = HashMap::new();
@@ -176,6 +171,11 @@ pub(super) fn read(bytes: &[u8], args: &Value) -> Value {
             (encoding, said) = (Encoding::Utf8, "UTF-8");
         }
     }
+    let old = (systems && mark.is_none() && cfg!(target_os = "linux")).then(|| old_text(bytes));
+    let page = old.flatten().map(|page| (page, format!("CP{page}")));
+    if let Some((page, name)) = &page {
+        (encoding, said) = (Encoding::Page(*page), name);
+    }
     let rest = &bytes[bom..];
     let mut measured = Measured::default();
     let text = match encoding {
@@ -196,10 +196,8 @@ pub(super) fn read(bytes: &[u8], args: &Value) -> Value {
             let units = rest.as_chunks::<2>().0.iter().map(|b| unit(*b));
             String::from_utf16_lossy(&units.collect::<Vec<_>>())
         }
-        #[cfg(any(windows, target_os = "macos"))]
         Encoding::Page(page) if rest.is_ascii() => bae_platform::code_page::decode(page, rest)
             .unwrap_or_else(|_| String::from_utf8_lossy(rest).into_owned()),
-        #[cfg(any(windows, target_os = "macos"))]
         Encoding::Page(page) => {
             let character = |part: &[u8]| bae_platform::code_page::character(page, part);
             measured = Measured::by_character(rest, character);
@@ -211,6 +209,30 @@ pub(super) fn read(bytes: &[u8], args: &Value) -> Value {
         read["bytes"] = measured.bytes.into();
     }
     read
+}
+
+/// The encoding of a text without a mark that is no UTF-8, but one of a Windows in the user's
+/// language: other systems read such texts in their own encoding, which on Linux is UTF-8 for
+/// everybody. `None`: it is UTF-8, perhaps with something broken in it, or no text.
+fn old_text(bytes: &[u8]) -> Option<u32> {
+    let (mut characters, mut broken) = (0_usize, 0_usize);
+    for chunk in bytes.utf8_chunks() {
+        characters += (chunk.valid().chars())
+            .filter(|c| !c.is_ascii())
+            .count();
+        broken += usize::from(!chunk.invalid().is_empty());
+    }
+    if broken <= characters || bytes.contains(&0) {
+        return None;
+    }
+    Some(match bae_i18n::lang() {
+        // (What the user reads says more than how the system counts.)
+        bae_i18n::Lang::Zh => match bae_platform::code_page::ansi() {
+            950 => 950,
+            _ => 936,
+        },
+        _ => bae_platform::code_page::ansi(),
+    })
 }
 
 #[cfg(windows)]
@@ -232,7 +254,6 @@ pub(super) fn bytes(text: &str, args: &Value) -> Result<Vec<u8>> {
         Encoding::Utf8 => text.as_bytes().to_vec(),
         Encoding::Utf16 { high_first: true } => units().flat_map(u16::to_be_bytes).collect(),
         Encoding::Utf16 { high_first: false } => units().flat_map(u16::to_le_bytes).collect(),
-        #[cfg(any(windows, target_os = "macos"))]
         Encoding::Page(page) => {
             bae_platform::code_page::encode(page, text).map_err(|e| e.to_string())?
         }
@@ -295,13 +316,11 @@ mod tests {
             is("a\u{fffd}\u{fffd}zü", Some("11212"))
         );
         // (`÷` has two bytes in GBK, though its number is small.)
-        if cfg!(any(windows, target_os = "macos")) {
-            assert_eq!(
-                read(b"a\xd6\xd0\xd6 \xa1\xc2\xb9\xfa", "GBK"),
-                is("a中\u{fffd} ÷国", Some("121122"))
-            );
-            assert_eq!(read(b"\x80a\xfc", "windows-1252"), is("€aü", Some("111")));
-        }
+        assert_eq!(
+            read(b"a\xd6\xd0\xd6 \xa1\xc2\xb9\xfa", "GBK"),
+            is("a中\u{fffd} ÷国", Some("121122"))
+        );
+        assert_eq!(read(b"\x80a\xfc", "windows-1252"), is("€aü", Some("111")));
         assert_eq!(read(b"plain", "GBK").1, None);
     }
 
@@ -323,14 +342,12 @@ mod tests {
         assert_eq!(read(b"a\0\xfc\0\x0d\0", ""), is("aü\r", "UCS-2LE", 0));
         assert_eq!(read(b"\xef\xbb\xbfg", ""), is("g", "UTF-8", 3));
         assert_eq!(read(b"", ""), is("", "UTF-8", 0));
-        if cfg!(any(windows, target_os = "macos")) {
-            assert_eq!(read(b"\xd6\xd0a", "GBK"), is("中a", "GBK", 0));
-            assert_eq!(read(b"\xfc", "windows-1252"), is("ü", "windows-1252", 0));
-            assert_eq!(
-                bytes("中a", &json!({"encoding": "GBK"})).unwrap(),
-                b"\xd6\xd0a"
-            );
-        }
+        assert_eq!(read(b"\xd6\xd0a", "GBK"), is("中a", "GBK", 0));
+        assert_eq!(read(b"\xfc", "windows-1252"), is("ü", "windows-1252", 0));
+        assert_eq!(
+            bytes("中a", &json!({"encoding": "GBK"})).unwrap(),
+            b"\xd6\xd0a"
+        );
         let wide = json!({"encoding": "UTF-16"});
         assert_eq!(bytes("\u{feff}a", &wide).unwrap(), b"\xff\xfea\0");
         assert!(has("utf-8") && has("UTF-16") && has("LATIN1") && !has("nonsense"));
