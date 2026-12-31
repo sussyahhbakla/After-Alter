@@ -1,6 +1,6 @@
 # Windowing: X11 or Wayland, and what winit leaves out
 
-Tree: branch `cachyos`. Line numbers are of 53dfb61. The program that was run is that tree's debug
+Tree: `/home/user/wt/aa`, branch `cachyos`. Line numbers are of 53dfb61. The program that was run is that tree's debug
 build with lavapipe (software Vulkan). `REG` = `~/.cargo/registry/src/index.crates.io-*/`, `WINIT` =
 `REG/winit-0.30.13/src`. KWin, XWayland and Mesa were read from their public source (KWin and Mesa: the current
 development state, and the tags where one is named).
