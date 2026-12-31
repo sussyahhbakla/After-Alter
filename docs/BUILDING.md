@@ -63,6 +63,7 @@ cargo xtask bench                        # 性能基准入口（criterion）
 | `BAE_GPU_EDGES` | 图层边上的取样：`load` 逐格读，`filter` 用显卡自己的取样。不设时软件光栅器逐格读，真显卡用自己的取样；这个变量用来在同一台机器上比较两种 |
 | `BAE_GPU_SIDE` | 一张图一边最多多少像素。Mac 的显卡能到 32768，Windows 上是 16384；设成 `16384`，在 Mac 上就能看到 Windows 上的结果 |
 | `BAE_NATIVE_FLOATING` | `0`：浮动面板画在主窗口里；`1`：是独立的系统窗口。比“首选项 ▸ 外观”里的开关优先。见 [崩溃修复与安全模式](user/crash-recovery.md#浮动面板窗口出问题时) |
+| `BAE_DISPLAY` | Linux 上用哪种窗口系统：`x11`（在 Wayland 桌面上就是 XWayland）、`wayland`，或 `auto`（默认：先 X11，没有再用 Wayland）。比“首选项 ▸ 外观 ▸ 窗口系统”优先；指定的那种没有时用另一种，日志里有一行说明 |
 
 ## 日志和崩溃报告
 

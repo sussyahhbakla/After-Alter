@@ -194,6 +194,27 @@ pub fn see_through(ctx: &egui::Context, id: egui::Id) -> bool {
         .unwrap_or(false)
 }
 
+/// The area of the workbench's notices: they ask for nothing.
+pub(crate) fn notice_id() -> egui::Id {
+    egui::Id::new("bae-status-notice")
+}
+
+/// Where a menu, a list or a dialog is open in this window, over its panels. `menu`: one of the
+/// menu bar is.
+pub fn open_over_panels(ctx: &egui::Context, menu: bool) -> Vec<egui::Rect> {
+    if !menu && !modal_open(ctx) && !egui::Popup::is_any_open(ctx) {
+        return Vec::new();
+    }
+    let areas: Vec<_> = ctx.memory(|m| {
+        let seen = m.areas().visible_layer_ids().into_iter();
+        let over = seen.filter(|l| l.order == egui::Order::Foreground && l.id != notice_id());
+        over.filter_map(|l| Some((l.id, m.area_rect(l.id)?)))
+            .collect()
+    });
+    let seen = areas.into_iter().filter(|(id, _)| !see_through(ctx, *id));
+    seen.map(|(_, area)| area).collect()
+}
+
 /// Creates panel instances of one kind.
 pub type PanelFactory = dyn Fn(&PanelSpawn<'_>) -> Box<dyn Panel> + Send + Sync;
 
