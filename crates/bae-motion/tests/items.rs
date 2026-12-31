@@ -209,6 +209,7 @@ fn replaced_footage_takes_the_new_files_name() {
 
 /// File > Reload Footage reads a file of another computer in the place it has here. The project
 /// goes on saying what that computer calls it. The command runs with the window: it asks no disk.
+#[cfg(unix)]
 #[test]
 fn reloaded_footage_stays_recorded_where_another_computer_has_it() {
     use bae_model::asset::{AssetFile, AssetResolver, look_also};
@@ -222,11 +223,16 @@ fn reloaded_footage_stays_recorded_where_another_computer_has_it() {
         };
         ASKED.fetch_add(1, Ordering::Relaxed);
         HERE.get()
-            .map(|dir| dir.path().join(rest))
+            .map(|dir| dir.path().join("Videos").join(rest))
             .into_iter()
             .collect()
     });
-    let (here, moved) = (dir.join("Logo.png"), dir.join("moved.png"));
+    // The folder is on another disk.
+    std::fs::create_dir(dir.join("disk")).unwrap();
+    std::os::unix::fs::symlink(dir.join("disk"), dir.join("Videos")).unwrap();
+    let here = dir.join("Videos/Logo.png");
+    let real = std::fs::canonicalize(dir).unwrap().join("disk/Logo.png");
+    let moved = dir.join("moved.png");
     for file in [&here, &moved] {
         std::fs::write(file, "x").unwrap();
     }
@@ -241,8 +247,10 @@ fn reloaded_footage_stays_recorded_where_another_computer_has_it() {
     assert_eq!(found.path(), Some(&*here));
     let asked = ASKED.load(Ordering::Relaxed);
     let reload = |file| json!({ "items": [{ "item": item, "file": of(file) }] });
-    p.run("item.reload_files", reload(&here));
-    assert_eq!(file(&p).original, r"X:\film\Logo.png");
+    for here in [&here, &real] {
+        p.run("item.reload_files", reload(here));
+        assert_eq!(file(&p).original, r"X:\film\Logo.png");
+    }
     // From another place it is another file.
     p.run("item.reload_files", reload(&moved));
     assert_eq!(Some(&*file(&p).original), moved.to_str());
