@@ -16,6 +16,7 @@ a real Plasma session, a pen or a loudspeaker does is still to be seen on the ow
 | Keyboard | 569 of 622 After Effects shortcuts are marked as working in the program's own table, with the Windows keys. Seven more that the table calls missing were pressed and work: 1, 2, 3, 4, 5, 6 and Ctrl+T. All can be changed in Edit > Keyboard Shortcuts |
 | Export | H.264, HEVC and ProRes movies, picture sequences |
 | Scripts | `.jsx`, `.jsxbin`, ScriptUI panels |
+| Log-out, restart, shutdown | On a real KDE Plasma 6.8 (without a graphics card): with unsaved work the program asks, and Cancel stops the log-out. Ended in any other way that it can notice (a signal, a crash of the desktop, "Log Out Anyway") it leaves a copy beside the project, and the next start offers it. With nothing unsaved the next start says nothing |
 | English manual | 21 pages, [docs/user/en](../user/en/index.md), each checked against the code by two others. They describe the program with the parts that are being built now. The program does not open them yet: F1 still leads to the original's Chinese pages |
 
 ## Does not work yet
