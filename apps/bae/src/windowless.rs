@@ -44,6 +44,9 @@ impl Opened {
 /// The project at `path`: BAE's (a shared one with everyone's edits since its last
 /// save, sync spec 4.9), or After Effects' own.
 pub fn open(path: &Path) -> anyhow::Result<Opened> {
+    // (The window looks again for footage that was missing.)
+    #[cfg(target_os = "linux")]
+    bae_platform::mounts::wait_for_sleeping_disks();
     // From the top: what a project has around it is looked for from its path.
     let path = &*std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
     if files::opens_as_ae(path) {
