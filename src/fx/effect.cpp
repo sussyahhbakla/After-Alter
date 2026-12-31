@@ -203,6 +203,7 @@ class StillCtx final : public Ctx {
     }
     return r;
   }
+  std::shared_ptr<const Footage> footage(double& t) override { t = time; return o_.footage; }
   AudioBuffer layerAudio(int, double s, double d, int rate) override {
     return o_.audio ? o_.audio(s, d, rate) : AudioBuffer::silence(size_t(std::max(0.0, d) * rate), rate);
   }

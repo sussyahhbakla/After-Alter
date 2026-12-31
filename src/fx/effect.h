@@ -32,6 +32,7 @@
 #include "media/audio.h"
 #include "model/property.h"
 
+namespace aa { struct Footage; }
 namespace aa::fx {
 
 /// Numbered as in the plug-in SDK and in project files.
@@ -181,6 +182,10 @@ class Ctx {
     return nullptr;
   }
 
+  // --- The footage behind this layer, for effects that read extra channels (depth, object ids, Cryptomatte). ---
+  /// Null for anything but file footage. `sourceTime` receives the time inside the file for this frame.
+  virtual std::shared_ptr<const Footage> footage(double& sourceTime) = 0;
+
   // --- Audio of the layer chosen in a layer parameter; stereo at `rate`. ---
   virtual AudioBuffer layerAudio(int i, double start, double duration, int rate) = 0;
   /// For audio effects: more of this effect's own input, from any time.
@@ -244,6 +249,7 @@ struct ApplyOptions {
   std::vector<PathPtr> masks;                       // buffer pixels
   std::function<ImagePtr(double)> inputAt;          // default: the same image at every time
   std::function<AudioBuffer(double, double, int)> audio;  // (start, duration, rate)
+  std::shared_ptr<const Footage> footage;
 };
 /// Throws std::runtime_error for an unknown effect or a stub.
 Image apply(std::string_view matchName, Image in, const ApplyOptions& o = {});

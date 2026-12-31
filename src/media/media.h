@@ -36,6 +36,13 @@ bool findSequence(const std::string& path, std::string& pattern, int& first, int
 /// Straight or premultiplied, as the premul flag says.
 ImagePtr frame(const Footage& f, double time);
 
+/// Every channel of a file that has more than a picture (OpenEXR): "depth.Z", "R", "ViewLayer.CryptoObject00.r"...
+std::vector<std::string> channelNames(const Footage& f, double time);
+/// One of them, unclamped, at the picture's full size with origin 0; empty when there is no such channel.
+Plane channel(const Footage& f, double time, const std::string& name);
+/// Text attributes of a file's header (OpenEXR: Cryptomatte manifests and the like).
+std::vector<std::pair<std::string, std::string>> metadata(const Footage& f, double time);
+
 /// Sound from `start`, resampled to stereo at `rate`. Silence outside the file. May be asked for any range.
 AudioBuffer audio(const Footage& f, double start, double duration, int rate);
 
