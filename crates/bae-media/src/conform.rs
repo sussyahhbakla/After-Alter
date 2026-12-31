@@ -123,8 +123,9 @@ struct Entry {
 
 /// Goes up when files are read differently: what was kept before is made again.
 /// 1: HE-AAC as a whole, not its core alone. 2: where a movie has it that begins apart from
-/// the picture, and all of an MP3 without a length.
-const READING: u32 = 2;
+/// the picture, and all of an MP3 without a length. 3: FFmpeg's HE-AAC where the other decoders
+/// have it.
+const READING: u32 = 3;
 
 /// IEEE float WAV, preserving the decoder's native channel count, sample rate and headroom.
 fn write_pcm(source: &mut FileAudio, file: &mut File) -> io::Result<u64> {

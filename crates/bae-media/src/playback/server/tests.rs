@@ -1,0 +1,446 @@
+//! With a stand-in for the server, which plays by the clock, in steps as PipeWire does.
+
+use std::io::{BufReader, Read as _};
+use std::net::Shutdown;
+use std::process::Command as Program;
+use std::time::SystemTime;
+
+use bae_model::{Time, TimeRange};
+use pulseaudio::protocol::{
+    self, AuthReply, Command, CommandReply, CreatePlaybackStreamReply, MAX_VERSION, Request,
+    ServerInfo, SetClientNameReply,
+};
+
+use super::*;
+use crate::playback::measure::{Scene, busy};
+use crate::playback::{AudioOutput, OutputConfig};
+
+const RATE: u32 = 48_000;
+/// 10 ms.
+const STEP: u64 = 480;
+/// The mix is loud from here on.
+const LOUD: f64 = 0.5;
+
+struct Server {
+    client: Client,
+    state: Arc<Mutex<Played>>,
+}
+
+struct Played {
+    socket: UnixStream,
+    /// How it was asked for a stream.
+    asked: Option<PlaybackStreamParams>,
+    /// All that came, the left side of it.
+    samples: Vec<f32>,
+    /// The last step. `None`: it sleeps.
+    step: Option<Instant>,
+    /// Frames that had gone to the output by then, and those that were asked for.
+    read: u64,
+    wanted: u64,
+    /// From there to the ear.
+    latency: Duration,
+}
+
+impl Server {
+    fn start() -> Self {
+        let (socket, theirs) = UnixStream::pair().unwrap();
+        let mut input = BufReader::new(socket.try_clone().unwrap());
+        let state = Arc::new(Mutex::new(Played {
+            socket,
+            asked: None,
+            samples: Vec::new(),
+            step: None,
+            read: 0,
+            wanted: 0,
+            latency: Duration::from_millis(20),
+        }));
+        let playing = Arc::downgrade(&state);
+        thread::spawn(move || {
+            while let Some(state) = playing.upgrade() {
+                locked(&state).go_on();
+                drop(state);
+                thread::sleep(Duration::from_millis(2));
+            }
+        });
+        let answering = state.clone();
+        thread::spawn(move || {
+            while let Ok(head) = protocol::read_descriptor(&mut input) {
+                let mut body = vec![0; head.length as usize];
+                input.read_exact(&mut body).unwrap();
+                let mut state = locked(&answering);
+                if head.channel == u32::MAX {
+                    let (seq, command) =
+                        Command::read_tag_prefixed(&mut &body[..], MAX_VERSION).unwrap();
+                    state.answer(seq, command);
+                } else {
+                    let samples = bytemuck::pod_collect_to_vec::<u8, f32>(&body);
+                    state.samples.extend(samples.iter().step_by(2));
+                }
+            }
+        });
+        let client = greeted(theirs).unwrap();
+        Self { client, state }
+    }
+
+    fn open(&self, device_id: &str) -> AudioOutput {
+        let request = OutputConfig {
+            device_id: device_id.into(),
+            latency_ms: 200,
+        };
+        AudioOutput::open_on(&self.client, &request).unwrap()
+    }
+
+    fn asleep(&self) -> bool {
+        locked(&self.state).step.is_none()
+    }
+
+    /// How far the output's clock is from what is heard, in seconds: only when that is loud. It
+    /// began to play after the first `before` samples.
+    fn off(&self, output: &AudioOutput, before: usize) -> Option<f64> {
+        let state = locked(&self.state);
+        let loud = state.samples[before..].iter().position(|v| *v > 0.2)? + before;
+        let ahead = (loud as f64 - state.read as f64) / f64::from(RATE);
+        let since = state.step?.elapsed().as_secs_f64() - state.latency.as_secs_f64() - ahead;
+        (since > 0.0).then(|| output.elapsed().as_seconds() - LOUD - since)
+    }
+}
+
+impl Played {
+    fn answer(&mut self, seq: u32, command: Command) {
+        self.go_on();
+        match command {
+            Command::Auth(_) => self.reply(
+                seq,
+                &AuthReply {
+                    version: MAX_VERSION,
+                    ..Default::default()
+                },
+            ),
+            Command::SetClientName(_) => self.reply(seq, &SetClientNameReply { client_id: 1 }),
+            Command::GetServerInfo => self.reply(
+                seq,
+                &ServerInfo {
+                    default_sink_name: Some(c"left".into()),
+                    ..Default::default()
+                },
+            ),
+            Command::GetSinkInfoList => {
+                let sink = |name: &CStr, description: &CStr| SinkInfo {
+                    name: name.into(),
+                    description: Some(description.into()),
+                    sample_spec: SampleSpec {
+                        sample_rate: RATE,
+                        ..Default::default()
+                    },
+                    ..SinkInfo::new_dummy(1)
+                };
+                self.reply(seq, &vec![sink(c"left", c"Left"), sink(c"right", c"Right")]);
+            }
+            Command::CreatePlaybackStream(params) => {
+                let reply = CreatePlaybackStreamReply {
+                    requested_bytes: params.buffer_attr.target_length,
+                    buffer_attr: params.buffer_attr,
+                    sample_spec: params.sample_spec,
+                    channel_map: params.channel_map,
+                    ..Default::default()
+                };
+                self.reply(seq, &reply);
+                self.wanted = u64::from(reply.requested_bytes) / FRAME as u64;
+                self.asked = Some(params);
+            }
+            Command::CorkPlaybackStream(params) => {
+                self.step = (!params.cork).then(Instant::now);
+                self.done(seq);
+            }
+            Command::GetPlaybackLatency(params) => {
+                let reply = PlaybackLatency {
+                    sink_usec: self.latency.as_micros() as u64,
+                    source_usec: 0,
+                    playing: self.step.is_some(),
+                    local_time: params.now,
+                    remote_time: SystemTime::now(),
+                    write_offset: 0,
+                    read_offset: self.read as i64 * FRAME as i64,
+                    underrun_for: 0,
+                    playing_for: 0,
+                };
+                self.reply(seq, &reply);
+            }
+            _ => self.done(seq),
+        }
+    }
+
+    fn reply(&mut self, seq: u32, reply: &impl CommandReply) {
+        let _ = protocol::write_reply_message(&mut self.socket, seq, reply, MAX_VERSION);
+    }
+
+    fn done(&mut self, seq: u32) {
+        let _ = protocol::write_ack_message(&mut self.socket, seq);
+    }
+
+    /// Plays what is due by now.
+    fn go_on(&mut self) {
+        let Some(mut step) = self.step else {
+            return;
+        };
+        let length = Duration::from_millis(10);
+        while step.elapsed() >= length {
+            step += length;
+            // (Too late, and there is a gap.)
+            if self.samples.len() as u64 >= self.read + STEP {
+                self.read += STEP;
+            }
+        }
+        self.step = Some(step);
+        let buffer = &self.asked.as_ref().unwrap().buffer_attr;
+        let [full, least] = [buffer.target_length, buffer.minimum_request_length]
+            .map(|bytes| u64::from(bytes) / FRAME as u64);
+        let more = (self.read + full).saturating_sub(self.wanted);
+        if more >= least {
+            self.wanted += more;
+            let request = Command::Request(Request {
+                channel: 0,
+                length: more as u32 * FRAME as u32,
+            });
+            let _ =
+                protocol::write_command_message(&mut self.socket, u32::MAX, &request, MAX_VERSION);
+        }
+    }
+}
+
+/// An output with a mix that is silent at first, and loud then.
+fn prepare(output: &AudioOutput) -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("sound.wav");
+    let mut file = crate::wav::WavWriter::create(&path, RATE).unwrap();
+    // (Five seconds of it are left out.)
+    let loud = ((5.0 + LOUD) * f64::from(RATE)) as usize;
+    let mut samples = vec![[0.0; 2]; loud];
+    samples.resize(20 * RATE as usize, [0.4; 2]);
+    file.write(&samples).unwrap();
+    file.finish().unwrap();
+    let mut scene = Scene::new();
+    let item = scene.item("sound", &path);
+    scene.layer("/main", "sound", &item, 0.0, 100.0);
+    output.prepare(scene.mix());
+    dir
+}
+
+fn play(output: &AudioOutput) {
+    let range = TimeRange::new(Time::ZERO, Time::from_seconds(60.0));
+    output.seek(Time::ZERO, range, false);
+}
+
+fn soon(what: &str, mut is: impl FnMut() -> bool) {
+    let start = Instant::now();
+    while !is() {
+        assert!(start.elapsed() < Duration::from_secs(10), "{what}");
+        thread::sleep(Duration::from_millis(5));
+    }
+}
+
+#[test]
+fn the_clock_is_where_the_sound_is() {
+    let server = Server::start();
+    let output = server.open("system_default");
+    let _file = prepare(&output);
+    play(&output);
+    let right = |off: Option<f64>| off.is_some_and(|off| off.abs() < 0.008);
+    soon("the clock is off", || right(server.off(&output, 0)));
+    // Another output, further away.
+    locked(&server.state).latency = Duration::from_millis(180);
+    assert!(!right(server.off(&output, 0)));
+    soon("the clock did not follow", || right(server.off(&output, 0)));
+}
+
+#[test]
+fn an_output_sleeps_while_there_is_nothing_to_hear() {
+    let server = Server::start();
+    let output = server.open("system_default");
+    let _file = prepare(&output);
+    assert!(server.asleep() && !output.ready() && !output.waking());
+    for _ in 0..2 {
+        let before = locked(&server.state).samples.len();
+        play(&output);
+        soon("it does not wake up", || output.ready());
+        assert!(!output.waking());
+        // The clock is right as soon as there is something to hear: not only when all answers
+        // from before are forgotten.
+        soon("silence", || server.off(&output, before).is_some());
+        let right = |off: Option<f64>| off.is_some_and(|off| off.abs() < 0.008);
+        assert!((0..80).any(|_| {
+            thread::sleep(Duration::from_millis(5));
+            right(server.off(&output, before))
+        }));
+        // As long as there is something it stays awake.
+        thread::sleep(IDLE * 2);
+        assert!(!server.asleep());
+        output.stop();
+        soon("it does not sleep", || server.asleep());
+        output.watch();
+        assert!(!output.device_lost());
+        // (What was said before that does not count after it.)
+        thread::sleep(Duration::from_millis(50));
+    }
+}
+
+#[test]
+fn a_chosen_output_is_taken_if_it_is_there() {
+    let server = Server::start();
+    let there = devices(&server.client).unwrap();
+    assert_eq!(there.default_name, "Left");
+    let names = [("pulseaudio:left", "Left"), ("pulseaudio:right", "Right")];
+    assert_eq!(
+        *there.outputs,
+        names.map(|(id, name)| (id.into(), name.into()))
+    );
+    for (wanted, sink, name) in [
+        // (The server chooses, now and later.)
+        ("system_default", None, "Left"),
+        ("pulseaudio:right", Some(c"right"), "Right"),
+        ("pulseaudio:unplugged", None, "Left"),
+        ("alsa:hw:CARD=0", None, "Left"),
+    ] {
+        let output = server.open(wanted);
+        assert_eq!(output.device_info(), (name, 2));
+        assert_eq!(output.sample_rate(), RATE);
+        let asked = locked(&server.state).asked.take().unwrap();
+        assert_eq!((asked.sink_index, asked.sink_name.as_deref()), (None, sink));
+        assert!(asked.flags.start_corked);
+        let buffer = asked.buffer_attr.target_length / FRAME as u32;
+        assert_eq!(buffer, RATE * LATENCY_MS / 1000);
+    }
+}
+
+#[test]
+fn an_output_is_lost_with_its_server() {
+    for playing in [true, false] {
+        let server = Server::start();
+        let output = server.open("system_default");
+        if playing {
+            play(&output);
+            soon("it does not wake up", || output.ready());
+        }
+        let ended = locked(&server.state).socket.shutdown(Shutdown::Both);
+        ended.unwrap();
+        // (One that sleeps is told by the next preview.)
+        play(&output);
+        soon("nobody noticed", || output.device_lost());
+        assert!(wait(server.client.server_info()).is_err());
+    }
+}
+
+#[test]
+fn a_server_that_says_nothing_is_not_waited_for() {
+    let (socket, _theirs) = UnixStream::pair().unwrap();
+    let error = greeted(socket).unwrap_err();
+    assert_eq!(error.to_string(), SILENT);
+    let answer = wait(std::future::pending::<Result<(), ClientError>>());
+    assert_eq!(answer, Err(SILENT.to_owned()));
+}
+
+/// With the server of this computer, whose default output is changed: it needs two of them,
+/// "left" and "right". `tools/linux/sound.sh` runs this with a server of its own.
+#[test]
+#[ignore = "needs a sound server: see tools/linux/sound.sh"]
+fn the_sound_server_plays() {
+    let pactl = |words: &str| {
+        let output = Program::new("pactl").args(words.split(' ')).output();
+        let output = output.unwrap();
+        assert!(output.status.success(), "pactl {words}: {output:?}");
+        String::from_utf8(output.stdout).unwrap()
+    };
+    // One line for each: its number, its name…
+    let number = |what: &str, name: &str| {
+        let all = pactl(&format!("list short {what}"));
+        let line = all.lines().find(|line| line.contains(name));
+        let line = line.unwrap_or_else(|| panic!("{name} is not among the {what}"));
+        line.split('\t').next().unwrap().to_owned()
+    };
+    let plays_on = |sink: &str| {
+        let all = pactl("list short sink-inputs");
+        let mut columns = all.lines().map(|line| line.split('\t').nth(1));
+        columns.any(|on| on == Some(&number("sinks", sink)))
+    };
+    let corked = || pactl("list sink-inputs").contains("Corked: yes");
+    let volume = || {
+        let all = pactl("list sink-inputs");
+        let line = all.lines().find(|line| line.contains("Volume:"));
+        line.unwrap().contains(" 40% ")
+    };
+
+    pactl("set-default-sink left");
+    let output = AudioOutput::open().unwrap();
+    println!("{:?}, {:?}", output.device_info(), output.buffer_frames());
+    let stream = pactl("list sink-inputs");
+    assert!(stream.contains(r#"application.name = "BAE""#), "{stream}");
+    assert!(corked());
+    let _file = prepare(&output);
+    for _ in 0..2 {
+        soon("it does not sleep", corked);
+        let start = Instant::now();
+        play(&output);
+        soon("it does not wake up", || output.ready());
+        println!("awake after {:?}", start.elapsed());
+        soon("silence", || output.elapsed().as_seconds() > LOUD);
+        assert!(!corked() && plays_on("left"));
+
+        // The clock goes as fast as this computer's.
+        let (from, clock) = (Instant::now(), output.elapsed().as_seconds());
+        thread::sleep(Duration::from_secs(2));
+        let gone = output.elapsed().as_seconds() - clock;
+        let off = gone - from.elapsed().as_secs_f64();
+        println!("off after two seconds: {:.1} ms", off * 1e3);
+        assert!(off.abs() < 0.02);
+        output.stop();
+    }
+    play(&output);
+    soon("silence", || output.elapsed().as_seconds() > LOUD);
+
+    // What comes out, with all cores busy.
+    let cores = thread::available_parallelism().map_or(4, usize::from);
+    let recorded = tempfile::NamedTempFile::new().unwrap();
+    let record = "--device=left.monitor --format=float32le --rate=48000 --channels=1 --raw \
+                  --latency-msec=100";
+    let mut recorder = Program::new("parec")
+        .args(record.split(' '))
+        .stdout(recorded.reopen().unwrap())
+        .spawn()
+        .unwrap();
+    busy(cores * 2, || thread::sleep(Duration::from_secs(5)));
+    recorder.kill().unwrap();
+    recorder.wait().unwrap();
+    let heard = std::fs::read(recorded.path()).unwrap();
+    let whole = heard.len() / 4 * 4;
+    let heard = bytemuck::pod_collect_to_vec::<u8, f32>(&heard[..whole]);
+    let first = heard.iter().position(|v| *v > 0.3).expect("silence");
+    let silent = heard[first..].iter().filter(|v| **v < 0.3).count();
+    println!("{} samples recorded, {silent} of them silent", heard.len());
+    assert!(heard.len() - first > 3 * 48_000 && silent == 0);
+
+    // It goes along when another output becomes the default one, and when that goes away.
+    pactl("set-default-sink right");
+    soon("it stayed", || plays_on("right"));
+    pactl(&format!(
+        "unload-module {}",
+        number("modules", "sink_name=right")
+    ));
+    soon("it did not come back", || plays_on("left"));
+    let clock = output.elapsed();
+    thread::sleep(Duration::from_millis(500));
+    output.watch();
+    assert!(!output.device_lost() && output.elapsed() > clock);
+    output.stop();
+    soon("it does not sleep", corked);
+
+    // Its volume in the desktop's mixer is remembered.
+    pactl(&format!(
+        "set-sink-input-volume {} 40%",
+        number("sink-inputs", "")
+    ));
+    soon("it is as loud as before", volume);
+    drop(output);
+    soon("it stays", || !pactl("list sink-inputs").contains("BAE"));
+    let _output = AudioOutput::open().unwrap();
+    soon("it is loud again", volume);
+}
