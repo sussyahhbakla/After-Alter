@@ -16,6 +16,7 @@ anything from it elsewhere.
 | `main` | the program for CachyOS |
 | `upstream` | untouched BetterEffects releases, one commit each (without its `.github`, `AGENTS.md` and `CLAUDE.md`). Only for merging newer ones, see below |
 | `paused-first-version` | a C++ version begun before the port. Finished parts are in it, nobody uses it |
+| `backup/…` | only while the port is being made: what each helper has, finished or not, saved every few minutes. `backup/notes` has the plan and says how to go on from there |
 
 | You want to change | Look in |
 | --- | --- |
