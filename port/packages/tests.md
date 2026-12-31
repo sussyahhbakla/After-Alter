@@ -18,3 +18,9 @@ Later sessions run in a container without a card, as root, on Ubuntu, with 4 cor
 
 Already there (made by the coordinator): `tools/linux/check.py` (`quick`, areas, `full`; it replaces the `check.sh` named above), `tools/linux/known-failures.txt`, `tools/linux/tests/{offline.py,pretend_card.c,window_check.py}`. Go on from these: try every area once, correct the lists and the times,
 add what is missing (dialogs through a stand-in portal, a Wayland window, movies, the package), and keep the way it prints. `/home/user/tools/plasma/README.md` tells how to start a real Plasma 6 here; if that turns out to be of use for later sessions, put a script that fetches and starts it into `tools/linux/tests/`.
+
+## The interface tests need more memory than a computer may have (added 13:20 UTC)
+
+One process that runs all 227 `acceptance::` tests with the software graphics driver grows to more than 5 GB, also with `--test-threads=1` (seen three times: ended by the system for lack of memory). `check.py` has to run them in
+parts, a new process for each module or for each 40 tests, so that it stays below 2 GB each; and somebody should look once whether what stays in memory is the driver's (a device for each test) or BAE's own (a cache kept for
+each device in a static): in the program itself there is one device, but after a lost card there is a second one.

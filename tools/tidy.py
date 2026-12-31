@@ -94,11 +94,12 @@ def candidates():
         target = '/home/user/wt/aa/target' if name == 'aa' else f'/home/user/w/{name}/target'
         if not os.path.ismount(target):
             continue
-        for folder in glob.glob(up + '/debug/incremental/*'):
+        # (The second: what is built for Windows, target/x86_64-pc-windows-gnu.)
+        for folder in glob.glob(up + '/debug/incremental/*') + glob.glob(up + '/*/debug/incremental/*'):
             if not os.path.isdir(folder):       # only the mark that the lower layer's folder is deleted
                 continue
             crate = os.path.basename(folder).rsplit('-', 1)[0]
-            there = f'{target}/debug/incremental'
+            there = target + os.path.dirname(folder)[len(up):]
             if (os.path.realpath(there), crate) in compiled:
                 continue
             try:
@@ -163,3 +164,6 @@ tidy()
 while time.time() < end:
     time.sleep(45)
     tidy()
+    if free() < 4:      # (Ending is how the coordinator hears of it.)
+        print(f'{time.strftime("%H:%M", time.gmtime())} only {free():.1f} GB are free, and nothing is left to delete')
+        sys.exit(3)
