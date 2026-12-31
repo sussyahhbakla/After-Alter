@@ -2593,14 +2593,22 @@ impl Session {
                         .cloned(),
                 );
         self.mix_revision = None;
-        if mix.is_empty() {
+        self.footage_sound = !mix.is_empty();
+        if !self.footage_sound {
             output.stop();
             return;
         }
         output.set_muted(false);
         output.prepare(mix);
         output.seek(from, range, repeat);
-        self.footage_sound = true;
+    }
+
+    /// How much of the Footage panel's preview sound was heard: nothing as long as it is on its
+    /// way. `None`: it has no sound, or none any more.
+    pub(crate) fn footage_heard(&self) -> Option<Duration> {
+        let output = self.output.as_ref().filter(|_| self.footage_sound)?;
+        let heard = output.elapsed().as_seconds().max(0.);
+        (!output.finished()).then(|| Duration::from_secs_f64(heard))
     }
 
     /// Silence the Footage panel's preview sound.
