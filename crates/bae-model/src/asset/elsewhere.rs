@@ -32,6 +32,7 @@ static SEARCH: RwLock<Search> = RwLock::new(Search {
     places: None,
     list: None,
     found: Vec::new(),
+    is_near: |_| true,
 });
 /// Where files of a project were for sure: others of it from the same folders of the other
 /// computer are there as well.
@@ -49,12 +50,13 @@ pub fn look_also(places: Places) {
     SEARCH.write().unwrap().places = Some(places);
 }
 
-/// From now on what [`remember`] is told is kept in the file `list`, and what is in there counts.
-/// For the whole process.
-pub fn remember_in(list: &Path) {
+/// From now on what [`remember`] is told is kept in the file `list`, and what is in there counts,
+/// but for places of which `is_near` says that their disk does not answer. For the whole process.
+pub fn remember_in(list: &Path, is_near: fn(&Path) -> bool) {
     let mut search = SEARCH.write().unwrap();
     search.found = read(list);
     search.list = Some(list.to_owned());
+    search.is_near = is_near;
 }
 
 /// The user found footage that was missing, all in one folder: other projects have it there
@@ -162,15 +164,18 @@ struct Search {
     list: Option<PathBuf>,
     /// Where the user found footage, the last first.
     found: Vec<PathMapping>,
+    is_near: fn(&Path) -> bool,
 }
 
 impl Search {
     /// Where the user found files of that folder, and where they may be.
     fn of(&self, original: &str) -> (Vec<PathBuf>, Vec<PathBuf>) {
         let user = self.found.iter().filter_map(|m| m.apply(original));
-        let user = user.map(PathBuf::from).collect();
+        let user = user
+            .map(PathBuf::from)
+            .filter(|place| (self.is_near)(place));
         (
-            user,
+            user.collect(),
             self.places.map_or_else(Vec::new, |places| places(original)),
         )
     }
@@ -350,6 +355,7 @@ mod tests {
             places: None,
             list: None,
             found,
+            is_near: |_| true,
         }
     }
 
@@ -375,6 +381,14 @@ mod tests {
         assert_eq!(find(r"D:\films\a\x.mov", 4), None);
         assert_eq!(find(r"E:\film\a\x.mov", 4), None);
         assert_eq!(find(r"D:\film", 4), None);
+        // The disk of the last one is away.
+        let search = Search {
+            is_near: |place| !place.iter().any(|folder| folder == "two"),
+            ..search
+        };
+        let one = dir.path().join("one/a/x.mov");
+        let (user, _) = search.of("D:/film/a/x.mov");
+        assert_eq!(user, [one]);
     }
 
     /// Of several places the likeliest with a file of the length counts; without a length only a
@@ -494,7 +508,7 @@ mod tests {
         // What was found while this one was looked for counts from the next question on.
         let late = || find_in("/three.aep", r"film\late.mov", 4);
         assert_eq!((late(), late()), (None, Some("A/film/late.mov".into())));
-        remember_in(&list);
+        remember_in(&list, |_| true);
         assert_eq!(find("moved.mov", 4), None);
         assert_eq!(find("moved.mov", 4), Some("C/film/moved.mov".into()));
     }
