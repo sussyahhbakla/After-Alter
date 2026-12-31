@@ -194,6 +194,30 @@ pub fn see_through(ctx: &egui::Context, id: egui::Id) -> bool {
         .unwrap_or(false)
 }
 
+/// The area of the workbench's notices: they ask for nothing.
+pub(crate) fn notice_id() -> egui::Id {
+    egui::Id::new("bae-status-notice")
+}
+
+/// Where a menu, a list or a dialog is open in this window, over its panels. `menu`: one of the
+/// menu bar is.
+pub fn open_over_panels(ctx: &egui::Context, menu: bool) -> Vec<egui::Rect> {
+    // (A floating panel's own dialog is in the window of that.)
+    let window = crate::dialog::open_in(ctx).first().copied();
+    let dialog = modal_open(ctx) && window.is_none_or(|w| w == egui::ViewportId::ROOT);
+    if !menu && !dialog && !egui::Popup::is_any_open(ctx) {
+        return Vec::new();
+    }
+    let areas: Vec<_> = ctx.memory(|m| {
+        let seen = m.areas().visible_layer_ids().into_iter();
+        let over = seen.filter(|l| l.order == egui::Order::Foreground && l.id != notice_id());
+        over.filter_map(|l| Some((l.id, m.area_rect(l.id)?)))
+            .collect()
+    });
+    let seen = areas.into_iter().filter(|(id, _)| !see_through(ctx, *id));
+    seen.map(|(_, area)| area).collect()
+}
+
 /// Creates panel instances of one kind.
 pub type PanelFactory = dyn Fn(&PanelSpawn<'_>) -> Box<dyn Panel> + Send + Sync;
 
@@ -493,6 +517,74 @@ mod tests {
         fn save_state(&self) -> Option<serde_json::Value> {
             Some(self.0.into())
         }
+    }
+
+    /// A floating panel gives way to a list and to a dialog, not to a notice or to what keeps
+    /// clicks from the panels under the dialog.
+    #[test]
+    fn what_is_open_over_the_panels() {
+        use egui::{Area, Id, Order, Popup, Pos2, Rect, vec2};
+        let ctx = crate::testing::ctx_with_fonts();
+        let screen = Rect::from_min_size(Pos2::ZERO, vec2(800.0, 600.0));
+        let corner = egui::pos2(100.0, 50.0);
+        let shown = |list: bool, dialog: bool| {
+            let mut open = Vec::new();
+            for _ in 0..3 {
+                let input = egui::RawInput {
+                    screen_rect: Some(screen),
+                    ..Default::default()
+                };
+                let mut output = ctx.run_ui(input, |ui| {
+                    let ctx = ui.ctx();
+                    set_modal_open(ctx, dialog);
+                    let notice = Area::new(notice_id()).order(Order::Foreground);
+                    notice.show(ctx, |ui| ui.label("A plug-in could not be loaded"));
+                    Popup::new(Id::new("list"), ctx.clone(), corner, ui.layer_id())
+                        .open_memory(Some(egui::SetOpenCommand::Bool(list)))
+                        .show(|ui| ui.label("Normal"));
+                    if dialog {
+                        crate::dialog::window(ctx, Id::new("dialog"), "Dialog", |ui| {
+                            ui.label("Name")
+                        });
+                    }
+                    open = open_over_panels(ctx, false);
+                });
+                output.textures_delta.clear();
+            }
+            open
+        };
+        assert_eq!(shown(false, false), []);
+        let list = shown(true, false);
+        assert_eq!(list.len(), 1, "{list:?}");
+        assert!(list[0].min.distance(corner) < 5.0 && list[0].height() < 100.0);
+        let dialog = shown(false, true);
+        assert_eq!(dialog.len(), 1, "{dialog:?}");
+        assert!(dialog[0].contains(screen.center()) && dialog[0].height() < 300.0);
+    }
+
+    /// The dialog of a floating panel is in the window of that: nothing the main window has to
+    /// say then makes the panel give way.
+    #[test]
+    fn a_floating_panels_own_dialog_is_not_over_the_panels() {
+        use egui::{Area, Id, Order};
+        let ctx = crate::testing::ctx_with_fonts();
+        let mut open = Vec::new();
+        for _ in 0..3 {
+            let main = |ui: &mut egui::Ui| {
+                set_modal_open(ui.ctx(), true);
+                let hint = Area::new(Id::new("hint")).order(Order::Foreground);
+                hint.show(ui.ctx(), |ui| ui.label("This is the Timeline"));
+            };
+            crate::testing::pass_with_panel(&ctx, Default::default(), main, |ui| {
+                crate::dialog::window(ui.ctx(), Id::new("marker"), "Marker", |ui| {
+                    ui.label("Comment")
+                });
+            });
+            let look = |ui: &mut egui::Ui| open = open_over_panels(ui.ctx(), false);
+            let mut out = ctx.run_ui(Default::default(), look);
+            out.textures_delta.clear();
+        }
+        assert_eq!(open, []);
     }
 
     /// What `f` asks for of a panel.

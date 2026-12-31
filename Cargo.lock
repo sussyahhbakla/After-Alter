@@ -1285,6 +1285,7 @@ dependencies = [
  "windows-core 0.62.2",
  "winit",
  "wry",
+ "x11rb",
  "zip",
 ]
 

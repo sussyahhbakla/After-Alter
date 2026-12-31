@@ -869,7 +869,7 @@ impl Workbench {
         } else {
             // Without a strip, what the host shows (a notice) floats at the
             // lower left above the panels.
-            egui::Area::new(egui::Id::new("bae-status-notice"))
+            egui::Area::new(crate::panel::notice_id())
                 .order(egui::Order::Foreground)
                 .interactable(self.notice_clickable)
                 .pivot(egui::Align2::LEFT_BOTTOM)
@@ -1986,7 +1986,7 @@ mod tests {
             time,
             ..Default::default()
         };
-        crate::keymap::note_presses(ctx, &input.events);
+        crate::keymap::note_presses(ctx, &input);
         let mut out = Vec::new();
         let mut full = ctx.run_ui(input, |ui| out = wb.ui(ui, &cx, |_| {}));
         full.textures_delta.clear();

@@ -1023,6 +1023,11 @@ pub fn apply(ctx: &Context) {
         // appearance; egui would hand it back to the system's on the first
         // pass (a dark title bar over Light on a dark-mode Mac).
         o.sync_window_theme = false;
+        // egui has keys of its own, beside BAE's: Ctrl+Q closed the floating
+        // panel with the keyboard for good, Ctrl+= made the whole interface
+        // larger when the viewer was to be zoomed.
+        o.quit_shortcuts.clear();
+        o.zoom_with_keyboard = false;
     });
     ctx.all_styles_mut(|style| {
         style.text_styles = [
