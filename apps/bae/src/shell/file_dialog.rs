@@ -29,10 +29,12 @@ use winit::window::Window;
 use x11rb::connection::Connection as _;
 use x11rb::protocol::xproto::{
     AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux,
-    ConnectionExt as _, CreateGCAux, EventMask, PropMode,
+    ConnectionExt as _, CreateGCAux, EventMask, PropMode, Rectangle,
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
+
+use bae_ui::theme::color::PANEL;
 
 use crate::i18n::tr;
 
@@ -655,12 +657,22 @@ struct Open {
     server: Option<Server>,
     /// What each of BAE's windows takes part in, to be told again.
     protocols: Vec<(u32, Vec<u32>)>,
+    pictures: Vec<Picture>,
     /// The windows there were before the dialog.
     before: Vec<u32>,
     /// The dialog's process and its window, once that is there.
     dialog: Cell<Option<(u32, u32)>>,
     /// The window that had the keyboard when it was looked last.
     active: Cell<u32>,
+}
+
+/// What a window of BAE's shows where it has to be drawn again: BAE paints nothing while a dialog
+/// is open, and one that was minimised or made larger came back empty.
+struct Picture {
+    window: u32,
+    /// As large as the window can get. (The server puts one that is smaller there side by side.)
+    picture: u32,
+    pen: u32,
 }
 
 /// The X server, asked about the window `owner` of BAE's.
@@ -678,13 +690,14 @@ impl Open {
     fn over(owner: Option<&Owner>) -> Self {
         let server = owner.and_then(|owner| Server::reached(owner.clone()));
         let mut protocols = Vec::new();
+        let mut pictures = Vec::new();
         for (server, window) in server.iter().flat_map(|s| s.windows().map(move |w| (s, w))) {
             let all = server.numbers(window, server.atoms.WM_PROTOCOLS);
             let ping = server.atoms._NET_WM_PING;
             if all.contains(&ping) {
                 let others: Vec<_> = all.iter().copied().filter(|p| *p != ping).collect();
                 server.set_protocols(window, &others);
-                server.keep_picture(window);
+                pictures.extend(server.picture_for(window));
                 protocols.push((window, all));
             }
         }
@@ -692,6 +705,7 @@ impl Open {
             before: server.iter().flat_map(Server::all_windows).collect(),
             server,
             protocols,
+            pictures,
             dialog: Cell::default(),
             active: Cell::default(),
         }
@@ -719,6 +733,11 @@ impl Open {
         if let Some(dialog) = dialog {
             server.tie(dialog);
             server.center(dialog);
+            // (What BAE painted last may have come only after the first time: that was still with
+            // the menu that the dialog was chosen from.)
+            for picture in &self.pictures {
+                server.take(picture);
+            }
             self.dialog.set(Some((process, dialog)));
         }
         dialog.is_some()
@@ -852,23 +871,42 @@ impl Server {
         self.set(window, self.atoms.WM_PROTOCOLS, AtomEnum::ATOM, protocols);
     }
 
-    /// Has `window` come back with the picture it has now if it is minimised: BAE paints none while
-    /// a dialog is open, and it came back empty.
-    fn keep_picture(&self, window: u32) -> Option<()> {
+    /// Has `window` keep the picture it has now.
+    fn picture_for(&self, window: u32) -> Option<Picture> {
         let x11 = &self.connection;
         let now = x11.get_geometry(window).ok()?.reply().ok()?;
-        let (width, height) = (now.width, now.height);
+        let [width, height] = largest([now.width, now.height], &self.owner.screens);
         let (picture, pen) = (x11.generate_id().ok()?, x11.generate_id().ok()?);
-        let quiet = CreateGCAux::new().graphics_exposures(0);
         x11.create_pixmap(now.depth, picture, window, width, height)
             .ok()?;
+        let empty = u32::from_be_bytes(PANEL.to_array()).rotate_right(8);
+        let quiet = CreateGCAux::new().graphics_exposures(0).foreground(empty);
         x11.create_gc(pen, picture, &quiet).ok()?;
-        x11.copy_area(window, picture, pen, 0, 0, 0, 0, width, height)
+        let all = Rectangle {
+            width,
+            height,
+            ..Default::default()
+        };
+        x11.poly_fill_rectangle(picture, pen, &[all]).ok()?;
+        // (Both go with the connection.)
+        let picture = Picture {
+            window,
+            picture,
+            pen,
+        };
+        self.take(&picture)?;
+        Some(picture)
+    }
+
+    /// Takes the `picture` again. (Without a compositor what lies behind another window stays as it
+    /// was in it.)
+    fn take(&self, picture: &Picture) -> Option<()> {
+        let x11 = &self.connection;
+        let (window, to) = (picture.window, picture.picture);
+        let now = x11.get_geometry(window).ok()?.reply().ok()?;
+        x11.copy_area(window, to, picture.pen, 0, 0, 0, 0, now.width, now.height)
             .ok()?;
-        self.set_background(window, picture);
-        // (The window has it now.)
-        x11.free_gc(pen).ok()?;
-        x11.free_pixmap(picture).ok()?;
+        self.set_background(window, to);
         Some(())
     }
 
@@ -887,6 +925,15 @@ impl Server {
             tracing::debug!("the X server refuses: {error}");
         }
     }
+}
+
+/// The size of a window that is so large `now`, or of one on any of the screens.
+fn largest(now: [u16; 2], screens: &[Area]) -> [u16; 2] {
+    let of_screens = |axis: usize| {
+        let sizes = screens.iter().map(move |screen| screen[axis].len());
+        sizes.filter_map(|size| u16::try_from(size).ok())
+    };
+    [0, 1].map(|axis| of_screens(axis).fold(now[axis], u16::max))
 }
 
 fn area((left, top): (i32, i32), (width, height): (u32, u32)) -> Area {
@@ -1314,6 +1361,17 @@ mod tests {
         ] {
             assert_eq!(folder_of(&films.join(chosen), wanted), next, "{chosen}");
         }
+    }
+
+    /// A window of BAE's is made larger while a dialog is open: what the server puts there is
+    /// BAE's last picture once, not side by side.
+    #[test]
+    fn the_picture_that_is_kept_is_as_large_as_a_window_can_get() {
+        let screens = [area((0, 0), (1600, 1000)), area((1600, 100), (1080, 1920))];
+        assert_eq!(largest([1200, 700], &screens), [1600, 1920]);
+        // One that is larger than the screens, or whose screens nobody knows, has its own size.
+        assert_eq!(largest([3000, 700], &screens), [3000, 1920]);
+        assert_eq!(largest([1200, 700], &[]), [1200, 700]);
     }
 
     /// Whose window it is counts first, and then only a new one: a plug-in's may be there already
