@@ -434,6 +434,7 @@ mod tests {
             ("A/DCIM/100CANON/MVI_0001.MP4", "1234"),
             ("A/DCIM/100CANON/MVI_0002.MP4", "1234"),
             ("C/film/moved.mov", "1234"),
+            ("A/film/seq/a_0001.png", "1"),
         ];
         let disks = disks(&files);
         let dir = disks.path();
@@ -482,6 +483,12 @@ mod tests {
         // The length goes before that. From then on it can be either disk.
         assert_eq!(find("twice.mov", 2), Some("B/film/twice.mov".into()));
         assert_eq!(find("twice.mov", 5), None);
+        // A sequence, of which no length is known, if there is one only. (Every card has these.)
+        assert!(find_in("/four.aep", r"film\twice.mov", 0).is_none());
+        assert!(find_in("/four.aep", r"DCIM\100CANON\MVI_0001.MP4", 0).is_some());
+        assert_eq!(find_in("/four.aep", r"film\changed.mov", 4), None);
+        assert!(find_in("/four.aep", r"film\seq\a_0001.png", 0).is_some());
+        assert!(find_in("/four.aep", r"film\changed.mov", 4).is_some());
         // What was found while this one was looked for counts from the next question on.
         let late = || find_in("/three.aep", r"film\late.mov", 4);
         assert_eq!((late(), late()), (None, Some("A/film/late.mov".into())));
