@@ -196,8 +196,19 @@ impl Reader {
             let vt = false;
             let decoder = if name == "av1" {
                 self.hardware = vt;
-                let name = if vt { c"av1" } else { c"libdav1d" };
-                (api.avcodec_find_decoder_by_name)(name.as_ptr())
+                // (An FFmpeg of the system can be built without dav1d.)
+                let names = if vt {
+                    &[c"av1"][..]
+                } else {
+                    &[c"libdav1d", c"libaom-av1"]
+                };
+                let found = names
+                    .iter()
+                    .map(|n| (api.avcodec_find_decoder_by_name)(n.as_ptr()));
+                found
+                    .into_iter()
+                    .find(|d| !d.is_null())
+                    .unwrap_or(null_mut())
             } else {
                 (api.avcodec_find_decoder)(p.id)
             };
