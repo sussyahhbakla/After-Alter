@@ -183,6 +183,8 @@ enum State {
         items: Vec<Item>,
         since: Instant,
         viewport: ViewportId,
+        /// The pass of `viewport` in which its popup was last there.
+        asked: u64,
     },
     /// Handed back when the menu closed: `at` then, and the passes `viewport`
     /// had completed by then.
@@ -304,11 +306,14 @@ pub fn instead_of_popup(
     items: impl FnOnce() -> Vec<Item>,
 ) -> Outcome {
     // (Where the shell has no system menus the popup is drawn all the same, and scrolls.)
-    if !in_os_window(ui.ctx()) || !shell_shows_them(ui.ctx()) {
+    if !in_os_window(ui.ctx()) || shown_where(ui.ctx()).is_none() {
         return Outcome::Draw;
     }
-    let fits = |ui: &Ui, items: &[Item]| fits(ui.ctx(), menu_size(ui, items));
-    unless(ui, owner, at, items, fits)
+    unless(ui, owner, at, items, items_fit)
+}
+
+fn items_fit(ui: &Ui, items: &[Item]) -> bool {
+    fits(ui.ctx(), menu_size(ui, items))
 }
 
 /// Shows `items` as a system menu unless they are `drawn`.
@@ -326,7 +331,21 @@ fn unless(
     let id = state_id(owner);
     let state = ctx.data_mut(|d| d.get_temp::<State>(id));
     let outcome = match state {
-        Some(State::Waiting { since, .. }) if now - since < STALE_WAIT => Outcome::Waiting,
+        Some(State::Waiting {
+            items,
+            since,
+            viewport,
+            ..
+        }) if now - since < STALE_WAIT => {
+            let state = State::Waiting {
+                items,
+                since,
+                viewport,
+                asked: pass_now,
+            };
+            ctx.data_mut(|d| d.insert_temp(id, state));
+            Outcome::Waiting
+        }
         Some(State::Chosen { chosen, at, pass }) if fresh(at, pass) => Outcome::Chosen(chosen),
         Some(State::Dismissed { at, pass }) if fresh(at, pass) => Outcome::Dismissed,
         // None, or a stale one: start afresh.
@@ -352,6 +371,7 @@ fn unless(
                         items,
                         since: now,
                         viewport,
+                        asked: pass_now,
                     },
                 );
             });
@@ -379,25 +399,42 @@ fn set_hidden(ui: &Ui, hidden: bool) {
     ui.ctx().set_transform_layer(ui.layer_id(), shift);
 }
 
-fn everywhere_id() -> Id {
-    Id::new("bae.native_menu.everywhere")
+/// Which windows the shell shows system menus in.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Where {
+    Everywhere,
+    InFloatingWindows,
+}
+
+fn where_id() -> Id {
+    Id::new("bae.native_menu.where")
 }
 
 /// The shell: it shows system menus, in its main window as well ([`menu`]).
 pub fn shown_everywhere(ctx: &Context) {
-    ctx.data_mut(|d| d.insert_temp(everywhere_id(), true));
+    ctx.data_mut(|d| d.insert_temp(where_id(), Where::Everywhere));
 }
 
-fn shell_shows_them(ctx: &Context) -> bool {
-    ctx.data(|d| d.get_temp::<bool>(everywhere_id())) == Some(true)
+/// The shell: it shows menus for what does not fit in a floating window, and none in its main
+/// window (X11, where they are BAE's own: [`crate::menu_bar::windows`]).
+pub fn shown_in_floating_windows(ctx: &Context) {
+    ctx.data_mut(|d| d.insert_temp(where_id(), Where::InFloatingWindows));
+}
+
+fn shown_where(ctx: &Context) -> Option<Where> {
+    ctx.data(|d| d.get_temp::<Where>(where_id()))
 }
 
 /// In an open popup's contents: `items` as a system menu at `at`, in every window; the path of
 /// the line that was chosen. They are drawn where no shell shows them (without a window).
 pub fn menu(ui: &mut Ui, at: Pos2, items: Vec<Item>) -> Option<Vec<usize>> {
-    let shown = shell_shows_them(ui.ctx());
     let lines = || items.clone();
-    match unless(ui, ui.id(), at, lines, |_, _| !shown) {
+    let drawn = |ui: &Ui, items: &[Item]| match shown_where(ui.ctx()) {
+        Some(Where::Everywhere) => false,
+        Some(Where::InFloatingWindows) => !in_os_window(ui.ctx()) || items_fit(ui, items),
+        None => true,
+    };
+    match unless(ui, ui.id(), at, lines, drawn) {
         Outcome::Draw => scroll_within_window(ui, |ui| draw(ui, &items, &mut Vec::new())),
         Outcome::Waiting => None,
         Outcome::Dismissed => {
@@ -494,6 +531,25 @@ pub fn deliver(ctx: &Context, owner: Id, path: Option<Vec<usize>>) {
         None => State::Dismissed { at: now, pass },
     };
     ctx.data_mut(|d| d.insert_temp(id, state));
+}
+
+/// The shell: whether the popup of `owner` still waits for the menu that is shown for it. It may
+/// be gone, with its panel; it starts afresh then when it opens again.
+pub fn is_waiting(ctx: &Context, owner: Id) -> bool {
+    let id = state_id(owner);
+    let Some(State::Waiting {
+        viewport, asked, ..
+    }) = ctx.data_mut(|d| d.get_temp::<State>(id))
+    else {
+        return false;
+    };
+    // (None at all: the window is gone.)
+    let passes = ctx.cumulative_pass_nr_for(viewport);
+    let there = passes > 0 && passes <= asked + 1;
+    if !there {
+        ctx.data_mut(|d| d.remove::<State>(id));
+    }
+    there
 }
 
 /// The line at `path` of `items`, if it is one that can be chosen.
