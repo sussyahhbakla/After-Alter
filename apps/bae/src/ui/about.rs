@@ -65,7 +65,11 @@ const ICON_SIZE: f32 = 84.0;
 const CARD: egui::Vec2 = vec2(168.0, 52.0);
 /// Between the cards.
 const GAP: f32 = 8.0;
-const HOW_TO_REPORT: &str = "Opens GitHub with BAE's version, the system and the graphics card filled in. Nothing is sent before you submit it there.";
+const HOW_TO_REPORT: &str = if links::TAKES_REPORTS {
+    "Opens GitHub with BAE's version, the system and the graphics card filled in. Nothing is sent before you submit it there."
+} else {
+    "Shows BAE's version, the system, the graphics card and what went wrong lately, for you to copy. Nothing is sent."
+};
 /// The systems this BAE is published for.
 const SYSTEMS: &str = match cfg!(target_os = "linux") {
     true => "Linux",
@@ -109,7 +113,11 @@ pub const ZH: &[(&str, &str)] = &[
     ("Open Log Folder", "打开日志文件夹"),
     (
         HOW_TO_REPORT,
-        "会打开 GitHub，填好 BAE 版本、系统和显卡，其余的你来写。在那边点提交之前，什么都不会发出去。",
+        if links::TAKES_REPORTS {
+            "会打开 GitHub，填好 BAE 版本、系统和显卡，其余的你来写。在那边点提交之前，什么都不会发出去。"
+        } else {
+            "会显示 BAE 版本、系统、显卡和最近出的问题，供你复制。什么都不会发出去。"
+        },
     ),
     ("Video Introduction (in Chinese)", "视频介绍"),
     ("QQ Group", "QQ 群"),
