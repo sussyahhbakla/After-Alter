@@ -159,7 +159,7 @@ fn a_smeared_frame_gets_its_detail_back() {
             let got = draw(&clip, 2, high(fine), PLAIN);
             assert!(nearer(&clip[2], &got, &truth, 24) > better);
             assert!(
-                nearer(&clip[2], &got, &truth, 0) > better * 0.6,
+                nearer(&clip[2], &got, &truth, 0) > better * 0.9,
                 "with its rim"
             );
             assert!(apart(&got, &truth, 24) < off * best, "{what}: misplaced");
@@ -170,6 +170,33 @@ fn a_smeared_frame_gets_its_detail_back() {
             );
             assert!(got.data.iter().all(|c| c[3] == 1.));
         }
+    }
+}
+
+/// A tripod that is hit: the frames beside show all of this one, and up to its edges it is
+/// mended, although a part of what was smeared over them came from beyond.
+#[test]
+fn up_to_the_edges() {
+    if context().is_none() {
+        return;
+    }
+    let shot = |jolt| scene().shot(SIZE, way(Camera::at(0., 0.), jolt), nothing);
+    let truth = shot(([0.; 2], 0.));
+    let rim = |p: &Pixels| {
+        let [all, inner] = [0, 16].map(|edge| {
+            let area = truth.rect.inflate(-edge).area() as f32;
+            (apart(p, &truth, edge).powi(2) * area, area)
+        });
+        ((all.0 - inner.0) / (all.1 - inner.1)).sqrt()
+    };
+    for (what, jolt, better) in [("large", LARGE, 4.5), ("middle", MIDDLE, 9.)] {
+        let mut clip = vec![truth.clone(); 5];
+        clip[2] = shot(jolt);
+        let got = draw(&clip, 2, vec![], PLAIN);
+        let [before, after] = [&clip[2], &got].map(rim);
+        let times = before / after;
+        eprintln!("{what}, its rim: {before:.4} -> {after:.4}: 1/{times:.1}");
+        assert!(times > better, "{what}: the rim stays smeared");
     }
 }
 
