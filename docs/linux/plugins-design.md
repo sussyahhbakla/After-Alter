@@ -105,6 +105,8 @@ the runner is older than its sources. Code that only the runner has is tested in
 - The services inherit the stderr of the program that started them: it stays open about a second after the runner has gone.
   Never wait for its end. stdout ends with the runner.
 - Whether an input from Linux has ended is only told by reading it: `PeekNamedPipe` fails on it all the time.
+- It maps a part of a program only if that begins at a whole page of the file, and else reads it into every process anew.
+  So the runner is linked with pages of 4096 bytes in its file: ten MB for each more runner instead of 36.
 - `ucrtbase.dll` is loaded before the runner begins and has the original stdout: see `gnu::redirect` in `bae-ipc`.
 - Without a display no window can be made and there is no OpenGL; and a prefix whose first program had none gives later
   ones none either, as long as its server runs.
