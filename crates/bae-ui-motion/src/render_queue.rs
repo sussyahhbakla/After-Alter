@@ -4620,6 +4620,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "在 Linux 上导出的 HEVC 不带 Alpha 通道。请选 ProRes 4444，或者不要 Alpha 通道。",
     ),
     (
+        "FFmpeg stopped answering, so the movie could not be finished. Render it again.",
+        "FFmpeg 没有响应了，影片没能写完。请重新渲染。",
+    ),
+    (
         "The system H.264 encoder is unavailable.",
         "系统 H.264 编码器不可用。",
     ),

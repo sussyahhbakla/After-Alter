@@ -29,6 +29,8 @@ pub enum Codec {
     ProRes422Hq,
     /// A camera's tape: PAL with 576 lines, NTSC with 480.
     Dv,
+    /// What else `ffmpeg` is told.
+    Told(&'static [&'static str]),
 }
 
 /// How many descriptions the pictures of a movie have. (The movie box is the
@@ -107,6 +109,9 @@ pub fn write_movie_with(
             command.args(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]);
             command.args(["-shortest", "-c:v", "dvvideo", "-pix_fmt"]);
             command.arg(if height == 576 { "yuv420p" } else { "yuv411p" });
+        }
+        Codec::Told(options) => {
+            command.args(options);
         }
     }
     let mut running = command.arg(path).stdin(Stdio::piped()).spawn().unwrap();
