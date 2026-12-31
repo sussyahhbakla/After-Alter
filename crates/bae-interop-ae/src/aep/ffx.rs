@@ -10,8 +10,9 @@
 //! What applying one does (AE 26.2.1, each case saved and applied there): an
 //! item of a list (an effect, a mask, a shape, a text animator, a style) is
 //! added at its end; a part of such an item saved without it (Mask Opacity, a
-//! shape's Fill) comes in a new one, all parts of the same index in the same
-//! one; a list saved whole replaces the layer's ([`Ffx::replaces`]).
+//! shape's Fill, one property of an effect) comes in a new one, all parts of
+//! the same index in the same one; a list saved whole replaces the layer's
+//! ([`Ffx::replaces`]).
 //!
 //! Read: effects (values, keys, expressions; pseudo effects with their
 //! definitions), the layer's properties (Transform, Source Text, text
@@ -27,10 +28,10 @@ use bae_model::layer_styles;
 use bae_model::{AttrMap, AttrSpec, EffectDef, PrimSpec, PrimTree, PrimType, Value};
 
 use super::{
-    Chunk, Clock, Effects, Fields, LAYER_STYLES, LayerFlags, LayerInfo, PARAM_COLOR,
-    PERCENT_AS_FRACTION, PropContext, ReportItem, UNLINKED, hidden, items, mask, masks,
-    param_types, pard, parse_chunks, raw_prop, reshape, shape_contents, shape_item, source_text,
-    text_animator, text_animators,
+    Chunk, Clock, Effects, Fields, LAYER_STYLES, LayerFlags, LayerInfo, PARAM_COLOR, PARAM_LAYER,
+    PARAM_PATH, PARAM_POINT, PARAM_POINT_3D, PARAM_SCALARS, PERCENT_AS_FRACTION, PropContext,
+    ReportItem, UNLINKED, hidden, items, mask, masks, param_types, pard, parse_chunks, raw_prop,
+    reshape, shape_contents, shape_item, source_text, text_animator, text_animators,
 };
 use crate::Error;
 use crate::names::{self, Segment};
@@ -129,9 +130,10 @@ pub struct FfxStyle {
     pub values: AttrMap,
 }
 
+const EFFECTS: &str = "ADBE Effect Parade";
 /// The lists of a layer: the folder BAE has each in, and its group's path.
 const LISTS: [(&str, &[&str]); 5] = [
-    ("effects", &["ADBE Effect Parade"]),
+    ("effects", &[EFFECTS]),
     ("masks", &["ADBE Mask Parade"]),
     ("contents", &["ADBE Root Vectors Group"]),
     (
@@ -144,8 +146,25 @@ const LISTS: [(&str, &[&str]); 5] = [
 /// How many steps of `path` lead to the item of a list the part is in, when
 /// the preset has only a part of that item.
 fn item_of(path: &[&str]) -> Option<usize> {
-    let (_, list) = LISTS[1..].iter().find(|(_, l)| path.starts_with(l))?;
+    let (_, list) = LISTS.iter().find(|(_, l)| path.starts_with(l))?;
     (path.len() > list.len() + 1).then_some(list.len() + 1)
+}
+
+/// The type of an effect's parameter by its stream alone: a preset saved from
+/// single parameters does not have the effect's table of them.
+fn type_of(stream: &Chunk<'_>) -> u8 {
+    if stream.child(b"tdpi").is_some() {
+        return PARAM_LAYER;
+    }
+    if stream.child(b"tdli").is_some() {
+        return PARAM_PATH;
+    }
+    match raw_prop(stream).dims() {
+        2 => PARAM_POINT,
+        3 => PARAM_POINT_3D,
+        4 => PARAM_COLOR,
+        _ => PARAM_SCALARS[0],
+    }
 }
 
 const TRANSFORM: &str = "ADBE Transform Group";
@@ -384,6 +403,15 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
     for (part, _) in &parts {
         param_types(std::slice::from_ref(*part), &mut types);
     }
+    for ((path, _), (part, _)) in targets.iter().zip(&parts) {
+        if let [list, _, .., param] = &path[..]
+            && list.match_name() == EFFECTS
+            && part.is_list(b"tdbs")
+        {
+            let kind = types.entry(param.match_name());
+            kind.or_insert_with(|| type_of(part));
+        }
+    }
     let mut parts = targets.iter().zip(parts).peekable();
     // The Layer Styles, put together from the parts that have some of them.
     let mut styles = Chunk::group();
@@ -418,6 +446,14 @@ pub fn read_ffx(bytes: &[u8]) -> Result<Ffx, Error> {
                 parts.next_if(|((p, _), _)| p.len() > own && p[..own] == path[..own])
             {
                 item.put(&path[own..], part.0);
+            }
+            // (Its own matchName for a name: nobody renamed it.)
+            if at[0] == EFFECTS {
+                let name = Chunk::leaf(b"fnam", path[own - 1].name);
+                let mut effect = Chunk::group();
+                effect.list = Some(*b"sspc");
+                effect.children = vec![name, std::mem::replace(&mut item, Chunk::group())];
+                item = effect;
             }
             let item = (&item, &[][..]);
             read_part(&mut out, &at[..own], "", item, &types, &cx, &mut report)
@@ -1056,6 +1092,53 @@ mod tests {
         let read = read_ffx(&preset(&[(path, "Lyrical Path ")], &[mask])).unwrap();
         let name = &read.contents[0].tree.spec.attrs["name"].value;
         assert_eq!(*name, Some(Value::String("Lyrical Path ".into())));
+    }
+
+    /// Single properties of an effect, saved without the effect: a new one of
+    /// it has them, all of one index in one.
+    #[test]
+    fn single_properties_of_an_effect_come_in_a_new_one() {
+        const SWEEP: &str = "CC Light Sweep#0";
+        let bytes = preset(
+            &[
+                (&[EFFECTS, SWEEP, "CC Light Sweep-0001#1"], "Center"),
+                (&[EFFECTS, SWEEP, "CC Light Sweep-0002#2"], "Direction"),
+                (&[EFFECTS, SWEEP, "CC Light Sweep-0008#8"], "Light Color"),
+                (&[EFFECTS, "ADBE Fill#1", "ADBE Fill-0005#5"], "Opacity"),
+            ],
+            &[
+                tdbs_of(&[0.25, 0.5], Some("loopOut()")),
+                tdbs(30.0, None),
+                tdbs_of(&[255.0, 255.0, 0.0, 51.0], None),
+                tdbs(0.5, None),
+            ],
+        );
+        let ffx = read_ffx(&bytes).unwrap();
+        assert!(ffx.skipped.is_empty() && ffx.properties.is_empty() && ffx.replaces.is_empty());
+        let [sweep, fill] = &ffx.effects[..] else {
+            panic!("{:?}", ffx.effects);
+        };
+        assert_eq!(
+            (&*sweep.match_name, sweep.enabled),
+            ("CC Light Sweep", true)
+        );
+        // Named like a new one, not after a property.
+        assert_eq!(
+            (&*sweep.name, &*sweep.default_name),
+            ("CC Light Sweep", "CC Light Sweep")
+        );
+        let value = |attr: &str| sweep.params[attr].value.clone();
+        // A fraction of the layer, as in an effect saved whole.
+        assert_eq!(value("param:0001"), Some(Value::Vec2([0.25, 0.5])));
+        let center = sweep.params["param:0001"].expression.as_ref().unwrap();
+        assert_eq!(center.source, "loopOut()");
+        assert_eq!(value("param:0002"), Some(Value::Float(30.0)));
+        let Some(Value::Color(color)) = value("param:0008") else {
+            panic!("{:?}", value("param:0008"));
+        };
+        assert_eq!(color, [1.0, 0.0, 0.2, 1.0]);
+        assert_eq!(fill.match_name, "ADBE Fill");
+        assert_eq!(fill.params["param:0005"].value, Some(Value::Float(0.5)));
     }
 
     /// What the preset is for is read from its first bytes.
