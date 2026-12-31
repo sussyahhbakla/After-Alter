@@ -54,11 +54,11 @@ cargo xtask bench                        # 性能基准入口（criterion）
 | `BAE_LOG=info,bae::pace=debug` | 查“播放卡在第几帧”：每个迟到的帧一行（第几帧、时间码、隔了多少毫秒、画了多久、等素材多久、窗口最长多久没刷新），停止播放时一行列出全部间隔 |
 | `BAE_HOME` | 把配置、数据、缓存、日志、插件目录都放到这一个目录下（便携模式、测试） |
 | `BAE_GPU_BACKEND` | 指定图形后端：`metal`、`dx12` 或 `vulkan`（`vulkan` 需要用 `--features bae-gpu/vulkan` 构建） |
-| `BAE_GPU_ADAPTER` | 只用名字里包含这段文字的显卡（不区分大小写）；`software` 表示软件光栅器（WARP 等） |
+| `BAE_GPU_ADAPTER` | 只用名字里包含这段文字的显卡（不区分大小写）；两张同名的，写插在哪里（`0000:02:00.0`，`bae gpu-info` 列出来的那种）；`software` 表示软件光栅器（WARP 等） |
 | `BAE_GPU_POWER` | 显卡偏好：`high`（独显，默认）或 `low`（集显） |
 | `BAE_GPU_VALIDATION` | `1` 打开、`0` 关闭图形 API 校验层（Metal 校验层 / D3D12 调试层）；debug 构建默认打开 |
-| `BAE_GPU_MEMORY` | 把显卡当成只有这么多显存（MiB），用来在大显卡上试小显卡，比如 `2007` 就像 MX150。只会当小，不会当大；不到 3.5 GB 时走小显卡的做法（`bae_gpu::small_card`） |
-| `BAE_LOG=info,bae::gpu_memory=debug` | 每两秒列一次显存用在哪（按贴图和缓冲的名字归类，Windows），和 BAE 的上限、额度、借了多少电脑内存 |
+| `BAE_GPU_MEMORY` | 把显卡当成只有这么多显存（MiB），用来在大显卡上试小显卡，比如 `2007` 就像 MX150（Windows 和 Linux）。只会当小，不会当大；不到 3.5 GB 时走小显卡的做法（`bae_gpu::small_card`） |
+| `BAE_LOG=info,bae::gpu_memory=debug` | 每两秒列一次显存用在哪（按贴图和缓冲的名字归类，Windows 和 Linux），和 BAE 的上限、额度、借了多少电脑内存。没有显卡、或者想看别的显卡上会怎样：Linux 上用 `tools/linux/pretend_card` |
 | `BAE_FRAME_MEMORY` | 一帧的图层图最多占多少显存（MiB），超过就分批合成；`off`：从不分批。不设时：显存和系统共用的机器是显存限额的八分之一、最多 512 MiB，独立显卡是限额的八分之一。用来对比速度和排查问题 |
 | `BAE_GPU_EDGES` | 图层边上的取样：`load` 逐格读，`filter` 用显卡自己的取样。不设时软件光栅器逐格读，真显卡用自己的取样；这个变量用来在同一台机器上比较两种 |
 | `BAE_GPU_SIDE` | 一张图一边最多多少像素。Mac 的显卡能到 32768，Windows 上是 16384；设成 `16384`，在 Mac 上就能看到 Windows 上的结果 |

@@ -8,6 +8,12 @@ use std::time::Duration;
 
 use crate::level::Kind;
 
+/// Where the system's textures and buffers get their memory.
+#[cfg(windows)]
+use wgpu_hal::dx12 as driver;
+#[cfg(target_os = "linux")]
+use wgpu_hal::vulkan as driver;
+
 /// Environment variable: BAE takes the graphics card to have so many MiB of memory, of
 /// which other programs have none (never more than there is). To see how it gets on with
 /// a small one.
@@ -32,17 +38,51 @@ pub fn pretended_budget() -> Option<u64> {
 }
 
 /// A graphics card with less memory of its own than this is small: those sold with 2 or 3 GB.
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 const SMALL_CARD: u64 = 7 << 29;
 
 static IS_SMALL: AtomicBool = AtomicBool::new(false);
 
-/// Whether BAE draws on a small graphics card (Windows). All that BAE does otherwise there
-/// asks this first: memory in small blocks from the first texture on, all of the card
+/// Whether BAE draws on a small graphics card (Windows and Linux). All that BAE does otherwise
+/// there asks this first: memory in small blocks from the first texture on, all of the card
 /// counted, caches in proportion, and the computer's memory lent to it. On every other card
 /// nothing of that happens.
 pub fn small_card() -> bool {
     IS_SMALL.load(Ordering::Relaxed)
+}
+
+/// It is a card with memory of its own, on Linux.
+static IS_CARD: AtomicBool = AtomicBool::new(false);
+
+/// Whether what finds no room on the graphics card may go to the computer's memory
+/// ([`OnlyOnTheCard`]): on a [`small_card`], and on Linux on every other, too. There a large
+/// one can be as full: Windows takes memory of programs in the back away for the one in front,
+/// NVIDIA's driver refuses what does not fit beside them.
+pub fn lends() -> bool {
+    if std::env::var_os("XP_NO_LEND").is_some() { return false; } // XP
+    small_card() || IS_CARD.load(Ordering::Relaxed)
+}
+
+/// The card BAE draws on.
+#[cfg(target_os = "linux")]
+static CARD: parking_lot::RwLock<Option<wgpu::Adapter>> = parking_lot::RwLock::new(None);
+
+/// What the card BAE draws on has of memory and how much of it is in use, now, as Vulkan says it;
+/// of graphics without any of their own, what they may have of the computer's. `None` before
+/// there is a device. Takes some microseconds.
+#[cfg(target_os = "linux")]
+pub fn card_memory() -> Option<wgpu_hal::vulkan::CardMemory> {
+    let card = CARD.read().clone()?;
+    // SAFETY: only asks the adapter, which `card` keeps alive, for its numbers.
+    let card = unsafe { card.as_hal::<wgpu::hal::api::Vulkan>() }?;
+    Some(card.card_memory()).filter(|memory| memory.total > 0)
+}
+
+/// Where that card is plugged in, as the system's files have it: `0000:01:00.0`.
+#[cfg(target_os = "linux")]
+pub fn card_address() -> Option<String> {
+    let card = CARD.read().clone()?;
+    Some(card.get_info().device_pci_bus_id).filter(|address| !address.is_empty())
 }
 
 /// Before the device is made on `adapter`: what kind of computer that is ([`crate::level`]).
@@ -50,9 +90,16 @@ pub(crate) fn begin(adapter: &wgpu::Adapter, software: bool) {
     use crate::level::{Machine, on};
     let integrated = adapter.get_info().device_type == wgpu::DeviceType::IntegratedGpu;
     let kind = kind_of(software, integrated, own_memory(adapter));
-    #[cfg(windows)]
-    if is_small(kind) {
+    #[cfg(any(windows, target_os = "linux"))]
+    if is_small(kind) && std::env::var_os("XP_NO_LEND").is_none() { // XP
         be_small();
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let card = matches!(kind, Kind::Card(_)) && std::env::var_os("XP_NO_LEND").is_none(); // XP
+        IS_CARD.store(card, Ordering::Relaxed);
+        // (Until somebody looked at what the computer can spare: the window's own pictures.)
+        lend(if card { 256 << 20 } else { 0 });
     }
     let ram = bae_platform::memory::total_bytes().unwrap_or(0);
     on(Machine { kind, ram });
@@ -74,15 +121,28 @@ fn kind_of(software: bool, integrated: bool, own: u64) -> Kind {
 }
 
 /// Whether that is a [`small_card`].
-#[cfg_attr(not(windows), allow(dead_code))]
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))]
 fn is_small(kind: Kind) -> bool {
     matches!(kind, Kind::Card(own) if own < SMALL_CARD)
 }
 
 /// The memory of its own a graphics card has, where the system tells; 0: none.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn own_memory(_adapter: &wgpu::Adapter) -> u64 {
     0
+}
+
+/// The memory a graphics card has; 0: the driver does not say. (Graphics in the processor name
+/// a part of the computer's.)
+#[cfg(target_os = "linux")]
+fn own_memory(adapter: &wgpu::Adapter) -> u64 {
+    *CARD.write() = Some(adapter.clone());
+    // SAFETY: only asks the adapter for its numbers.
+    if let Some(card) = unsafe { adapter.as_hal::<wgpu::hal::api::Vulkan>() } {
+        tracing::info!(memory = card.memory_in_words(), "graphics memory");
+    }
+    let card = card_memory().map_or(0, |memory| memory.total);
+    card.min(pretended_card().unwrap_or(u64::MAX))
 }
 
 /// The memory of its own a graphics card has; 0: none.
@@ -102,32 +162,32 @@ fn own_memory(adapter: &wgpu::Adapter) -> u64 {
 
 /// (With large blocks BAE had 480 MB of the card as soon as its window was open, and used
 /// 180.)
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 fn be_small() {
     IS_SMALL.store(true, Ordering::Relaxed);
-    crate::small_memory_blocks(true);
+    driver::small_memory_blocks(true);
 }
 
 /// Tests: from now on this process draws on a small card, of which it may have `card` bytes,
 /// with `lent` of the computer's memory besides; software adapters, too.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 pub fn pretend_small_card(card: u64, lent: u64) {
     be_small();
-    wgpu_hal::dx12::budget_at_most(card);
+    driver::budget_at_most(card);
     FIXED.store(true, Ordering::Relaxed);
-    wgpu_hal::dx12::lend(lent);
+    driver::lend(lent);
 }
 
 /// What is lent is said by a test ([`pretend_small_card`]).
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "linux"))]
 static FIXED: AtomicBool = AtomicBool::new(false);
 
-/// A [`small_card`] may have so many bytes of the computer's memory for what finds no room on
-/// it. 0, as from the start: none.
-#[cfg(windows)]
+/// A card that [`lends`] may have so many bytes of the computer's memory for what finds no room
+/// on it. 0, as from the start: none.
+#[cfg(any(windows, target_os = "linux"))]
 pub fn lend(bytes: u64) {
     if !FIXED.load(Ordering::Relaxed) {
-        wgpu_hal::dx12::lend(bytes);
+        driver::lend(bytes);
     }
 }
 
@@ -158,25 +218,27 @@ impl Drop for OnlyOnTheCard {
     }
 }
 
-#[cfg(windows)]
-use wgpu_hal::dx12::only_on_the_card;
-#[cfg(windows)]
-pub use wgpu_hal::dx12::{in_computers_memory, made_in_computers_memory};
+#[cfg(any(windows, target_os = "linux"))]
+use driver::only_on_the_card;
+#[cfg(any(windows, target_os = "linux"))]
+pub use driver::{
+    budget_at_most, in_computers_memory, made_in_computers_memory, small_memory_blocks,
+};
 
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 fn only_on_the_card(_only: bool) -> bool {
     false
 }
 
 /// Bytes of the textures and buffers that are in the computer's memory because the graphics
 /// card had no room for them.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn in_computers_memory() -> u64 {
     0
 }
 
 /// Whether any of what this thread made since the last call went to the computer's memory.
-#[cfg(not(windows))]
+#[cfg(not(any(windows, target_os = "linux")))]
 pub fn made_in_computers_memory() -> bool {
     false
 }
