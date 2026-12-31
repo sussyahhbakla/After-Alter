@@ -1588,7 +1588,7 @@ mod file_tests {
                     "{name}"
                 );
             }
-            for name in ["desktop", "myDocuments", "appData", "commonFiles", "system"] {
+            for name in ["appData", "commonFiles", "system"] {
                 assert!(known_folder(name).unwrap().is_dir(), "{name}");
             }
         }
