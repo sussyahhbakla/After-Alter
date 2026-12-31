@@ -1160,6 +1160,25 @@ fn is_software(info: &wgpu::AdapterInfo) -> bool {
         || info.name.contains("WARP")
 }
 
+/// What `card` is called where one of `all` is chosen ([`AdapterSelection::Named`]): by its
+/// name, and by where it is plugged in as well if another one has the same name.
+pub fn card_name(card: &wgpu::AdapterInfo, all: &[wgpu::AdapterInfo]) -> String {
+    let twin = |other: &wgpu::AdapterInfo| {
+        other.name == card.name && other.device_pci_bus_id != card.device_pci_bus_id
+    };
+    match all.iter().any(twin) {
+        true => name_with_address(card),
+        false => card.name.clone(),
+    }
+}
+
+fn name_with_address(card: &wgpu::AdapterInfo) -> String {
+    match &*card.device_pci_bus_id {
+        "" => card.name.clone(),
+        address => format!("{} ({address})", card.name),
+    }
+}
+
 fn sort_adapters(adapters: &mut [wgpu::Adapter], selection: &AdapterSelection) {
     adapters.sort_by_cached_key(|adapter| {
         let info = adapter.get_info();
@@ -1190,7 +1209,8 @@ pub(crate) fn adapter_rank(info: &wgpu::AdapterInfo, selection: &AdapterSelectio
             (0, low)
         }
         AdapterSelection::Named(name) => {
-            let matches = info.name.to_lowercase().contains(&name.to_lowercase());
+            let whole = name_with_address(info).to_lowercase();
+            let matches = whole.contains(&name.to_lowercase());
             (u8::from(!matches), performance)
         }
         AdapterSelection::Software => (u8::from(info.device_type != T::Cpu), performance),
@@ -1263,6 +1283,45 @@ mod tests {
         assert!(adapter_rank(&integrated, &named) < adapter_rank(&discrete, &named));
         let software = AdapterSelection::Software;
         assert!(adapter_rank(&cpu, &software) < adapter_rank(&discrete, &software));
+    }
+
+    /// Two of the same card are told apart by where they are plugged in.
+    #[test]
+    fn cards_of_one_name_are_told_apart() {
+        let card = |name: &str, address: &str| wgpu::AdapterInfo {
+            device_pci_bus_id: address.into(),
+            ..info(name, wgpu::DeviceType::DiscreteGpu)
+        };
+        let all = [
+            card("Some RTX 3090", "0000:01:00.0"),
+            card("Some RTX 3090", "0000:02:00.0"),
+            card("Some Arc A770", "0000:03:00.0"),
+            // (One the driver does not say it of.)
+            card("Some RTX 3090", ""),
+        ];
+        let names = all.each_ref().map(|card| card_name(card, &all));
+        let expected = [
+            "Some RTX 3090 (0000:01:00.0)",
+            "Some RTX 3090 (0000:02:00.0)",
+            "Some Arc A770",
+            "Some RTX 3090",
+        ];
+        assert_eq!(names, expected);
+        let chosen = |name: &str| {
+            let named = AdapterSelection::Named(name.into());
+            let ranks = all.each_ref().map(|card| adapter_rank(card, &named).0);
+            ranks.map(|rank| rank == 0)
+        };
+        assert_eq!(chosen(&names[0]), [true, false, false, false]);
+        assert_eq!(chosen(&names[1]), [false, true, false, false]);
+        assert_eq!(chosen(&names[2]), [false, false, true, false]);
+        // Chosen while there was only one of them.
+        assert_eq!(chosen("some rtx 3090"), [true, true, false, true]);
+        // The same card, listed twice.
+        assert_eq!(
+            card_name(&all[2], &[all[2].clone(), all[2].clone()]),
+            names[2]
+        );
     }
 
     #[test]

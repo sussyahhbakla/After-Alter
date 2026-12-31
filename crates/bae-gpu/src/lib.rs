@@ -53,9 +53,9 @@ pub use caps::{GpuCapabilities, GpuReport, optional_features};
 pub use context::{
     ADAPTER_ENV, AdapterSelection, BACKEND_ENV, DX12_COMPILER_ENV, DeviceLostInfo,
     DeviceLostSubscription, EDGES_ENV, Faults, GpuContext, GpuContextDescriptor, GpuError,
-    LimitsPreference, POWER_ENV, SIDE_ENV, VALIDATION_ENV, backend_name, device_type_name,
-    dx12_compiler, out_of_memory_errors, parse_backends, primary_backends, simulate_error,
-    simulate_out_of_memory,
+    LimitsPreference, POWER_ENV, SIDE_ENV, VALIDATION_ENV, backend_name, card_name,
+    device_type_name, dx12_compiler, out_of_memory_errors, parse_backends, primary_backends,
+    simulate_error, simulate_out_of_memory,
 };
 #[cfg(target_os = "linux")]
 pub use memory::{LEND_ENV, card_address, card_memory};

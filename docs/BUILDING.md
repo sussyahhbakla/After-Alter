@@ -54,7 +54,7 @@ cargo xtask bench                        # 性能基准入口（criterion）
 | `BAE_LOG=info,bae::pace=debug` | 查“播放卡在第几帧”：每个迟到的帧一行（第几帧、时间码、隔了多少毫秒、画了多久、等素材多久、窗口最长多久没刷新），停止播放时一行列出全部间隔 |
 | `BAE_HOME` | 把配置、数据、缓存、日志、插件目录都放到这一个目录下（便携模式、测试） |
 | `BAE_GPU_BACKEND` | 指定图形后端：`metal`、`dx12` 或 `vulkan`（`vulkan` 需要用 `--features bae-gpu/vulkan` 构建） |
-| `BAE_GPU_ADAPTER` | 只用名字里包含这段文字的显卡（不区分大小写）；`software` 表示软件光栅器（WARP 等） |
+| `BAE_GPU_ADAPTER` | 只用名字里包含这段文字的显卡（不区分大小写）；两张同名的，写插在哪里（`0000:02:00.0`，`bae gpu-info` 列出来的那种）；`software` 表示软件光栅器（WARP 等） |
 | `BAE_GPU_POWER` | 显卡偏好：`high`（独显，默认）或 `low`（集显） |
 | `BAE_GPU_VALIDATION` | `1` 打开、`0` 关闭图形 API 校验层（Metal 校验层 / D3D12 调试层）；debug 构建默认打开 |
 | `BAE_GPU_MEMORY` | 把显卡当成只有这么多显存（MiB），用来在大显卡上试小显卡，比如 `2007` 就像 MX150（Windows 和 Linux）。只会当小，不会当大；不到 3.5 GB 时走小显卡的做法（`bae_gpu::small_card`；Linux 上要加 `BAE_GPU_LEND=1`） |

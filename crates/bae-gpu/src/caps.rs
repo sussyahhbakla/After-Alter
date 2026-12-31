@@ -192,6 +192,8 @@ pub struct AdapterReport {
     pub vendor: u32,
     /// PCI device id.
     pub device: u32,
+    /// Where it is plugged in (`0000:01:00.0`), if the system tells.
+    pub address: String,
     /// Driver name.
     pub driver: String,
     /// Driver version / details.
@@ -208,6 +210,7 @@ impl AdapterReport {
             device_type: device_type_name(info.device_type),
             vendor: info.vendor,
             device: info.device,
+            address: info.device_pci_bus_id.clone(),
             driver: info.driver.clone(),
             driver_info: info.driver_info.clone(),
             selected,
@@ -346,7 +349,12 @@ impl GpuReport {
 pub const WGPU_VERSION: &str = "30";
 
 fn same_adapter(a: &wgpu::AdapterInfo, b: &wgpu::AdapterInfo) -> bool {
-    a.name == b.name && a.backend == b.backend && a.device == b.device && a.vendor == b.vendor
+    let place = a.device_pci_bus_id == b.device_pci_bus_id;
+    a.name == b.name
+        && a.backend == b.backend
+        && a.device == b.device
+        && a.vendor == b.vendor
+        && place
 }
 
 /// Names of the set features, e.g. `["TIMESTAMP_QUERY", "SHADER_F16"]`.
@@ -399,9 +407,13 @@ impl fmt::Display for GpuReport {
         )?;
         writeln!(f, "\nAdapters:")?;
         for a in &self.adapters {
+            let at = match &*a.address {
+                "" => String::new(),
+                address => format!(" at {address}"),
+            };
             writeln!(
                 f,
-                "  {} {} [{} / {}] vendor {:#06x} device {:#06x} driver {} {}",
+                "  {} {} [{} / {}] vendor {:#06x} device {:#06x}{at} driver {} {}",
                 if a.selected { "*" } else { " " },
                 a.name,
                 a.backend,
