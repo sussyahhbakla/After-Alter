@@ -1854,6 +1854,35 @@ mod tests {
         }
     }
 
+    /// A look at a share that is off would hold up the opening, which keeps what it read for the
+    /// next save, and the save itself.
+    #[test]
+    fn nobody_looks_at_a_share_that_is_off() {
+        let tmp = tempfile::tempdir().unwrap();
+        bae_model::asset::remember_in(&tmp.path().join("folders.json"), |path, _| {
+            !path.iter().any(|folder| folder == "off")
+        });
+        for (share, off) in [("on", false), ("off", true)] {
+            let file = tmp.path().join(share).join("clip.png");
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(&file, "clip").unwrap();
+            let st = stage(serde_json::json!([
+                {"name": "assets", "prim_type": "Folder", "children": [
+                    {"name": "item", "prim_type": "Asset", "attrs": {
+                        "kind": {"value": {"type": "enum", "value": "footage"}},
+                        "file:original": {"value": {"type": "string", "value": slashes(&file)}}}}]}
+            ]));
+            let doc = export(&st, &ExportOptions::default());
+            assert_eq!(doc.assets[0].missing, off);
+            let effects = |_: &str| None::<bae_model::EffectDef>;
+            let written = crate::aep::encode(&doc, &effects).unwrap();
+            let at = written.windows(4).position(|name| name == b"sspc").unwrap() + 8;
+            // Whether it is there, and when it was changed.
+            assert_eq!(written[at + 115], u8::from(off));
+            assert_eq!(written[at + 118..at + 122] == [0; 4], off);
+        }
+    }
+
     #[test]
     fn unique_names() {
         let mut taken = HashSet::new();
