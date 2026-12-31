@@ -8,20 +8,17 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 /// How long the list of what is mounted is believed.
 const LIST_FOR: Duration = Duration::from_secs(2);
-/// How long a share has to answer before it counts as away, and how long that is believed. The
-/// window looks again every few seconds.
+/// How long a share has to answer before it counts as away, and how long that is believed.
 const ANSWER_IN: Duration = Duration::from_millis(1500);
 const AWAY_FOR: Duration = Duration::from_secs(30);
-/// How long one has that was there before, for a network can stumble, and any for a command
-/// ([`wait_for_sleeping_disks`]).
+/// How long one has whose server is on: disks that sleep take ten seconds to start. Also one that
+/// was there before: a network can stumble.
 const WAKE_UP_IN: Duration = Duration::from_secs(20);
-static PATIENT: AtomicBool = AtomicBool::new(false);
 /// More disks than this are not looked at.
 const MOST: usize = 32;
 
@@ -68,23 +65,22 @@ fn lock<T>(what: &Mutex<T>) -> MutexGuard<'_, T> {
     what.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// For a command without a window. It looks for its footage once, and what is on a share whose
-/// disks sleep would be missing in its pictures. They take ten seconds to start.
-pub fn wait_for_sleeping_disks() {
-    PATIENT.store(true, Relaxed);
-}
-
-/// Waits while a question is `open`, `until` its time is over: several threads look for files at
-/// once, and all want to know.
+/// Waits for the answer to a question until its time is over, which `until` says (`None`: it was
+/// answered). Several threads look for files at once, and all want to know.
 fn wait<'a, T>(
     told: &Condvar,
-    known: MutexGuard<'a, T>,
-    until: Instant,
-    open: impl FnMut(&mut T) -> bool,
+    mut known: MutexGuard<'a, T>,
+    until: impl Fn(&T) -> Option<Instant>,
 ) -> MutexGuard<'a, T> {
-    let left = until.saturating_duration_since(Instant::now());
-    let waited = told.wait_timeout_while(known, left, open);
-    waited.unwrap_or_else(PoisonError::into_inner).0
+    while let Some(until) = until(&known) {
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break;
+        }
+        let waited = told.wait_timeout(known, left);
+        known = waited.unwrap_or_else(PoisonError::into_inner).0;
+    }
+    known
 }
 
 /// The user's disks and shares in a `/proc/self/mountinfo` (`man 5 proc_pid_mountinfo`).
@@ -211,9 +207,8 @@ fn shares_now(
         });
         now.1 = asked.is_ok().then(|| Instant::now() + ANSWER_IN);
     }
-    if let Some(until) = now.1 {
-        now = wait(told, now, until, |now| now.1 == Some(until));
-    }
+    let own = now.1;
+    now = wait(told, now, |now| now.1.filter(|_| now.1 == own));
     now.0.clone()
 }
 
@@ -272,49 +267,58 @@ fn percent(text: &str) -> String {
 type Asked = BTreeMap<PathBuf, (Instant, Option<bool>)>;
 
 /// Those of `shares` that are not `there`. Each is asked on a thread of its own, all at once: one
-/// whose server is gone lets everybody wait who asks, some for good. `patient`: a new one has
-/// [`WAKE_UP_IN`].
+/// whose server is gone lets everybody wait who asks, some for good. `is_on`: whether a server is.
 fn away<'a>(
     (state, told): &'static (Mutex<Asked>, Condvar),
-    shares: impl Iterator<Item = &'a Path>,
+    shares: impl Iterator<Item = &'a Mount>,
     there: fn(&Path) -> bool,
-    patient: bool,
+    is_on: fn(&str) -> bool,
 ) -> Vec<&'a Path> {
+    let thread = || std::thread::Builder::new().name("bae-share".into());
     let (shares, mut own) = (shares.collect::<Vec<_>>(), Vec::new());
     let mut asked = lock(state);
-    for &share in &shares {
-        let known = asked.get(share);
+    for share in &shares {
+        let known = asked.get(&share.path);
         // (Still being asked: no second one.)
         if known.is_some_and(|(at, said)| said.is_none() || at.elapsed() < AWAY_FOR) {
             continue;
         }
-        let time = match known.map_or(patient, |(_, said)| *said == Some(true)) {
-            true => WAKE_UP_IN,
-            false => ANSWER_IN,
-        };
-        let path = share.to_owned();
-        let thread = std::thread::Builder::new().name("bae-share".into());
-        let spawned = thread.spawn(move || {
+        let was_there = known.is_some_and(|(_, said)| *said == Some(true));
+        let time = if was_there { WAKE_UP_IN } else { ANSWER_IN };
+        let path = share.path.clone();
+        let spawned = thread().spawn(move || {
             let there = there(&path);
             lock(state).insert(path, (Instant::now(), Some(there)));
             told.notify_all();
         });
         let now = Instant::now();
         let answer = spawned.map_or((now, Some(false)), |_| (now + time, None));
-        asked.insert(share.to_owned(), answer);
-        own.push(share);
+        asked.insert(share.path.clone(), answer);
+        own.push(&share.path);
+        if let Some((server, _)) = share.share.clone() {
+            let path = share.path.clone();
+            // (Without this one it has the short time.)
+            _ = thread().spawn(move || {
+                if is_on(&server)
+                    && let Some((until, None)) = lock(state).get_mut(&path)
+                {
+                    *until = now + WAKE_UP_IN;
+                    told.notify_all();
+                }
+            });
+        }
     }
     let mut away = Vec::new();
-    for share in shares {
-        let said = |asked: &Asked| asked.get(share).and_then(|(_, said)| *said);
-        if let Some((until, None)) = asked.get(share).copied() {
-            asked = wait(told, asked, until, |asked| said(asked).is_none());
+    for Mount { path, .. } in shares {
+        asked = wait(told, asked, |asked| match asked.get(path)? {
+            (until, None) => Some(*until),
+            _ => None,
+        });
+        let said = asked.get(path).and_then(|(_, said)| *said);
+        if said.is_none() && own.contains(&path) {
+            tracing::warn!("{} does not answer: not looked at", path.display());
         }
-        let said = said(&asked);
-        if said.is_none() && own.contains(&share) {
-            tracing::warn!("{} does not answer: not looked at", share.display());
-        }
-        away.extend((said != Some(true)).then_some(share));
+        away.extend((said != Some(true)).then_some(&**path));
     }
     away
 }
@@ -323,6 +327,19 @@ fn away<'a>(
 fn answers(share: &Path) -> bool {
     let first = std::fs::read_dir(share).map(|mut all| all.next().transpose());
     matches!(first, Ok(Ok(_)))
+}
+
+/// Whether the computer `server` is on, whatever its disks do. One that refuses to talk is, too.
+fn is_on(server: &str) -> bool {
+    use std::net::{TcpStream, ToSocketAddrs as _};
+    // SMB, NFS and SSH.
+    [445, 2049, 22].into_iter().any(|port| {
+        let mut places = (server, port).to_socket_addrs().into_iter().flatten();
+        places.any(|at| match TcpStream::connect_timeout(&at, ANSWER_IN) {
+            Ok(_) => true,
+            Err(error) => error.kind() == std::io::ErrorKind::ConnectionRefused,
+        })
+    })
 }
 
 /// What a path of another computer is compared with.
@@ -367,8 +384,7 @@ pub fn seen_from_here(recorded: &str) -> Vec<PathBuf> {
     };
     let places = here.places(recorded);
     let shares = places.iter().filter_map(|(_, on)| *on);
-    let shares = shares.filter(|m| m.remote).map(|m| &*m.path);
-    let away = away(&ASKED, shares, answers, PATIENT.load(Relaxed));
+    let away = away(&ASKED, shares.filter(|m| m.remote), answers, is_on);
     let there = places.into_iter();
     let there = there.filter(|(_, on)| on.is_none_or(|m| !away.contains(&&*m.path)));
     there.map(|(path, _)| path).collect()
@@ -747,13 +763,27 @@ broken line
 
     static ASKED: (Mutex<Asked>, Condvar) = (Mutex::new(BTreeMap::new()), Condvar::new());
 
+    /// The share of a server called `server` that is mounted at `path`.
+    fn share(path: &Path, server: &str) -> Mount {
+        Mount {
+            path: path.to_owned(),
+            share: Some((server.to_owned(), "film".to_owned())),
+            remote: true,
+        }
+    }
+
+    fn on(server: &str) -> bool {
+        server == "on"
+    }
+
     /// Whoever asks does not wait for a share that is away.
     #[test]
     fn a_share_is_asked_once() {
         let dir = tempfile::tempdir().unwrap();
         let (there, gone) = (dir.path().join("there"), dir.path().join("gone"));
         std::fs::create_dir(&there).unwrap();
-        let ask = || away(&ASKED, [&*there, &*gone].into_iter(), answers, false);
+        let both = [share(&there, "off"), share(&gone, "on")];
+        let ask = || away(&ASKED, both.iter(), answers, on);
         assert_eq!(ask(), [&*gone]);
         // That is believed for a while.
         std::fs::create_dir(&gone).unwrap();
@@ -779,7 +809,8 @@ broken line
             std::thread::sleep(MOMENT);
             true
         };
-        let gone = at_once(|| away(&ASKED, [dir.path()].into_iter(), slow, false).len());
+        let nas = share(dir.path(), "off");
+        let gone = at_once(|| away(&ASKED, [&nas].into_iter(), slow, on).len());
         assert_eq!(gone, [0; 4]);
         static SHARES: Shares = (Mutex::new((Vec::new(), None)), Condvar::new());
         let shares = || {
@@ -799,12 +830,13 @@ broken line
             true
         };
         static SHARES: Shares = (Mutex::new((Vec::new(), None)), Condvar::new());
+        let nas = share(dir.path(), "off");
         let ask = || {
             let shares = shares_now(&SHARES, || {
                 std::thread::sleep(Duration::from_secs(600));
                 Vec::new()
             });
-            let gone = away(&ASKED, [dir.path()].into_iter(), never, false);
+            let gone = away(&ASKED, [&nas].into_iter(), never, on);
             (gone.len(), shares.len())
         };
         let start = Instant::now();
@@ -816,8 +848,8 @@ broken line
         assert!(again.elapsed() < ANSWER_IN);
     }
 
-    /// The window goes on without a share whose disks sleep, and finds it when it looks again. A
-    /// command waits, and everybody for a share that was there before.
+    /// Disks that sleep are waited for where their server is on, and everywhere if the share was
+    /// there before.
     #[test]
     fn sleeping_disks_are_waited_for() {
         let asleep = |_: &Path| {
@@ -825,15 +857,24 @@ broken line
             true
         };
         let dirs = [(); 3].map(|()| tempfile::tempdir().unwrap());
-        let [new, of_command, known] = dirs.each_ref().map(|dir| dir.path());
-        let gone = |share, patient| away(&ASKED, [share].into_iter(), asleep, patient).len();
-        assert_eq!(gone(new, false), 1);
-        assert_eq!(gone(of_command, true), 0);
-        assert_eq!(gone(new, false), 0);
+        let [one, two, three] = dirs.each_ref().map(|dir| dir.path());
+        let gone = |share: Mount| away(&ASKED, [&share].into_iter(), asleep, on).len();
+        assert_eq!(gone(share(one, "off")), 1);
+        assert_eq!(at_once(|| gone(share(two, "on"))), [0; 4]);
+        // (By now that one has answered as well.)
+        assert_eq!(gone(share(one, "off")), 0);
         let before = |there| (Instant::now() - AWAY_FOR, Some(there));
-        lock(&ASKED.0).insert(known.to_owned(), before(true));
-        assert_eq!(gone(known, false), 0);
-        lock(&ASKED.0).insert(known.to_owned(), before(false));
-        assert_eq!(gone(known, true), 1);
+        lock(&ASKED.0).insert(three.to_owned(), before(true));
+        assert_eq!(gone(share(three, "off")), 0);
+        lock(&ASKED.0).insert(three.to_owned(), before(false));
+        assert_eq!(gone(share(three, "off")), 1);
+    }
+
+    #[test]
+    fn a_server_that_is_on_is_known() {
+        // (Whether or not anything listens here.)
+        assert!(is_on("127.0.0.1"));
+        assert!(!is_on("no server"));
+        assert!(!is_on(""));
     }
 }
