@@ -428,13 +428,14 @@ fn what_comes_with_bae_says_where_it_is() {
     click(&mut h, "Add to Layer Halftone");
     let asked = h.state_mut().asked.pop().unwrap();
     assert_eq!(asked.params["text"], "Select a layer first.");
-    assert!(h.query_by_label("Report a Problem").is_none());
+    assert!(h.query_by_label("Back").is_none());
 
     // It is switched off and on, and never removed.
     click(&mut h, "Halftone");
-    until(&mut h, "its page", |h| {
-        h.query_by_label("Report a Problem").is_some()
-    });
+    until(&mut h, "its page", |h| h.query_by_label("Back").is_some());
+    // (Only of the project's own build: a report of it goes to the project.)
+    let reports = h.query_by_label("Report a Problem").is_some();
+    assert_eq!(reports, bae_platform::links::TAKES_REPORTS);
     assert!(h.query_by_label("Remove... Halftone").is_none());
     click(&mut h, "Disable Halftone");
     until(&mut h, "switched off", |h| {
@@ -566,12 +567,10 @@ fn a_plug_in_is_searched_for_and_looked_at() {
     h.step();
     assert!(h.query_by_label("Halftone").is_some() && h.query_by_label("Stagger Layers").is_none());
     click(&mut h, "Halftone");
-    until(&mut h, "its page", |h| {
-        h.query_by_label("Report a Problem").is_some()
-    });
+    until(&mut h, "its page", |h| h.query_by_label("Back").is_some());
     assert!(h.query_by_label_contains("it carries no code").is_some());
     click(&mut h, "Back");
-    assert!(h.query_by_label("Report a Problem").is_none());
+    assert!(h.query_by_label("Back").is_none());
     h.state_mut().panel.search = "no such thing".into();
     h.step();
     assert!(h.query_by_label("Halftone").is_none());

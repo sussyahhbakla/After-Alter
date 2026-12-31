@@ -244,14 +244,15 @@ BAE_GROUPS = {
         },
     ),
     "startup_repair": (
-        'Item::Only(Os::WithAe, &Item::Group("File Association", &['
+        'Item::Group("File Association", &['
         'Item::Info("Opens After Effects Projects (.aep):", "<AepDefaultApp>"), '
         'Item::Row(&[Item::Button("startup_repair.aep_set_bae", "Set to BAE"), '
-        'Item::Button("startup_repair.aep_restore_ae", "Restore to After Effects")]), '
+        'Item::Only(Os::WithAe, &Item::Button("startup_repair.aep_restore_ae", '
+        '"Restore to After Effects"))]), '
         'Item::Only(Os::Windows, &Item::Info("Windows requires changing default apps in the '
         'system settings.", "")), '
         'Item::Only(Os::Windows, &Item::Info("In the page that opens, click .aep and choose an '
-        'app.", ""))]))',
+        'app.", ""))])',
         {
             "File Association": "文件关联",
             "Opens After Effects Projects (.aep):": "打开 After Effects 项目 (.aep) 的应用:",

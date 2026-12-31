@@ -192,7 +192,8 @@ pub fn primary_backends() -> wgpu::Backends {
     } else if cfg!(windows) {
         wgpu::Backends::DX12
     } else {
-        wgpu::Backends::VULKAN | wgpu::Backends::GL
+        // (Not GL, which is not compiled in: Cargo.toml.)
+        wgpu::Backends::VULKAN
     }
 }
 
@@ -1352,5 +1353,8 @@ mod tests {
         assert_eq!(parse_backends("all"), Some(wgpu::Backends::all()));
         assert_eq!(parse_backends("glide"), None);
         assert_eq!(parse_backends(""), None);
+        // Where there is none, the message does not name one that was never looked for.
+        let compiled = wgpu::Instance::enabled_backend_features();
+        assert!(compiled.contains(primary_backends()), "{compiled:?}");
     }
 }

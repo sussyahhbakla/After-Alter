@@ -221,6 +221,32 @@ fn escape_cancels() {
     assert_eq!(h.state().outcomes, [Outcome::Cancel]);
 }
 
+/// A page the host has no use for is not in the list, Previous and Next go past it, and whoever
+/// asks for it gets the first one. What was set on it stays.
+#[test]
+fn a_page_can_be_left_out() {
+    let at = |id: &str| PAGES.iter().position(|p| p.id == id).unwrap();
+    let (before, after) = (PAGES[at("updates") - 1], PAGES[at("updates") + 1]);
+    let mut prefs = Preferences::default();
+    prefs.set("updates.check_automatically", false);
+    let mut h = harness(before.id, &prefs);
+    assert!(h.query_by_label("Updates").is_some());
+    let dialog = std::mem::take(&mut h.state_mut().dialog);
+    h.state_mut().dialog = dialog.without_pages(&["updates"]);
+    h.run();
+    assert!(h.query_by_label("Updates").is_none());
+    h.get_by_label("Next").click();
+    h.run();
+    assert_eq!(h.state().dialog.page(), after.id);
+    h.get_by_label("Previous").click();
+    h.run();
+    assert_eq!(h.state().dialog.page(), before.id);
+    h.state_mut().dialog.open(Some("updates"), &prefs);
+    h.run();
+    assert_eq!(h.state().dialog.page(), PAGES[0].id);
+    assert!(!h.state().dialog.draft().bool("updates.check_automatically"));
+}
+
 /// AE 26: Previous / Next wrap around and are never disabled.
 #[test]
 fn previous_next_wrap_and_page_list() {

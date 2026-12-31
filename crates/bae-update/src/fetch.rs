@@ -77,8 +77,48 @@ fn system_proxy() -> Option<String> {
             .ok()?;
         proxy_of_mac(&String::from_utf8_lossy(&said.stdout))
     }
-    #[cfg(not(any(windows, target_os = "macos")))]
+    #[cfg(target_os = "linux")]
+    {
+        let settings = bae_platform::dirs::user_config_dir()?.join("kioslaverc");
+        proxy_of_plasma(&std::fs::read_to_string(settings).ok()?)
+    }
+    #[cfg(not(any(windows, target_os = "macos", target_os = "linux")))]
     None
+}
+
+/// What Plasma's settings write down: `ProxyType=1` (typed in; the others are none, a script and
+/// the environment) and `httpsProxy=http://a.b 8080`.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+fn proxy_of_plasma(settings: &str) -> Option<String> {
+    let lines = settings.lines().map(str::trim);
+    let group = lines.skip_while(|line| *line != "[Proxy Settings]").skip(1);
+    let set: Vec<_> = group
+        .take_while(|line| !line.starts_with('['))
+        .filter_map(|line| line.split_once('='))
+        .collect();
+    let value = |name: &str| {
+        let (_, value) = set.iter().find(|(key, _)| key.trim() == name)?;
+        Some(value.trim()).filter(|value| !value.is_empty())
+    };
+    let address = |name: &str| {
+        let value = value(name)?;
+        let (host, port) = value.rsplit_once(' ').unwrap_or((value, ""));
+        let host = host.trim().trim_end_matches('/');
+        Some(match port {
+            "" | "0" => host.to_owned(),
+            port => format!("{host}:{port}"),
+        })
+    };
+    if value("ProxyType") != Some("1") {
+        return None;
+    }
+    // (To curl `socks:` is the old kind that cannot ask for names.)
+    let socks = || {
+        let address = address("socksProxy")?;
+        let host = address.rsplit("//").next().unwrap_or_default();
+        Some(format!("socks5h://{host}"))
+    };
+    address("httpsProxy").or_else(socks)
 }
 
 /// `127.0.0.1:7890`, or `http=a:1;https=b:2;socks=c:3`.
@@ -510,6 +550,33 @@ mod tests {
         let socks =
             "  HTTPSEnable : 0\n  SOCKSEnable : 1\n  SOCKSPort : 1080\n  SOCKSProxy : ::1\n";
         assert_eq!(proxy_of_mac(socks).unwrap(), "socks5h://[::1]:1080");
+
+        let plasma = |set: &str| {
+            let before = "[$Version]\nupdate_info=x\nhttpsProxy=no\n\n";
+            let after = "\n[Other]\nhttpsProxy=no\nsocksProxy=no\n";
+            proxy_of_plasma(&format!("{before}[Proxy Settings]\n{set}\n{after}"))
+        };
+        assert_eq!(
+            plasma("ProxyType=1\nhttpsProxy=http://a.b 8080\nsocksProxy=c 3").unwrap(),
+            "http://a.b:8080"
+        );
+        assert_eq!(
+            plasma("ProxyType=1\nhttpsProxy=http://a.b/").unwrap(),
+            "http://a.b"
+        );
+        assert_eq!(
+            plasma("ProxyType=1\nhttpsProxy=\nsocksProxy=socks://127.0.0.1 1080").unwrap(),
+            "socks5h://127.0.0.1:1080"
+        );
+        for none in [
+            "ProxyType=0\nhttpsProxy=http://a.b 8080",
+            "ProxyType=2\nhttpsProxy=http://a.b 8080",
+            "httpsProxy=http://a.b 8080",
+            "ProxyType=1\nhttpProxy=http://a.b 8080",
+        ] {
+            assert_eq!(plasma(none), None, "{none}");
+        }
+        assert_eq!(proxy_of_plasma(""), None);
         assert_eq!(proxy_of_mac("<dictionary> {\n}\n"), None);
     }
 }

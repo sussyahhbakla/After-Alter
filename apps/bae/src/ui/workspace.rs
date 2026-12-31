@@ -495,6 +495,11 @@ pub struct Workspace {
     project_requested: bool,
     /// AE's Clear Disk Cache / Clear 3D Cache question before a purge.
     clear_cache: Option<super::clear_cache::ClearCache>,
+    /// The report of a problem, where it is only shown.
+    report: Option<super::report::Report>,
+    report_asked: bool,
+    /// What the user wrote into the last one and did not copy.
+    report_written: Option<super::report::Written>,
     /// Import from After Effects.
     ae_import: Option<crate::ae_import::Window>,
     /// It is to be opened in the next frame.
@@ -597,6 +602,9 @@ impl Workspace {
             ae_to_offer: None,
             project_requested: false,
             clear_cache: None,
+            report: None,
+            report_asked: false,
+            report_written: None,
             ae_import: None,
             ae_import_asked: false,
             ae_put_back_asked: false,
@@ -641,6 +649,7 @@ impl Workspace {
                 ])
                 .with_row_buttons(crate::folders::ROW_BUTTONS)
                 .without_buttons(&super::downloads::unused_buttons())
+                .without_pages(crate::updates::PAGES_OUT)
                 .with_about(super::about::page()),
         }
         .with_file_association_unknown()
@@ -753,6 +762,10 @@ impl Workspace {
                 self.check_for_updates();
                 return false;
             }
+            if id == super::about::REPORT && !bae_platform::links::TAKES_REPORTS {
+                self.report_asked = true;
+                return false;
+            }
             if let Some(page) = super::downloads::page_of(id) {
                 bae_platform::open(std::path::Path::new(&page));
                 return false;
@@ -813,6 +826,7 @@ impl Workspace {
             || !self.alerts.is_empty()
             || self.crash_repair.is_some()
             || self.clear_cache.is_some()
+            || self.report.is_some()
             || self.ae_import.is_some()
             || self.workbench.modal_open(resources)
             || self.settings.is_open()
@@ -967,6 +981,23 @@ impl Workspace {
         ctx.request_repaint();
     }
 
+    /// The report of a problem, where nobody takes one over the web ([`super::report`]).
+    fn show_report(&mut self, ctx: &egui::Context, resources: &Resources) {
+        if std::mem::take(&mut self.report_asked) && self.report.is_none() {
+            let written = self.report_written.take();
+            self.report = Some(super::report::Report::new(ctx, resources, written));
+        }
+        use super::report::Pressed;
+        match self.report.as_mut().and_then(|report| report.show(ctx)) {
+            Some(Pressed::Logs) => self.host_requests.push(super::about::LOGS.to_owned()),
+            Some(Pressed::Close) => {
+                let report = self.report.take();
+                self.report_written = report.and_then(super::report::Report::written);
+            }
+            None => {}
+        }
+    }
+
     /// The folder the user chose in "Import from After Effects".
     pub fn add_ae_folder(&mut self, folder: &std::path::Path) {
         let Some(window) = &mut self.ae_import else {
@@ -1022,6 +1053,7 @@ impl Workspace {
             && self.crash_repair.is_none()
             && self.alerts.is_empty()
             && self.clear_cache.is_none()
+            && self.report.is_none()
             && self.ae_import.is_none()
             && !self.settings.is_open()
     }
@@ -1101,6 +1133,7 @@ impl Workspace {
                     || !self.alerts.is_empty()
                     || self.crash_repair.is_some()
                     || self.clear_cache.is_some()
+                    || self.report.is_some()
                     || self.ae_import.is_some(),
             );
         }
@@ -1385,6 +1418,7 @@ impl Workspace {
                 || !self.alerts.is_empty()
                 || self.crash_repair.is_some()
                 || self.clear_cache.is_some()
+                || self.report.is_some()
                 || self.ae_import.is_some(),
         );
         // AE 26.2.1: Home covers the panels, and the keys that open, start or
@@ -1507,6 +1541,7 @@ impl Workspace {
         }
         out.extend(self.show_first_level(ui.ctx()));
         self.show_ae_import(ui.ctx(), resources);
+        self.show_report(ui.ctx(), resources);
         // Over Preferences when a button there opened it: drawn first, it
         // takes Enter and Esc before the Preferences window sees them.
         if let Some(dialog) = &mut self.clear_cache
@@ -1615,6 +1650,10 @@ impl Workspace {
             super::performance::lower(&mut prefs);
             let error = self.prefs.set(prefs).err()?;
             return Some(bae_ui::panel::settings_not_saved(&error));
+        }
+        if inv.id == bae_ui_motion::actions::ids::FEEDBACK && !bae_platform::links::TAKES_REPORTS {
+            self.report_asked = true;
+            return None;
         }
         if self.workbench.handle(&inv, &cx) {
             return None;
