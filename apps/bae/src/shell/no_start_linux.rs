@@ -1,6 +1,7 @@
 //! What keeps BAE from starting, in a box of the desktop's. Whoever starts it from the menu would
 //! see an icon that bounces for a while, and nothing else.
 
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, PoisonError};
 
 use bae_platform::crash::{self, EmergencyOutcome};
@@ -34,8 +35,10 @@ pub(super) fn begins() {
 }
 
 static WATCH: Mutex<Option<message::Watch>> = Mutex::new(None);
+/// What crashed is a library's code, not BAE's.
+static IN_A_LIBRARY: AtomicBool = AtomicBool::new(false);
 
-/// The graphics driver starts next. One that crashes takes BAE with it, without [`crashed`].
+/// The graphics driver starts next. One that crashes can take BAE with it before [`crashed`] is there.
 pub(super) fn opens_driver() {
     match message::watch(tr(DRIVER)) {
         Ok(watch) => *WATCH.lock().unwrap_or_else(PoisonError::into_inner) = Some(watch),
@@ -49,12 +52,24 @@ pub(super) fn is_up() {
     drop((WATCH.lock().unwrap_or_else(PoisonError::into_inner)).take());
 }
 
+/// A library crashes, which is told as [`crashed`] in a moment.
+pub(super) fn library_crashes() {
+    IN_A_LIBRARY.store(true, Ordering::Release);
+}
+
 fn crashed(why: &str, _: &[EmergencyOutcome]) {
     // (It is told here.)
-    drop(WATCH.try_lock().ok().and_then(|mut watch| watch.take()));
+    let watch = WATCH.try_lock().ok().and_then(|mut watch| watch.take());
     let report = crash::last_report().map(|file| file.display().to_string());
-    let words = [tr(CRASHED), why, &report.unwrap_or_default()].join("\n\n");
-    message::say(APP_NAME, words.trim_end());
+    let is_driver = watch.is_some() && IN_A_LIBRARY.load(Ordering::Acquire);
+    message::say(APP_NAME, &last_words(is_driver, why, report.as_deref()));
+}
+
+/// (Something can be done about a driver that crashes.)
+fn last_words(is_driver: bool, why: &str, report: Option<&str>) -> String {
+    let begins = tr(if is_driver { DRIVER } else { CRASHED });
+    let words = [Some(begins), Some(why), report].into_iter().flatten();
+    words.collect::<Vec<_>>().join("\n\n")
 }
 
 pub(super) fn no_window(why: &str) {
@@ -88,6 +103,17 @@ mod tests {
         for other in ["Exit Failure: 1", "os error at the end", ""] {
             assert_eq!(super::reason(other), other);
         }
+    }
+
+    #[test]
+    fn what_can_be_done_about_a_driver_is_said_first() {
+        let why = "a crash in libvulkan_radeon.so+0x1 (SIGSEGV)";
+        let driver = super::last_words(true, why, Some("/a/crash.txt"));
+        let expected = format!("{}\n\n{why}\n\n/a/crash.txt", super::tr(super::DRIVER));
+        assert_eq!(driver, expected);
+        let other = super::last_words(false, "no such layer", None);
+        let expected = format!("{}\n\nno such layer", super::tr(super::CRASHED));
+        assert_eq!(other, expected);
     }
 
     #[test]
