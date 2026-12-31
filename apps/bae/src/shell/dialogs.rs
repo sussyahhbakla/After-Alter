@@ -282,6 +282,24 @@ pub(super) fn to_front(window: &Window) {
     }
 }
 
+/// [`to_front`], also from the task bar, when the user wants something of BAE from outside its
+/// window: they opened a file, or end their session.
+pub(super) fn to_front_for_the_user(window: &Window) {
+    #[cfg(target_os = "linux")]
+    {
+        if super::x11::chosen_by_the_user(window) {
+            return;
+        }
+        // (Wayland lets no program bring itself to the front. The desktop marks it in the task bar.)
+        if super::window_system::is_wayland() {
+            let mark = winit::window::UserAttentionType::Critical;
+            return window.request_user_attention(Some(mark));
+        }
+    }
+    window.set_minimized(false);
+    to_front(window);
+}
+
 /// [`to_front`] where nobody is: a plug-in's window went with its process, and Windows put its
 /// desktop there, as BAE's own could not be used yet.
 #[cfg(windows)]

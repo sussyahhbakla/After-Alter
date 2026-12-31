@@ -4,7 +4,7 @@ This page covers everything that is particular to CachyOS with KDE Plasma: how t
 
 For a few things you need a terminal, a window in which you type commands. On KDE it is called Konsole. Paste a command there with `Ctrl+Shift+V` and press `Enter`. A command that begins with `sudo` asks for your password. Nothing appears while you type it. That is normal.
 
-On this page: [Install](#install), [Graphics drivers](#graphics-drivers), [First start](#first-start), [What does not work yet](#what-does-not-work-yet), [Where things are](#where-things-are), [Fonts](#fonts), [Import files](#import-files), [Movies](#movies), [Sound](#sound), [Shortcuts that KDE uses](#shortcuts-that-kde-uses), [Window system](#window-system), [Before you log out](#before-you-log-out), [Projects from Windows or a Mac](#projects-from-windows-or-a-mac), [After Effects plug-ins](#after-effects-plug-ins), [Extension panels](#extension-panels), [Scripts](#scripts), [Start from a terminal](#start-from-a-terminal).
+On this page: [Install](#install), [Graphics drivers](#graphics-drivers), [First start](#first-start), [What does not work yet](#what-does-not-work-yet), [Where things are](#where-things-are), [Fonts](#fonts), [Import files](#import-files), [Movies](#movies), [Sound](#sound), [Shortcuts that KDE uses](#shortcuts-that-kde-uses), [Window system](#window-system), [When you log out](#when-you-log-out), [Projects from Windows or a Mac](#projects-from-windows-or-a-mac), [After Effects plug-ins](#after-effects-plug-ins), [Extension panels](#extension-panels), [Scripts](#scripts), [Start from a terminal](#start-from-a-terminal).
 
 ## Install
 
@@ -247,9 +247,15 @@ BAE_DISPLAY=wayland bae
 
 **If floating panels cause trouble:** a panel that you drag out of the main window is a window of its own. To keep all panels inside the main window, turn off **Floating Panels Are Separate Windows That Can Go to Another Screen (After Restart)** on the same page. For one start only, type `BAE_NATIVE_FLOATING=0 bae` in a terminal.
 
-## Before you log out
+## When you log out
 
-Save your work before you log out or shut down the computer. KDE can close BetterEffects without asking you about unsaved changes. If that has happened, see [It closed before you saved](trouble.md#it-closed-before-you-saved).
+If something is not saved when you log out, restart or shut down, BetterEffects asks what to do with it, as it does when you close the window. **Cancel** stops the log-out, and everything stays open.
+
+With **Window System:** set to **Wayland**, KDE does not let a program bring its own window to the front. If BetterEffects is minimized or on another virtual desktop when you log out, KDE marks it in the taskbar and waits. Click it there to see the question.
+
+BetterEffects can also be closed without a question: you click **Log Out Anyway** in KDE, you end it in the system monitor, or the desktop itself crashes. Then it quickly makes a copy of your work, and offers it at the next start: see [It closed before you saved](trouble.md#it-closed-before-you-saved).
+
+KDE Plasma asks its programs before it ends. Other desktops may not: save your work there before you log out.
 
 ## Projects from Windows or a Mac
 

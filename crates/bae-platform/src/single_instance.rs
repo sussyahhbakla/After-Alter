@@ -10,7 +10,8 @@
 //! ([`forward`]; the running one listens with [`SingleInstance::serve`]): a
 //! local socket `<state dir>/<name>.sock` on Unix, a named pipe for the
 //! current session on Windows. Paths travel as the OS stores them (bytes on
-//! Unix, UTF-16 on Windows), each followed by a 0.
+//! Unix, UTF-16 on Windows), each followed by a 0. On Unix the running one
+//! answers once it has them: it may hang, or be on its way out.
 
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read as _, Write};
@@ -98,12 +99,31 @@ impl SingleInstance {
 
     /// Hands every later launch's paths to `open` on a background thread
     /// (empty when it was started without any: bring the window forward),
-    /// until the instance is dropped.
-    pub fn serve(&mut self, open: impl Fn(Vec<PathBuf>) + Send + 'static) -> io::Result<()> {
+    /// until the instance is dropped. `open` says whether somebody took them.
+    pub fn serve(
+        &mut self,
+        open: impl Fn(Vec<PathBuf>) -> bool + Send + 'static,
+    ) -> io::Result<()> {
         let stop = Arc::new(AtomicBool::new(false));
         let thread = self.channel.serve(Box::new(open), stop.clone())?;
         self.server = Some(Server { stop, thread });
         Ok(())
+    }
+
+    /// No launch reaches this instance any more. (It is the one until it is dropped.)
+    pub fn stop_serving(&mut self) {
+        // The server stops (a connection of its own wakes it; it may take a few
+        // tries while it creates the next pipe).
+        if let Some(server) = self.server.take() {
+            server.stop.store(true, Ordering::Release);
+            while !server.thread.is_finished() {
+                let _ = self.channel.send(&[]);
+                std::thread::sleep(std::time::Duration::from_millis(2));
+            }
+            let _ = server.thread.join();
+        }
+        #[cfg(unix)]
+        let _ = std::fs::remove_file(&self.channel.0);
     }
 
     /// Path of the lock file.
@@ -114,33 +134,29 @@ impl SingleInstance {
 
 impl Drop for SingleInstance {
     fn drop(&mut self) {
-        // No launch may reach an instance that is going away: the server
-        // stops (a connection of its own wakes it; it may take a few
-        // tries while it creates the next pipe) before the lock is released.
-        if let Some(server) = self.server.take() {
-            server.stop.store(true, Ordering::Release);
-            while !server.thread.is_finished() {
-                let _ = self.channel.send(&[]);
-                std::thread::sleep(std::time::Duration::from_millis(2));
-            }
-            let _ = server.thread.join();
-        }
+        // No launch may reach an instance that is going away: before the lock
+        // is released.
+        self.stop_serving();
         let _ = std::fs::remove_file(&self.pid_path);
-        #[cfg(unix)]
-        let _ = std::fs::remove_file(&self.channel.0);
         // The lock itself is released when `_lock` is closed.
     }
 }
 
 /// Gives `paths` (absolute) to the instance running for `dir` and `name`,
-/// which opens them and comes to the front.
+/// which opens them and comes to the front. On Unix an error of the kind `NotFound` or
+/// `ConnectionRefused` says that there is one that begins or ends, and `TimedOut` that it does
+/// not answer.
 pub fn forward(dir: &Path, name: &str, paths: &[PathBuf]) -> io::Result<()> {
     #[cfg(windows)]
     allow_foreground(dir, name);
     Channel::new(dir, name).send(&encode(paths))
 }
 
-type Open = Box<dyn Fn(Vec<PathBuf>) + Send>;
+type Open = Box<dyn Fn(Vec<PathBuf>) -> bool + Send>;
+
+/// How long an instance may take to answer.
+#[cfg(unix)]
+pub const ANSWERS_WITHIN: std::time::Duration = std::time::Duration::from_secs(8);
 
 /// The running instance's address.
 #[derive(Debug)]
@@ -167,18 +183,45 @@ impl Channel {
             .spawn(move || {
                 for mut stream in listener.incoming().flatten() {
                     if stop.load(Ordering::Acquire) {
+                        let _ = stream.write_all(&[0]);
                         return;
                     }
                     let mut message = Vec::new();
                     if stream.read_to_end(&mut message).is_ok() {
-                        open(decode(&message));
+                        let taken = open(decode(&message));
+                        // (Whoever sent it may not wait for it any more.)
+                        let _ = stream.write_all(&[u8::from(taken)]);
                     }
                 }
             })
     }
 
     fn send(&self, message: &[u8]) -> io::Result<()> {
-        std::os::unix::net::UnixStream::connect(&self.0)?.write_all(message)
+        self.send_within(message, ANSWERS_WITHIN)
+    }
+
+    fn send_within(&self, message: &[u8], within: std::time::Duration) -> io::Result<()> {
+        use std::net::Shutdown;
+        let mut stream = std::os::unix::net::UnixStream::connect(&self.0)?;
+        stream.set_write_timeout(Some(within))?;
+        stream.set_read_timeout(Some(within))?;
+        let answer = stream.write_all(message).and_then(|()| {
+            stream.shutdown(Shutdown::Write)?;
+            let mut answer = Vec::new();
+            stream.read_to_end(&mut answer).map(|_| answer)
+        });
+        use io::ErrorKind::{BrokenPipe, ConnectionRefused, ConnectionReset, TimedOut, WouldBlock};
+        match answer {
+            Ok(answer) if answer == [0] => Err(ConnectionRefused.into()),
+            // (An older version says nothing.)
+            Ok(_) => Ok(()),
+            Err(error) => Err(match error.kind() {
+                WouldBlock => TimedOut.into(),
+                // It ended before it read all of it.
+                BrokenPipe | ConnectionReset => ConnectionRefused.into(),
+                _ => error,
+            }),
+        }
     }
 }
 
@@ -386,7 +429,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let mut running = SingleInstance::acquire(dir.path(), "bae-test").unwrap();
         let (tx, rx) = std::sync::mpsc::channel();
-        running.serve(move |paths| tx.send(paths).unwrap()).unwrap();
+        running.serve(move |paths| tx.send(paths).is_ok()).unwrap();
         let paths = [dir.path().join("工程 一.bae"), dir.path().join("Film.aep")];
         forward(dir.path(), "bae-test", &paths).unwrap();
         let timeout = std::time::Duration::from_secs(5);
@@ -408,5 +451,49 @@ mod tests {
         }
         drop(running);
         assert!(forward(dir.path(), "bae-test", &paths).is_err());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_later_launch_hears_whether_it_was_heard() {
+        let dir = tempfile::tempdir().unwrap();
+        let refused = |running: &SingleInstance| {
+            let forwarded = forward(dir.path(), "bae-test", &[]).map_err(|error| error.kind());
+            assert!(running.lock_path().exists());
+            forwarded.unwrap_err()
+        };
+        // One that begins.
+        let mut running = SingleInstance::acquire(dir.path(), "bae-test").unwrap();
+        assert_eq!(refused(&running), io::ErrorKind::NotFound);
+        // One whose window is gone already.
+        running.serve(|_| false).unwrap();
+        assert_eq!(refused(&running), io::ErrorKind::ConnectionRefused);
+        // One that ends while others come: each hears so, and none is lost.
+        std::thread::scope(|threads| {
+            let late = [(); 20].map(|()| {
+                threads.spawn(|| {
+                    let film = [dir.path().join("Film.bae")];
+                    forward(dir.path(), "bae-test", &film).map_err(|error| error.kind())
+                })
+            });
+            running.stop_serving();
+            for one in late {
+                assert!(matches!(
+                    one.join().unwrap(),
+                    Err(io::ErrorKind::ConnectionRefused | io::ErrorKind::NotFound)
+                ));
+            }
+        });
+        assert_eq!(refused(&running), io::ErrorKind::NotFound);
+        // One that hangs, or that was stopped: the system takes the connection for it.
+        let _hangs = std::os::unix::net::UnixListener::bind(&running.channel.0).unwrap();
+        let within = std::time::Duration::from_millis(50);
+        let silent = running.channel.send_within(b"/Film.bae\0", within);
+        assert_eq!(silent.unwrap_err().kind(), io::ErrorKind::TimedOut);
+        let again = SingleInstance::acquire(dir.path(), "bae-test");
+        assert!(matches!(
+            again,
+            Err(SingleInstanceError::AlreadyRunning { .. })
+        ));
     }
 }

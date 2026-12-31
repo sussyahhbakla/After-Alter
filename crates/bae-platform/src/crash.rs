@@ -17,7 +17,8 @@
 //!
 //! The hook always runs before the process ends: release builds use
 //! `panic = "abort"`, which calls the hook first and then aborts (debug builds
-//! and tests unwind).
+//! and tests unwind). A crash in a library, as in the graphics driver, is no
+//! panic: on Linux `report_fault` does the same for one.
 //!
 //! # Emergency-save callbacks
 //!
@@ -39,6 +40,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "linux")]
+use crate::session_end::faults;
 use crate::time::UtcTime;
 
 /// Minimum time between two emergency-save runs (panics can cascade).
@@ -132,16 +135,14 @@ pub fn install(config: CrashConfig) {
             // SAFETY: nothing but the end of the process.
             unsafe { libc::_exit(code) };
         }
-        while ENDING
-            .get()
-            .is_some_and(|ending| *ending != std::thread::current().id())
-        {
-            std::thread::park();
-        }
+        wait_for_whoever_ends();
+        look_for_the_real_cause();
         // A panic while handling a panic (or two threads panicking at once): do the
         // minimum and let the previous hook print the message.
         if !IN_HOOK.swap(true, Ordering::SeqCst) {
             handle_panic(info);
+            #[cfg(target_os = "linux")]
+            PANICKED.store(faults::this_thread(), Ordering::Release);
             IN_HOOK.store(false, Ordering::SeqCst);
         }
         previous(info);
@@ -217,6 +218,19 @@ fn run_saves(saves: Vec<(String, SaveFn)>) -> Vec<EmergencyOutcome> {
         .collect()
 }
 
+/// The report whose saves run: where it is, what it says so far, and how many they are.
+static BEING_SAVED: Mutex<Option<(PathBuf, String, usize)>> = Mutex::new(None);
+
+/// For an emergency save that goes on: what it has by now. The report says so at once, because the
+/// process may be ended before the save is done.
+pub fn saved_already(name: &str, what: &str) {
+    let being_saved = BEING_SAVED.try_lock().ok();
+    if let Some((path, report, saves)) = being_saved.as_ref().and_then(|b| b.as_ref()) {
+        let has = format!("emergency saves:\n  ok    {name}: {what}\n");
+        replace_report(path, &report.replacen(&not_finished(*saves), &has, 1));
+    }
+}
+
 /// Path of the crash report written during this process, if any.
 pub fn last_report() -> Option<PathBuf> {
     state().last_report.clone()
@@ -266,10 +280,67 @@ pub fn report_fatal(message: &str) -> Vec<EmergencyOutcome> {
     // (However short ago a crash saved: the process ends now.)
     state().last_save_run = None;
     let l = panic::Location::caller();
-    report_end(
-        message,
-        &format!("{}:{}:{}", l.file(), l.line(), l.column()),
-    )
+    let location = format!("{}:{}:{}", l.file(), l.line(), l.column());
+    report_end(message, Some(Crash::here(&location)))
+}
+
+/// The same for an end that is no fault of BAE's: the system or the desktop ends it. The report
+/// says so and what was saved, not where in its code BAE was.
+pub fn report_closed(message: &str) -> Vec<EmergencyOutcome> {
+    state().last_save_run = None;
+    report_end(message, None)
+}
+
+/// The thread whose panic was told last.
+#[cfg(target_os = "linux")]
+static PANICKED: std::sync::atomic::AtomicI32 = std::sync::atomic::AtomicI32::new(0);
+
+/// A crash that is no panic ([`faults::listen`]): what one does, on another thread than the one
+/// that crashed. The process ends after this.
+#[cfg(target_os = "linux")]
+pub fn report_fault(fault: &faults::Fault) {
+    // (A panic ends the process by `abort`, once it was told.)
+    if fault.gives_up() && PANICKED.load(Ordering::Acquire) == fault.number {
+        return;
+    }
+    wait_for_whoever_ends();
+    // (And with one that is being told right now the process ends, too.)
+    let mut is_told = false;
+    while IN_HOOK.swap(true, Ordering::SeqCst) {
+        is_told = true;
+        std::thread::sleep(Duration::from_millis(10));
+    }
+    if !is_told {
+        look_for_the_real_cause();
+        if let Some(mut state) = try_state() {
+            state.last_save_run = None;
+            let more = format!("coredumpctl info {}", std::process::id());
+            state.context.push(("more of it".into(), more));
+        }
+        let crash = Crash {
+            thread: fault.thread.clone(),
+            location: "",
+            frames: vec![fault.at.clone()],
+        };
+        let message = fault.to_string();
+        say_farewell(&message, &report_end(&message, Some(crash)));
+    }
+    IN_HOOK.store(false, Ordering::SeqCst);
+}
+
+static REAL_CAUSE: Mutex<Option<fn()>> = Mutex::new(None);
+
+/// From now on a crash asks `looks` first, on the thread that crashed, whether it is only the
+/// consequence of something else, as of a desktop that is gone. It does not come back if it is.
+pub fn set_real_cause(looks: fn()) {
+    *REAL_CAUSE.lock().unwrap_or_else(|p| p.into_inner()) = Some(looks);
+}
+
+fn look_for_the_real_cause() {
+    let real_cause = REAL_CAUSE.try_lock().ok().and_then(|cause| *cause);
+    if let Some(looks) = real_cause {
+        looks();
+    }
 }
 
 static ENDING: OnceLock<std::thread::ThreadId> = OnceLock::new();
@@ -278,6 +349,15 @@ static ENDING: OnceLock<std::thread::ThreadId> = OnceLock::new();
 /// it wait from now on, and do not end the process before everything is saved and said.
 pub fn hold_other_crashes() {
     let _ = ENDING.set(std::thread::current().id());
+}
+
+fn wait_for_whoever_ends() {
+    while ENDING
+        .get()
+        .is_some_and(|ending| *ending != std::thread::current().id())
+    {
+        std::thread::park();
+    }
 }
 
 /// What a crash says to the user, after everything was saved: its message, and what was.
@@ -316,19 +396,68 @@ fn handle_panic(info: &PanicHookInfo<'_>) {
         .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
         .unwrap_or_else(|| "<unknown>".into());
     let message = payload_str(info.payload());
-    let outcomes = report_end(message, &location);
+    say_farewell(message, &report_end(message, Some(Crash::here(&location))));
+}
+
+fn say_farewell(message: &str, outcomes: &[EmergencyOutcome]) {
     let farewell = FAREWELL.try_lock().ok().and_then(|f| *f);
     if let Some(farewell) = farewell {
-        farewell(message, &outcomes);
+        farewell(message, outcomes);
     }
 }
 
-fn report_end(message: &str, location: &str) -> Vec<EmergencyOutcome> {
-    let thread = std::thread::current();
-    let thread_name = thread.name().unwrap_or("<unnamed>").to_owned();
-    let frames = crate::stack::frames();
+/// What a report says of a crash besides its message.
+struct Crash<'a> {
+    /// Which thread it was.
+    thread: String,
+    /// Where in BAE's code (empty: in a library).
+    location: &'a str,
+    /// How it came there.
+    frames: Vec<String>,
+}
 
-    tracing::error!(target: "bae::crash", thread = %thread_name, %location, "panic: {message}");
+impl<'a> Crash<'a> {
+    fn here(location: &'a str) -> Self {
+        Self {
+            thread: name_of_this_thread(),
+            location,
+            frames: crate::stack::frames(),
+        }
+    }
+}
+
+fn name_of_this_thread() -> String {
+    let thread = std::thread::current();
+    thread.name().unwrap_or("<unnamed>").to_owned()
+}
+
+/// `crash`: `None` if it is none.
+fn report_end(message: &str, crash: Option<Crash<'_>>) -> Vec<EmergencyOutcome> {
+    let crashed = crash.is_some();
+    let Crash {
+        thread: thread_name,
+        location,
+        frames,
+    } = crash.unwrap_or_else(|| Crash {
+        thread: name_of_this_thread(),
+        location: "",
+        frames: Vec::new(),
+    });
+
+    // (Another thread may have the log, and not go on.)
+    let is_of_another = location.is_empty();
+    if is_of_another {
+        let (message, thread) = (message.to_owned(), thread_name.clone());
+        crate::logging::last_lines(move || {
+            match crashed {
+                true => tracing::error!(target: "bae::crash", %thread, "{message}"),
+                false => tracing::warn!("{message}"),
+            }
+            crate::logging::flush();
+        });
+    } else {
+        tracing::error!(target: "bae::crash", thread = %thread_name, %location, "panic: {message}");
+    }
 
     // Snapshot state without blocking (this thread may hold the lock).
     let (config, context, saves) = match try_state() {
@@ -362,7 +491,10 @@ fn report_end(message: &str, location: &str) -> Vec<EmergencyOutcome> {
         crate::logging::flush();
         return outcomes;
     };
-    let backtrace = std::backtrace::Backtrace::force_capture().to_string();
+    let backtrace = match is_of_another {
+        true => String::new(),
+        false => std::backtrace::Backtrace::force_capture().to_string(),
+    };
     let log_file = crate::logging::current_log_file();
     let report = |outcomes: &[EmergencyOutcome], saves_running: usize| {
         format_report(&ReportInput {
@@ -381,20 +513,39 @@ fn report_end(message: &str, location: &str) -> Vec<EmergencyOutcome> {
     };
     // The report goes to disk before the saves run: with `panic = "abort"` a
     // save that panics (or hangs past the OS's patience) ends the process.
-    let path = write_report(&config, &report(&[], saves.len()));
+    let begun = report(&[], saves.len());
+    let path = write_report(&config, &begun);
+    let being_saved = |report| {
+        if let Ok(mut being_saved) = BEING_SAVED.try_lock() {
+            *being_saved = report;
+        }
+    };
+    being_saved(path.clone().map(|path| (path, begun, saves.len())));
     let outcomes = run_saves(saves);
+    being_saved(None);
     crate::logging::flush();
     let Some(path) = path else {
         return outcomes;
     };
     if !outcomes.is_empty() {
-        let _ = std::fs::write(&path, report(&outcomes, 0));
+        replace_report(&path, &report(&outcomes, 0));
     }
     // (`eprintln!` panics where nobody reads it, and that ends the process here and now.)
-    let _ = std::io::Write::write_fmt(
-        &mut std::io::stderr(),
-        format_args!("BAE crashed. Crash report: {}\n", path.display()),
-    );
+    let what = match crashed {
+        true => "BAE crashed. Crash report",
+        false => message,
+    };
+    let line = format!("{what}: {}\n", path.display());
+    let says = move || {
+        drop(std::io::Write::write_all(
+            &mut std::io::stderr(),
+            line.as_bytes(),
+        ))
+    };
+    match is_of_another {
+        true => crate::logging::last_lines(says),
+        false => says(),
+    }
     if let Some(mut state) = try_state() {
         state.last_report = Some(path);
     }
@@ -434,7 +585,9 @@ fn format_report(input: &ReportInput<'_>) -> String {
     );
     let _ = writeln!(out, "pid:      {}", std::process::id());
     let _ = writeln!(out, "thread:   {}", input.thread);
-    let _ = writeln!(out, "location: {}", input.location);
+    if !input.location.is_empty() {
+        let _ = writeln!(out, "location: {}", input.location);
+    }
     if let Some(log) = &input.log_file {
         let _ = writeln!(out, "log:      {}", log.display());
     }
@@ -456,11 +609,7 @@ fn format_report(input: &ReportInput<'_>) -> String {
         }
         out.push('\n');
     } else if input.saves_running > 0 {
-        let _ = writeln!(
-            out,
-            "emergency saves: {} did not finish (the process ended first)\n",
-            input.saves_running
-        );
+        let _ = writeln!(out, "{}", not_finished(input.saves_running));
     }
     if !input.frames.is_empty() {
         let _ = writeln!(
@@ -472,8 +621,23 @@ fn format_report(input: &ReportInput<'_>) -> String {
         }
         out.push('\n');
     }
-    let _ = writeln!(out, "backtrace:\n{}", input.backtrace);
+    if !input.backtrace.is_empty() {
+        let _ = writeln!(out, "backtrace:\n{}", input.backtrace);
+    }
     out
+}
+
+/// What a report says until its saves are done.
+fn not_finished(saves: usize) -> String {
+    format!("emergency saves: {saves} did not finish (the process ended first)\n")
+}
+
+/// In one step: whenever the process is ended, one of the two is there.
+fn replace_report(path: &Path, report: &str) {
+    let new = path.with_extension("new");
+    if (std::fs::write(&new, report).and_then(|()| std::fs::rename(&new, path))).is_err() {
+        let _ = std::fs::remove_file(&new);
+    }
 }
 
 fn write_report(config: &CrashConfig, report: &str) -> Option<PathBuf> {
@@ -595,6 +759,38 @@ mod tests {
         assert_eq!(take_previous_crash(dir.path()), Some(report_path));
         assert_eq!(take_previous_crash(dir.path()), None);
 
+        // What a save has already is in the report while it goes on.
+        let reports = dir.path().to_owned();
+        let goes_on = register_emergency_save("goes on", move || {
+            let report = || {
+                let path = std::fs::read_to_string(reports.join(LAST_CRASH_MARKER)).unwrap();
+                std::fs::read_to_string(path).unwrap()
+            };
+            let begun = report();
+            assert!(report_outcomes(&begun).is_empty() && begun.contains("3 did not finish"));
+            saved_already("goes on", "here");
+            let has = report();
+            let here = EmergencyOutcome {
+                name: "goes on".into(),
+                result: Ok("here".into()),
+            };
+            assert_eq!(report_outcomes(&has), [here]);
+            assert!(has.contains("\nmessage:\nit goes on\n") && has.ends_with("\n\n"));
+            Ok("there".into())
+        });
+        let outcomes = report_closed("it goes on");
+        assert_eq!(outcomes[0].result, Ok("there".into()));
+        let report = std::fs::read_to_string(take_previous_crash(dir.path()).unwrap()).unwrap();
+        assert_eq!(report_outcomes(&report), outcomes);
+        saved_already("goes on", "nobody asks any more");
+        let left = std::fs::read_dir(dir.path()).unwrap().flatten();
+        assert!(
+            !left
+                .into_iter()
+                .any(|e| e.path().extension().is_some_and(|e| e == "new"))
+        );
+        drop(goes_on);
+
         // An end that is no panic does the same, also right after one.
         saved.store(false, Ordering::SeqCst);
         let outcomes = report_fatal("no graphics card");
@@ -604,6 +800,21 @@ mod tests {
         let report = std::fs::read_to_string(&report_path).unwrap();
         assert!(report.contains("\nmessage:\nno graphics card"), "{report}");
         assert_eq!(report_outcomes(&report), outcomes);
+
+        // One that is no fault of BAE's is told the same way, without where in its code it was.
+        saved.store(false, Ordering::SeqCst);
+        let outcomes = report_closed("closed from outside");
+        assert!(saved.load(Ordering::SeqCst));
+        let report_path = take_previous_crash(dir.path()).expect("a third report");
+        let report = std::fs::read_to_string(&report_path).unwrap();
+        assert!(
+            report.contains("\nmessage:\nclosed from outside\n"),
+            "{report}"
+        );
+        assert_eq!(report_outcomes(&report), outcomes);
+        for of_a_crash in ["location:", "backtrace:", "frames ("] {
+            assert!(!report.contains(of_a_crash), "{report}");
+        }
         drop(guard);
     }
 

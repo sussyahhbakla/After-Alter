@@ -854,11 +854,23 @@ impl Workspace {
         !self.alerts.is_empty()
     }
 
-    /// Shows `pending` after the alerts before it (the same alert once).
+    /// Shows `pending` after the alerts before it (the same alert once: what it was asked for
+    /// last goes on with the answer).
     pub fn alert(&mut self, pending: PendingAlert) {
-        if !self.alerts.iter().any(|a| a.alert == pending.alert) {
-            self.alerts.push_back(pending);
+        match (self.alerts.iter_mut()).find(|a| a.alert == pending.alert) {
+            Some(waiting) if pending.then.iter().any(Option::is_some) => {
+                waiting.then = pending.then;
+            }
+            Some(_) => {}
+            None => self.alerts.push_back(pending),
         }
+    }
+
+    /// Takes the questions back whose answers run one of these.
+    #[cfg(target_os = "linux")]
+    pub fn withdraw(&mut self, asked_by: impl Fn(&Invocation) -> bool) {
+        self.alerts
+            .retain(|alert| !alert.then.iter().flatten().any(&asked_by));
     }
 
     /// The alert showing, if any (the acceptance tests).
@@ -1085,9 +1097,20 @@ impl Workspace {
     }
 
     /// The last session crashed: show Crash Repair Options (`copy`: the
-    /// recovery copy it wrote, when still on disk; `card`: it had no graphics card any more).
-    pub fn offer_crash_repair(&mut self, copy: Option<std::path::PathBuf>, card: bool) {
-        self.crash_repair = Some(super::crash_repair::CrashRepair::new(copy, card));
+    /// recovery copy it wrote; `there`: that is on disk; `card`: it had no graphics card any more).
+    pub fn offer_crash_repair(
+        &mut self,
+        copy: Option<std::path::PathBuf>,
+        there: bool,
+        card: bool,
+    ) {
+        self.crash_repair = Some(super::crash_repair::CrashRepair::new(copy, there, card));
+    }
+
+    /// Whether Crash Repair Options are open, and Open Project in them opens the copy at `path`.
+    pub fn crash_repair_offers(&self, path: &std::path::Path) -> bool {
+        let dialog = self.crash_repair.as_ref();
+        dialog.is_some_and(|dialog| dialog.offers() == Some(path))
     }
 
     /// A project starts opening or importing (File > Open / New / Import, a

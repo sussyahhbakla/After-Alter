@@ -36,6 +36,7 @@ use x11rb::protocol::xproto::{
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
+use super::ends_linux::OpenDialog;
 use crate::i18n::tr;
 
 /// A dialog that is not there by then does not come any more.
@@ -481,6 +482,7 @@ fn run(
         });
     }
     let mut child = command.spawn()?;
+    OpenDialog::shown_by(child.id());
     let (began, mut came) = (Instant::now(), false);
     let ended = loop {
         if let Some(ended) = child.try_wait()? {
@@ -708,6 +710,7 @@ impl Open {
     /// said not to respond, and be offered to be ended with all that is not saved. Nobody asks a
     /// window that does not say that it answers.
     fn over(owner: Option<&Owner>) -> Self {
+        OpenDialog::opens();
         let server = owner.and_then(|owner| Server::reached(owner.clone()));
         let mut protocols = Vec::new();
         let mut pictures = Vec::new();
@@ -811,6 +814,7 @@ fn the_dialog(
 
 impl Drop for Open {
     fn drop(&mut self) {
+        OpenDialog::closes();
         if let Some(server) = &self.server {
             for (window, protocols) in &self.protocols {
                 server.set_protocols(*window, protocols);

@@ -439,6 +439,34 @@ const ZH: &[(&str, &str)] = &[
         crate::autosave::UNSAVED_PROJECT,
         "BAE 上次没有正常退出，“{name}”还有没保存的修改：\n\n{path}\n\n打开这个项目就能恢复，现在打开吗？",
     ),
+    (
+        crate::autosave::CLOSED_COPY,
+        "修改还没保存，BAE 就被系统关闭了。没保存的修改在 {time} 存的一份副本里：\n\n{path}\n\n要打开这份副本吗？打开后是一个还没保存过的项目，不会覆盖任何文件。",
+    ),
+    (
+        crate::autosave::CLOSED_PROJECT,
+        "“{name}”的修改还没保存，BAE 就被系统关闭了：\n\n{path}\n\n打开这个项目就能恢复，现在打开吗？",
+    ),
+    (
+        crate::autosave::EARLIER_COPY,
+        "更早一次使用时有修改一直没保存，它们在 {time} 存的一份副本里：\n\n{path}\n\n要打开这份副本吗？打开后是一个还没保存过的项目，不会覆盖任何文件。",
+    ),
+    (
+        crate::autosave::EARLIER_PROJECT,
+        "“{name}”有更早一次使用时留下、一直没保存的修改：\n\n{path}\n\n打开这个项目就能恢复，现在打开吗？",
+    ),
+    (
+        crate::autosave::COPY_NOT_THERE,
+        "上次没保存的修改在一份副本里，但它所在的磁盘或网络盘现在没有连接：\n\n{path}\n\n请先把它连接好，再打开这个项目，或者重新启动 BAE，那时 BAE 会问要不要打开这份副本。",
+    ),
+    (
+        crate::emergency::NOT_KEPT,
+        "修改还没保存，BAE 就被系统关闭了，也没能存下副本：{error}",
+    ),
+    (
+        crate::emergency::NOT_FINISHED,
+        "副本还没写完，BAE 就被结束了。",
+    ),
     (crate::autosave::NOT_NEEDED, "不用了"),
     ("{name} (recovered)", "{name}（恢复）"),
     ("Open Copy", "打开副本"),
@@ -1090,6 +1118,13 @@ mod tests {
                 crate::autosave::LEFT_COPY,
                 crate::autosave::UNSAVED_COPY,
                 crate::autosave::UNSAVED_PROJECT,
+                crate::autosave::CLOSED_COPY,
+                crate::autosave::CLOSED_PROJECT,
+                crate::autosave::EARLIER_COPY,
+                crate::autosave::EARLIER_PROJECT,
+                crate::autosave::COPY_NOT_THERE,
+                crate::emergency::NOT_KEPT,
+                crate::emergency::NOT_FINISHED,
                 crate::autosave::NOT_NEEDED,
                 "{name} (recovered)",
                 "Open Copy",

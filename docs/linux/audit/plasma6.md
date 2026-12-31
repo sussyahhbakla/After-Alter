@@ -112,7 +112,7 @@ Where this file and another note differ, this one was seen on Plasma 6. Section 
 | Start maximised | windowing-7 | winit's message before mapping is lost. The property `_NET_WM_STATE` before mapping, or the message right after it, both work and keep the normal size | stand-in |
 | `_NET_ACTIVE_WINDOW` | shell-12 | Source 1 (winit): forward if a Wayland window is in front, also from minimised; only "demands attention" if an X11 one is. Source 2: always | stand-in |
 | The portal's dialog for `x11:<number>` | shell-2 | marked modal, but one click into the owner puts it behind; button of its own in the task bar | stand-in, BAE |
-| "Terminate" in "Not Responding" | plasma-2, shell-3 | SIGABRT at once, SIGKILL 5 s later. No SIGTERM | stand-in |
+| "Terminate" in "Not Responding" | plasma-2, shell-3 | SIGABRT at once, SIGKILL 4 s later (16 times 250 ms in KWin's `killer.cpp`). No SIGTERM | stand-in |
 | Order at a log-out, for an X11 program without session protocol | shell-3 | not asked; X server gone 0.6 to 1.2 s after the order; SIGTERM 10 s after that; still alive 18 s after SIGTERM | stand-in, BAE (5) |
 | Session protocol (XSMP: `libSM`, `libICE`) | shell-3 | works on Wayland, also for a program from the start menu (`SESSION_MANAGER` is in its environment). Asked before all others; may ask the user, and KDE waits; "cancel" stops the whole log-out. After `Die` close the connection and end: a stand-in that stayed cost 10 s (ksmserver: "SmsDie timeout") | stand-in (3) |
 | `Xft.dpi` | windowing, shell-1 | set by Plasma, live: 96, 120, 144, 168, 192 for 100, 125, 150, 175, 200 %. No XSETTINGS here (kde-gtk-config is not in the image; the owner may have it) | measured |
@@ -176,7 +176,7 @@ winit's event loop. "Terminate" sends SIGABRT, for which BAE keeps no copy.
 depends on kdialog, but this image has none: a check on the bed tries the way without it by itself, and the box must not come there either.
 Natively the promise cannot be taken back: there the event loop has to go on, with rfd's asynchronous dialogs and the answer as a `UserEvent`. Worth it only when native Wayland
 becomes the default.
-For a BAE that really hangs: the thread that waits for signals (shell-3) could take SIGABRT as well; Plasma leaves 5 seconds until SIGKILL. BAE's own `abort()` raises it in its
+For a BAE that really hangs: the thread that waits for signals (shell-3) could take SIGABRT as well; Plasma leaves 4 seconds until SIGKILL. BAE's own `abort()` raises it in its
 own thread and would still end the program. An idea, not tried.
 **Test.** Bed: Ctrl+I, click beside the dialog, click BAE's X, wait 12 s, picture: no box of Plasma's. Cancel: BAE is still there.
 

@@ -39,6 +39,7 @@ x11rb::atom_manager! {
     Atoms: AtomsCookie {
         _KDE_NET_WM_COLOR_SCHEME,
         _MOTIF_WM_HINTS,
+        _NET_ACTIVE_WINDOW,
         _NET_FRAME_EXTENTS,
         _NET_RESTACK_WINDOW,
         _NET_WM_ICON,
@@ -171,6 +172,27 @@ pub(super) fn corner(window: &Window) -> Option<PhysicalPosition<i32>> {
         content.x - i32::from(left),
         content.y - i32::from(above),
     ))
+}
+
+/// Brings `window` to the front from wherever it is and gives it the keyboard, as if its user had
+/// chosen it in the task bar. winit asks for that as any program may: KWin leaves the window that
+/// was used last in front then, and BAE's entry in the task bar blinks. `false`: nobody was told.
+pub(super) fn chosen_by_the_user(window: &Window) -> bool {
+    use x11rb::protocol::xproto::{ClientMessageEvent, EventMask};
+    const IN_THE_TASK_BAR: u32 = 2;
+    let Some(window) = number(window) else {
+        return false;
+    };
+    let told = ask(|server| {
+        let what = server.atoms._NET_ACTIVE_WINDOW;
+        let message = ClientMessageEvent::new(32, window, what, [IN_THE_TASK_BAR, 0, 0, 0, 0]);
+        let to = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
+        (server
+            .connection
+            .send_event(false, server.root, to, message)?)
+        .check()
+    });
+    told.is_some()
 }
 
 /// Has `window`, not shown yet, belong to `owner` as Windows has it with an owned tool window:

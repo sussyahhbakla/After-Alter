@@ -67,7 +67,14 @@ use std::process::ExitCode;
 use bae_app::AppBuilder;
 use bae_host::file_error;
 
+/// (What is not saved can still be written when a library has crashed, and broken the heap.)
+#[cfg(target_os = "linux")]
+#[global_allocator]
+static HEAP: bae_platform::session_end::heap::Heap = bae_platform::session_end::heap::Heap;
+
 pub fn main() -> ExitCode {
+    // (It is noted now: an update may take its place at any time.)
+    let _ = bae_platform::own_program::own_program();
     #[cfg(windows)]
     if let [flag, directory] = std::env::args_os().skip(1).collect::<Vec<_>>().as_slice()
         && flag == "--bake-fxc"
