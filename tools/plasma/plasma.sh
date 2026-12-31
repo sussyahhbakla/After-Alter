@@ -22,6 +22,7 @@
 #   plasma.sh no-hdr                 turns "HDR previews" off in BAE's preferences: without it BAE's native window is black
 #                                    here (not through XWayland), which is the fault of this test bed, see README.md
 #   plasma.sh log [NAME]             what the program started last said (or NAME); log list; log session [journalctl's options]
+#   plasma.sh scale 1.25             changes the scale of the running session, like the slider in System Settings
 #   plasma.sh status                 what is up and how much memory it takes
 #   plasma.sh login                  logs the user in again after a log-out
 #   plasma.sh stop                   ends it all; the user's home and the logs stay in the state folder
@@ -61,6 +62,7 @@ end() {
   kill -9 "$pid" 2>/dev/null || true
   rm -f "$state/$1.pid"
 }
+members() { find "$group" -name cgroup.procs -exec cat {} + 2>/dev/null | tr '\n' ' ' || true; }
 # The first process of the system: number 1 for itself.
 system() {
   local p
@@ -104,29 +106,32 @@ start)
   system >/dev/null && die "it is running already (state folder $state)"
   running keeper >/dev/null && die "it is starting already, or waits for a place (plasma.sh stop ends that)"
   [[ -z $bae || -x $bae ]] || die "no program $bae"
-  for f in own nested kde newer; do [[ -d $P/$f ]] || die "$P/$f is missing: make-root.sh"; done
+  for f in own nested kde newer outer; do [[ -d $P/$f ]] || die "$P/$f is missing: make-root.sh"; done
   [[ -d $BASE/usr ]] || die "the base $BASE is missing"
   bae="${bae:+$(realpath "$bae")}" tree="$(realpath "$tree")"
 
-  rm -rf "$state"/{up,work,root,display}; mkdir -p "$state/home"
+  "$0" stop   # what a start that failed may have left
+  mkdir -p "$state/home"
   [[ $fresh ]] && { rm -rf "$state/home" "$state/logs"; mkdir -p "$state/home" "$state/logs"; }
   echo "${slot:-0}" >"$state/slot"
 
-  # Xvfb, in it Weston, in that KWin: KWin 6.8 draws into another Wayland compositor without a graphics card, but not into Xvfb.
+  # Xvfb, in it sway, in that KWin: KWin 6.8 draws into a Wayland compositor without a graphics card, but not into Xvfb.
+  # Why sway: a nested KWin takes its scale from the compositor around it (not from --scale, nor from System Settings).
+  # Weston 13 cannot say one, and KWin 5.27 lacks wp_single_pixel_buffer_manager_v1, without which KWin 6.8 ends.
   short="$(mktemp -d /tmp/plasma-bed-XXXXXX)"; echo "$short" >"$state/short"   # (a socket's path has at most 108 letters)
   launch xvfb bash -c 'exec Xvfb -displayfd 5 -screen 0 "$1x24" -dpi 96 -s 0 -noreset 5>"$2"' x "$size" "$short/number"
   for _ in $(seq 100); do [[ -s "$short/number" ]] && break; sleep 0.1; done
   [[ -s "$short/number" ]] || { cat "$state/logs/xvfb.log"; "$0" stop; die "Xvfb did not start"; }
   echo ":$(cat "$short/number")" >"$state/display"
-  # No key combination is Weston's: all are for Plasma.
-  printf '[core]\nidle-time=0\nallow-zap=false\n[shell]\nbinding-modifier=none\n[keyboard]\nkeymap_layout=us\n' >"$short/weston.ini"
-  launch weston env XDG_RUNTIME_DIR="$short" DISPLAY="$(cat "$state/display")" weston --backend=x11-backend.so --renderer=pixman \
-    --shell=kiosk-shell.so --width="${size%x*}" --height="${size#*x}" --config="$short/weston.ini" --socket=outer
-  for _ in $(seq 100); do [[ -S "$short/outer" ]] && break; sleep 0.1; done
-  [[ -S "$short/outer" ]] || { tail -20 "$state/logs/weston.log"; "$0" stop; die "Weston did not start"; }
+  { cat "$here/outer/sway.conf"; echo "output X11-1 mode $size scale $scale"; } >"$short/sway.conf"
+  launch outer env -i PATH=/usr/bin:/bin LANG=C.UTF-8 HOME="$short" XDG_RUNTIME_DIR="$short" DISPLAY="$(cat "$state/display")" \
+    LD_LIBRARY_PATH="$P/outer/usr/lib/x86_64-linux-gnu" SWAYSOCK="$short/ipc" WLR_BACKENDS=x11 WLR_RENDERER=pixman \
+    "$P/outer/usr/bin/sway" -c "$short/sway.conf"
+  for _ in $(seq 100); do [[ -S "$short/wayland-1" ]] && break; sleep 0.1; done
+  [[ -S "$short/wayland-1" ]] || { tail -20 "$state/logs/outer.log"; "$0" stop; die "sway did not start"; }
 
   mkdir -p "$group"
-  export up="$state/up" home="$state/home" outer="$short/outer" layers="$P/own:$P/nested:$P/kde:$P/newer:$BASE" tree bae size scale here
+  export up="$state/up" home="$state/home" outer="$short/wayland-1" layers="$P/own:$P/nested:$P/kde:$P/newer:$BASE" tree bae size scale here
   inside=(bash -c 'echo $$ >"$0/cgroup.procs"; exec "$@"' "$group"
     unshare --mount --pid --net --ipc --uts --cgroup --fork --kill-child -- "$here/inside.sh")
   if [[ $slot ]]; then launch keeper "$slots" "${inside[@]}"; else launch keeper "${inside[@]}"; fi
@@ -170,6 +175,11 @@ run)
     echo "$name has ended already ($code):"; tail -20 "$log"
     ((code == 0)) || exit "$code"
   fi
+  ;;
+scale)
+  [[ ${1:-} =~ ^[0-9]+(\.[0-9]+)?$ ]] || die "a scale like 1.5"
+  system >/dev/null || die "no session here (state folder $state): plasma.sh start"
+  SWAYSOCK="$(cat "$state/short")/ipc" LD_LIBRARY_PATH="$P/outer/usr/lib/x86_64-linux-gnu" "$P/outer/usr/bin/swaymsg" -q output X11-1 scale "$1"
   ;;
 no-hdr)
   user python3 -c '
@@ -244,7 +254,7 @@ status)
   else
     echo "nobody is logged in"
   fi
-  python3 -I - "$group" "$(running xvfb || true)" "$(running weston || true)" <<'E'
+  python3 -I - "$group" "$(running xvfb || true)" "$(running outer || true)" <<'E'
 import os, sys
 group, outer = sys.argv[1], [p for p in sys.argv[2:] if p]
 pids = {}
@@ -275,13 +285,13 @@ stop)
   fi
   end keeper
   for _ in $(seq 100); do
-    left="$(find "$group" -name cgroup.procs -exec cat {} + 2>/dev/null | wc -l)"; ((left == 0)) && break; sleep 0.1
+    [[ -z "$(members)" ]] && break; sleep 0.1
   done
   [[ -d $group ]] && { find "$group" -depth -type d -exec rmdir {} \; 2>/dev/null || true; }
-  end weston; end xvfb
+  end outer; end xvfb
   [[ -s "$state/short" ]] && short="$(cat "$state/short")" && [[ $short == /tmp/plasma-bed-* ]] && rm -rf "$short"
   rm -rf "$state"/{up,work,root,display,short,slot}
-  [[ -d $group ]] && die "these are still there: $(find "$group" -name cgroup.procs -exec cat {} + | tr '\n' ' ')"
+  [[ -d $group ]] && die "these are still there: $(members)"
   true
   ;;
 *) awk 'NR > 1 && !/^#/ { exit } NR > 1 { sub(/^# ?/, ""); print }' "$0"; exit 2 ;;
