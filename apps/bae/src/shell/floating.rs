@@ -454,6 +454,11 @@ impl Floats {
         f.info.events.clear();
         let mut commands = window_commands(&mut f.builder, builder, &f.info);
         if let Some(unit) = self.unit {
+            #[cfg(target_os = "linux")]
+            commands.retain(|command| match command {
+                egui::ViewportCommand::OuterPosition(at) => !carried(&f.window, *at * unit),
+                _ => true,
+            });
             let own = egui_winit::pixels_per_point(ctx, &f.window);
             for command in &mut commands {
                 if let egui::ViewportCommand::OuterPosition(at) = command {
@@ -736,6 +741,12 @@ impl Floats {
     }
 }
 
+/// Puts the corner of `window` at a pixel of the desktop ([`super::x11::carry`]).
+#[cfg(target_os = "linux")]
+fn carried(window: &Window, to: egui::Pos2) -> bool {
+    super::x11::carry(window, winit::dpi::PhysicalPosition::new(to.x, to.y).cast())
+}
+
 fn window_commands(
     previous: &mut ViewportBuilder,
     requested: ViewportBuilder,
@@ -859,6 +870,11 @@ fn make_window(
     window.set_visible(true);
     let mut info = ViewportInfo::default();
     look_at(&mut info, ctx, &window, unit, true);
+    // The window manager knows it now: it may lie over the edge of the screen, too.
+    #[cfg(target_os = "linux")]
+    if let Some(corner) = corner.filter(|_| !is_menu) {
+        carried(&window, corner);
+    }
     Ok(Float {
         window,
         surface,
