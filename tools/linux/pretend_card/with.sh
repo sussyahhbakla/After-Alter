@@ -5,7 +5,8 @@
 #   PRETEND_VRAM_MB=2048 tools/linux/pretend_card/with.sh amd cargo test -p bae-gpu
 #
 # The cards: nvidia, amd, intel (without Resizable BAR), nvidia-rebar, amd-rebar, intel-rebar (with
-# it), integrated, apu (graphics in the processor), software, and twins: two NVIDIA cards of one name.
+# it), integrated, apu (graphics in the processor), plain (a card with the computer's memory), software,
+# and twins: two NVIDIA cards of one name.
 # Needs a C compiler, Vulkan's headers and Mesa's lavapipe (CachyOS: vulkan-headers vulkan-swrast).
 set -euo pipefail
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -18,6 +19,8 @@ built="$(cd "$built" && pwd)"
 if [[ ! -f "$built/libvulkan.so.1" || "$here/card.c" -nt "$built/libvulkan.so.1" ]]; then
   "${CC:-cc}" -O1 -shared -fPIC -o "$built/new.$$" "$here/card.c" -ldl -lpthread
   mv "$built/new.$$" "$built/libvulkan.so.1"
+  # (NVIDIA's library that knows who has a card's memory is in it, too.)
+  ln -sf libvulkan.so.1 "$built/libnvidia-ml.so.1"
 fi
 
 if [[ "$card" == twins ]]; then

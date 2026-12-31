@@ -486,8 +486,14 @@ const EDITING_SHOWN_FOR: Duration = Duration::from_secs(10);
 /// How long file commands wait for the frame that commits a value being typed
 /// before they run anyway (a window that does not redraw, e.g. minimized).
 const COMMIT_WAIT: Duration = Duration::from_millis(300);
-/// How often device recovery is attempted before giving up.
+/// How often in a row device recovery is attempted before giving up.
 const MAX_DEVICE_RECOVERIES: u32 = 3;
+/// After a device worked for so long the next loss is the first of a row again: a driver may
+/// lose it each time the computer sleeps.
+const WORKS_AGAIN: Duration = Duration::from_secs(60);
+/// A driver that is setting the card up again may make no device for some seconds: so often one
+/// is asked for, once a second.
+const DEVICE_TRIES: u32 = 8;
 
 /// The single-instance lock and channel of the GUI.
 const INSTANCE: &str = "bae-gui";
@@ -845,6 +851,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         to_show: None,
         last_resize: None,
         recoveries: 0,
+        lost: None,
         last_words: None,
         debug_lose_card: std::env::var_os(DEBUG_LOSE_CARD).map(Into::into),
         gate: CommitGate::default(),
@@ -1217,6 +1224,8 @@ struct Shell {
     /// Time of the last `Resized` event while live-resize mode is on.
     last_resize: Option<Instant>,
     recoveries: u32,
+    /// When the device was lost last, and how often in a row by then ([`WORKS_AGAIN`]).
+    lost: Option<(Instant, u32)>,
     /// Why BAE ends, said by the system's message box once its windows are gone.
     last_words: Option<String>,
     /// [`DEBUG_LOSE_CARD`].
@@ -1347,8 +1356,13 @@ impl Shell {
         Ok(Arc::new(window))
     }
 
-    /// Creates the GPU context, surface, egui state and renderer for `window`.
-    fn create_view(&mut self, window: Arc<Window>) -> anyhow::Result<WindowView> {
+    /// Creates the GPU context, surface, egui state and renderer for `window`. `tried_again`: a
+    /// card that does not work now may do so in a moment.
+    fn create_view(
+        &mut self,
+        window: Arc<Window>,
+        tried_again: bool,
+    ) -> anyhow::Result<WindowView> {
         let mut desc = self
             .app
             .resource::<GpuContextDescriptor>()
@@ -1356,7 +1370,7 @@ impl Shell {
             .unwrap_or_default();
         let (gpu, surface) = match GpuContext::new_with_surface(desc.clone(), window.clone()) {
             // The card the user chose does not work.
-            Err(_) if matches!(desc.adapter, AdapterSelection::Named(_)) => {
+            Err(_) if !tried_again && matches!(desc.adapter, AdapterSelection::Named(_)) => {
                 if let AdapterSelection::Named(card) = std::mem::take(&mut desc.adapter) {
                     crate::graphics_card::gave_up(&self.prefs, card);
                 }
@@ -4468,13 +4482,16 @@ impl Shell {
             end_as_it_is(&reason);
         }
         self.recoveries += 1;
+        let before = self.lost.filter(|(at, _)| at.elapsed() < WORKS_AGAIN);
+        let in_a_row = before.map_or(0, |(_, times)| times) + 1;
+        self.lost = Some((Instant::now(), in_a_row));
         let info = view.gpu.lost_info();
         tracing::warn!(
             "GPU device lost ({}); recreating (attempt {})",
             info.map(|i| i.message).unwrap_or_default(),
             self.recoveries
         );
-        if self.recoveries > MAX_DEVICE_RECOVERIES {
+        if in_a_row > MAX_DEVICE_RECOVERIES {
             self.end_without_gpu(
                 event_loop,
                 &anyhow::anyhow!("the GPU device was lost repeatedly; giving up"),
@@ -4501,7 +4518,18 @@ impl Shell {
         let made = if gone {
             Err(anyhow::anyhow!("no graphics card ({DEBUG_LOSE_CARD})"))
         } else {
-            self.create_view(window)
+            let mut tries = 1;
+            loop {
+                let wait = cfg!(target_os = "linux") && tries < DEVICE_TRIES;
+                match self.create_view(window.clone(), wait) {
+                    Err(error) if wait => {
+                        tracing::warn!("no GPU device yet: {error:#}");
+                        tries += 1;
+                        std::thread::sleep(Duration::from_secs(1));
+                    }
+                    made => break made,
+                }
+            }
         };
         match made {
             Ok(mut view) => {
@@ -5921,7 +5949,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             Ok(window) => window,
             Err(error) => return self.fail(event_loop, &error),
         };
-        match self.create_view(window) {
+        match self.create_view(window, false) {
             Ok(mut view) => {
                 // Screen readers (VoiceOver, Narrator) and UI automation read the
                 // labelled widgets through accesskit (issue #116).
