@@ -1,0 +1,20 @@
+# Package `tests`: the tests that are switched off, and one command to check everything
+
+Entries: all of `docs/linux/audit/tests.md` (tests-1 to tests-10) except the movie tests (`tests-4`, `tests-6`: package `media`).
+
+What the owner must get: whoever changes the program later (a new session that knows nothing) finds out with one command in a few minutes whether they broke something, and with a second one, longer, whether a version can go out.
+
+Decisions:
+- `tools/linux/check.sh`: `quick` (about two minutes on 4 cores after a build), `area <name>` (projects, effects, render, text, media, interface, desktop, package), `full`. It prints one line per part, keeps logs, ends with
+  a plain summary, and compares with a list of the failures known on a machine without a card (`tools/linux/known-failures.txt`, each with its reason), so that a new failure stands out and a cured one is noticed.
+- Switch on for Linux what is switched off (265 tests), and repair what then fails: a wrong expectation in the test, or a fault in the program. A fault in a file another package owns: repair it if it is small, else report it.
+- Pretending a real card (`pretend/card.c`) becomes part of `tools/linux/`, so that the drawing path of real cards runs in the tests.
+- Wayland and X11 windows: a handful of tests that start the program, press keys, drag a panel and compare pictures; robust against slow machines (wait for a state, not for a time).
+
+Files you own: `tools/linux/*check*`, `tools/linux/tests/`, `apps/bae/src/acceptance`, `apps/bae/tests`, `cfg` lines of tests everywhere.
+
+The report's proposed gates (section 7) are the starting point; keep their times in mind: `quick` must stay near two minutes.
+Later sessions run in a container without a card, as root, on Ubuntu, with 4 cores, 15 GB of memory and about 30 GB of disk: the scripts must say at the start what is missing (packages, disk) and must not fill the disk.
+
+Already there (made by the coordinator): `tools/linux/check.py` (`quick`, areas, `full`; it replaces the `check.sh` named above), `tools/linux/known-failures.txt`, `tools/linux/tests/{offline.py,pretend_card.c,window_check.py}`. Go on from these: try every area once, correct the lists and the times,
+add what is missing (dialogs through a stand-in portal, a Wayland window, movies, the package), and keep the way it prints. `/home/user/tools/plasma/README.md` tells how to start a real Plasma 6 here; if that turns out to be of use for later sessions, put a script that fetches and starts it into `tools/linux/tests/`.

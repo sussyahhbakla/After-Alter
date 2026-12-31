@@ -1,0 +1,13 @@
+#!/bin/bash
+# Runs a compiler while holding one of a few machine-wide slots, so that many builds at once stay within 4 cores / 15 GB.
+mkdir -p /home/user/tools/slots
+i=$((RANDOM % 5))
+while :; do
+  for n in 0 1 2 3 4; do
+    k=$(((i + n) % 5))
+    exec 9>"/home/user/tools/slots/$k"
+    if flock -n 9; then "$@"; exit $?; fi
+    exec 9>&-
+  done
+  sleep 0.05
+done

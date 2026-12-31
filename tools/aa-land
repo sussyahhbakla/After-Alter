@@ -1,0 +1,30 @@
+#!/bin/bash
+# aa-land: puts the branch you are on into main. Rebases on main, builds, runs every test, fast-forwards main and
+# saves it to the private GitHub repository. Nothing is changed in main unless all of that works.
+root=$(git rev-parse --show-toplevel) || exit 1
+cd "$root" || exit 1
+main=/home/user/after-alter
+branch=$(git branch --show-current)
+[ "$root" = "$main" ] && { echo "Run this in your own worktree, not in $main"; exit 1; }
+[ -n "$(git status --porcelain)" ] && { echo "Commit or remove these first:"; git status --short | head -20; exit 1; }
+check() {
+  git rebase -q main > /dev/null 2>&1 || { echo "CONFLICT with main in:"; git diff --name-only --diff-filter=U; git rebase --abort; echo "Rebase by hand (git rebase main), then run aa-land again."; return 1; }
+  /home/user/tools/aa-build || return 1
+  local out; out=$(timeout 600 build/aa_tests 2>&1) || { echo "$out" | tail -60; echo "TESTS FAILED"; return 1; }
+  echo "$out" | tail -3
+}
+exec 8>/home/user/tools/land.lock
+for try in 1 2 3; do
+  base=$(git rev-parse main)
+  [ $try = 3 ] && flock 8      # after two lost races, keep others out while checking
+  check || exit 1
+  [ $try = 3 ] || flock 8
+  if [ "$(git rev-parse main)" = "$base" ]; then
+    git -C $main merge -q --ff-only "$branch" || { echo "Could not fast-forward main"; exit 1; }
+    for wait in 0 2 4 8 16; do sleep $wait; git -C $main push -q origin main 2>/tmp/aa-push.log && { echo "Landed and saved: $(git log -1 --format='%h %s')"; exit 0; }; done
+    echo "Landed locally, but saving to GitHub failed:"; tail -3 /tmp/aa-push.log; exit 0
+  fi
+  flock -u 8
+  echo "main moved while testing, trying again"
+done
+exit 1

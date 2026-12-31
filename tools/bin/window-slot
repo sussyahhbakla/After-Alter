@@ -1,0 +1,11 @@
+#!/bin/bash
+# window-slot COMMAND...: runs COMMAND while holding one of two places, so that no more than two copies of the
+# program with a window (3 GB each as a debug build) are up at a time on this machine.
+for try in $(seq 1 900); do
+  for n in 1 2; do
+    exec 9>/tmp/window-slot-$n
+    if flock -n 9; then "$@"; exit $?; fi
+  done
+  sleep 2
+done
+echo "window-slot: no free place in half an hour" >&2; exit 75

@@ -1,0 +1,23 @@
+#!/bin/bash
+# Lets at most two cargo runs work at once (the machine has 4 cores and 15 GB): the others wait.
+# Tests of single crates are built with the program's own options (../same_features.py), or half of the libraries are built again.
+real=/root/.cargo/bin/cargo
+[ -x "$real" ] || real=$(PATH=${PATH//\/home\/user\/tools\/bin:/} command -v cargo)
+case "$1" in fmt|metadata|--version|-V|tree) exec "$real" "$@";; esac
+[ -n "$CARGO_SLOT" ] && exec "$real" "$@"      # already inside one (cargo xtask, build scripts)
+if [ "$1" = test ] || [ "$1" = t ]; then
+  mapfile -d '' -t new < <(/usr/bin/python3 /home/user/tools/same_features.py "$real" "$@" 2>/dev/null)
+  if [ "${#new[@]}" -gt 0 ] && [ "${new[*]}" != "$*" ]; then
+    echo "(queue: run as: cargo ${new[*]})" >&2
+    set -- "${new[@]}"
+  fi
+fi
+export CARGO_SLOT=1 CARGO_BUILD_JOBS="${CARGO_BUILD_JOBS:-3}"
+while :; do
+  for n in 1 2; do
+    exec 9>"/tmp/cargo-slot-$n"
+    if flock -n 9; then exec "$real" "$@"; fi
+    exec 9>&-
+  done
+  sleep 2
+done
