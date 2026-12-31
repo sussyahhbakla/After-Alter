@@ -372,14 +372,16 @@ fn field(
             previous.preview(ui, cx, None);
             ui.memory_mut(|m| m.surrender_focus(edit));
         }
-        let response = character::combo(ui, shown, width, label);
+        let response = character::combo_sized(ui, shown, egui::vec2(width, 22.0), label);
         bae_ui::a11y::value_source(&response, bae_ui::a11y::VERBATIM_VALUE);
-        #[cfg(target_os = "linux")]
-        let response = if missing.is_some() && response.hovered() {
-            response.on_hover_text(project_fonts::with_stand_in(font).0)
-        } else {
-            response
-        };
+        let response = response.on_hover_ui(|ui| {
+            ui.set_max_width(ui.spacing().tooltip_width);
+            ui.label(label);
+            #[cfg(target_os = "linux")]
+            if missing.is_some() {
+                ui.label(project_fonts::with_stand_in(font).0);
+            }
+        });
         if response.clicked() {
             let picker = Picker {
                 text: shown.to_owned(),

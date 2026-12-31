@@ -5,7 +5,11 @@
 //! they were cut off where the letters end.
 
 #[cfg(feature = "render")]
+mod colors;
+#[cfg(feature = "render")]
 mod draw;
+#[cfg(all(feature = "render", target_os = "linux"))]
+pub(crate) use draw::images;
 #[cfg(all(feature = "render", target_os = "linux"))]
 pub use draw::{Drawn, drawn, is_drawn};
 #[cfg(feature = "render")]
@@ -65,6 +69,25 @@ pub(crate) fn alone(
     (HERE && !says_it).then(|| bounds(font, glyph, location))?
 }
 
+/// The same where the picture is drawn although the glyph has an outline: one of outlines in several
+/// colours goes before it.
+pub(crate) fn drawn_box(
+    font: &FontRef<'_>,
+    glyph: GlyphId,
+    location: LocationRef<'_>,
+    outline: Option<BoundingBox>,
+) -> Option<[f32; 4]> {
+    match HERE && is_colored(font, glyph) {
+        true => bounds(font, glyph, location),
+        false => alone(font, glyph, location, outline),
+    }
+}
+
+/// Whether `glyph` is a picture of outlines in several colours.
+fn is_colored(font: &FontRef<'_>, glyph: GlyphId) -> bool {
+    font.color_glyphs().get(glyph).is_some() && font.cpal().is_ok()
+}
+
 fn bounds(font: &FontRef<'_>, glyph: GlyphId, location: LocationRef<'_>) -> Option<[f32; 4]> {
     let em = Size::new(1.0);
     let Some(color) = font.color_glyphs().get(glyph) else {
@@ -73,7 +96,8 @@ fn bounds(font: &FontRef<'_>, glyph: GlyphId, location: LocationRef<'_>) -> Opti
         let r = place(font, &bitmap)?.transform_rect_bbox(pixels);
         return Some([r.x0, -r.y1, r.x1, -r.y0].map(|n| n as f32));
     };
-    // Outlines in several colours: the box the font gives them, or that of all.
+    // Outlines in several colours: the box the font gives them, or that of all, or of the outline for
+    // who has no colours.
     let sides = |b: BoundingBox| [b.x_min, b.y_min, b.x_max, b.y_max];
     if let Some(clip) = color.bounding_box(location, em) {
         return Some(sides(clip));
@@ -91,7 +115,9 @@ fn bounds(font: &FontRef<'_>, glyph: GlyphId, location: LocationRef<'_>) -> Opti
             most(a[3], b[3]),
         ]
     };
-    layers.map(sides).reduce(around).or_else(|| {
+    let own = metrics.bounds(glyph).filter(|b| b.y_max > b.y_min);
+    let all = layers.map(sides).reduce(around);
+    all.or_else(|| own.map(sides)).or_else(|| {
         let line = font.metrics(em, location);
         Some([
             0.0,

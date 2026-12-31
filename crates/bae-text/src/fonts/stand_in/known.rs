@@ -169,6 +169,9 @@ const FONTS: &[Row] = &[
     ("batang|gungsuh|applemyungjo|adobemyungjo|nanummyeongjo|sourcehanserifkr|sourcehanserifk|notoserifcjkkr|notoserifkr", Serif, "Noto Serif CJK KR, Source Han Serif KR, Source Han Serif K, Noto Serif KR", "NanumMyeongjo, Baekmuk Batang, Noto Sans CJK KR, Source Han Sans KR", [0, 0, 0]),
 ];
 
+/// Sans serifs of which every Linux has one, the first that is taken where the system names none.
+pub(super) const USUAL: &str = "Noto Sans, Liberation Sans, DejaVu Sans, Open Sans, Inter, Inter Variable, Adwaita Sans, Cantarell, Roboto, Ubuntu, Arimo, FreeSans";
+
 /// Fonts in one weight that is not a regular one, where no word of their names says so. (Also free
 /// ones that stand in for them.)
 const HEAVY: &[&str] = &[
@@ -259,6 +262,7 @@ mod tests {
             assert!(bold == 0 || regular > 0, "{names}");
             assert!(capitals == 0 || (500..900).contains(&capitals), "{names}");
         }
+        assert!(list(USUAL).all(|family| family.trim() == family && !family.is_empty()));
         for name in CAPITALS.iter().chain(SMALL_CAPITALS) {
             assert!(names.contains(name), "{name}");
         }

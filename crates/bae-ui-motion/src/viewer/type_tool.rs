@@ -17,12 +17,13 @@ mod field;
 use bae_motion::query::{self, CompInfo};
 use bae_motion::text::{DEFAULT_SIZE, TextReplacement};
 use bae_ui::PanelContext;
+use egui::epaint::text::characters;
+use egui::text::CCursor;
 use egui::{
     Color32, FontId, Id, Key, Painter, PointerButton, Pos2, Rect, Response, Stroke, Ui, vec2,
 };
 use serde_json::json;
 
-use crate::ae_panels::character::for_new_text;
 use crate::render::View;
 use crate::session::{Pending, SharedSession};
 use crate::tools::Tool;
@@ -392,7 +393,7 @@ impl Editing {
                     );
                 }
                 // The Character and Paragraph panels' settings for new text.
-                if let Some(d) = for_new_text(session.lock().text_defaults.as_ref()) {
+                if let Some(d) = session.lock().text_defaults.clone() {
                     params["style"] = json!(d.style);
                     params["paragraph"] = json!(d.paragraph);
                 }
@@ -521,6 +522,15 @@ impl egui::TextBuffer for EditBuffer<'_> {
             self.text.delete_char_range(range);
             self.deleted = true;
         }
+    }
+    /// An emoji as a whole.
+    fn delete_previous_char(&mut self, at: CCursor) -> CCursor {
+        let from = CCursor::new(characters::typed_before(self.text, at.index));
+        self.delete_selected_ccursor_range([from, at])
+    }
+    fn delete_next_char(&mut self, at: CCursor) -> CCursor {
+        let to = CCursor::new(characters::after(self.text, at.index));
+        self.delete_selected_ccursor_range([at, to])
     }
     /// Undo and redo hand over the whole text: record only the part between
     /// the common prefix and suffix (like `TextDocument::set_text`), so the
@@ -713,7 +723,7 @@ pub(super) fn frame(
                     })
                 }
                 None => {
-                    let defaults = for_new_text(session.lock().text_defaults.as_ref());
+                    let defaults = session.lock().text_defaults.clone();
                     Some(match pointer.filter(|_| dragged) {
                         Some(p) => {
                             let b = view.to_comp(p);
@@ -895,7 +905,7 @@ pub(super) fn frame(
     }
     // New text starts from the Character panel's settings (cloned only then).
     let defaults = if template.is_none() {
-        for_new_text(session.lock().text_defaults.as_ref())
+        session.lock().text_defaults.clone()
     } else {
         None
     };

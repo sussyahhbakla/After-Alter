@@ -13,9 +13,34 @@ pub fn missing_fonts(stage: &Stage, comp: &PrimPath) -> Vec<FontUse> {
         let found = |fonts: &mut bae_text::FontSystem| {
             matches!(fonts.resolve(name), bae_text::FontMatch::Found(_)).then_some(())
         };
-        bae_text::ask_fonts(found).is_some()
+        bae_text::ask_fonts(found).is_some() || nobody_lacks(name)
     };
     missing(stage, comp, has)
+}
+
+/// [`missing_fonts`], each with the font that is drawn for it, where that is known (Linux).
+pub fn missing_and_drawn(stage: &Stage, comp: &PrimPath) -> Vec<bae_render::MissingFont> {
+    let with_other = |used: FontUse| {
+        #[cfg(target_os = "linux")]
+        let drawn = bae_text::ask_fonts(|fonts| fonts.drawn_for(&used.name)).map(|(name, _)| name);
+        #[cfg(not(target_os = "linux"))]
+        let drawn = None;
+        bae_render::MissingFont { used, drawn }
+    };
+    let fonts = missing_fonts(stage, comp).into_iter();
+    fonts.map(with_other).collect()
+}
+
+/// Whether `name` is After Effects' own font for emoji, which is on no computer (its projects and BAE's
+/// name it for every emoji), and there are others to draw them with.
+pub(crate) fn nobody_lacks(name: &str) -> bool {
+    #[cfg(target_os = "linux")]
+    return name == bae_text::EMOJI && bae_text::ask_fonts(|fonts| fonts.drawn_for(name)).is_some();
+    #[cfg(not(target_os = "linux"))]
+    return {
+        let _ = name;
+        false
+    };
 }
 
 fn missing(stage: &Stage, comp: &PrimPath, has: impl Fn(&str) -> bool) -> Vec<FontUse> {
@@ -86,5 +111,43 @@ mod tests {
         let mut wanted = vec![gone, nested];
         wanted.sort_by_key(|u| u.to_string());
         assert_eq!(users, wanted);
+    }
+
+    /// Emoji name a font that nobody can install: no reason to warn as long as there is one to draw them
+    /// with. For every other font it is said which one that is.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn emoji_lack_no_font_and_others_are_said_with_theirs() {
+        use bae_text::EMOJI;
+        let mut stage = Stage::new();
+        let mut reg = CommandRegistry::with_builtins();
+        bae_motion::register_commands(&mut reg);
+        let who = AuthorId::new("user:a").unwrap();
+        let mut run = |id: &str, params: serde_json::Value| {
+            let out = reg.execute(&mut stage, &who, id, params);
+            out.unwrap_or_else(|e| panic!("{id}: {e}")).output["path"].clone()
+        };
+        let comp = run("comp.create", json!({"name": "comp"}));
+        for font in [EMOJI, "NobodyHasThis-Bold"] {
+            run(
+                "text.create",
+                json!({"comp": comp, "text": "a", "font": font, "position": [9, 9]}),
+            );
+        }
+        let comp: PrimPath = serde_json::from_value(comp).unwrap();
+        let drawn = |name: &str| bae_text::ask_fonts(|fonts| fonts.drawn_for(name));
+        let said = |names: &[&str]| {
+            let each = names.iter().map(|name| (*name, drawn(name).map(|d| d.0)));
+            each.map(|(name, font)| (name.to_owned(), font))
+                .collect::<Vec<_>>()
+        };
+        let found = missing_and_drawn(&stage, &comp).into_iter();
+        let mut found: Vec<_> = found.map(|f| (f.used.name, f.drawn)).collect();
+        found.sort();
+        if drawn(EMOJI).is_some() {
+            assert_eq!(found, said(&["NobodyHasThis-Bold"]));
+        } else {
+            assert_eq!(found, said(&[EMOJI, "NobodyHasThis-Bold"]));
+        }
     }
 }

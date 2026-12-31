@@ -399,6 +399,12 @@ pub(crate) fn media_folders(
     )
 }
 
+/// Fonts installed from now on are seen: for `bae mcp`, which has no window.
+#[cfg(target_os = "linux")]
+pub(crate) fn watch_fonts() {
+    font_changes::watch();
+}
+
 /// What BAE says when it ends for want of a graphics card, by what became of the project.
 fn last_words(outcomes: &[crash::EmergencyOutcome]) -> String {
     match crate::emergency::of_the_project(outcomes) {

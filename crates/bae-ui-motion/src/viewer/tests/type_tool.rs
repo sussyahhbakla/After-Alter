@@ -754,6 +754,47 @@ fn multiple_clicks_select_words_lines_paragraphs_and_all() {
     assert!(text.starts_with("Hello Xworld"), "{text:?}");
 }
 
+/// An emoji of several code points is one character to the arrow keys, to those that delete and to a
+/// double click. The marks of a letter go one after the other, as they were typed.
+#[test]
+fn an_emoji_is_never_taken_apart() {
+    let mut h = H::new();
+    h.fonts();
+    let (heart, flag) = ("\u{2764}\u{fe0f}", "\u{1f1e9}\u{1f1ea}");
+    let typed = |h: &mut H, text: &str, keys: &[Key]| {
+        h.tools().lock().set(Tool::TypeHorizontal);
+        h.click(100.0, 200.0, Modifiers::NONE);
+        h.type_text(vec![Event::Text(text.into())]);
+        for key in keys {
+            let press = |pressed| Event::Key {
+                key: *key,
+                physical_key: None,
+                pressed,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            };
+            h.frame(vec![press(true)], Modifiers::NONE);
+            h.frame(vec![press(false)], Modifiers::NONE);
+        }
+        h.type_text(vec![Event::Text("|".into())]);
+        let r = h.commit_text();
+        one(&r, "text.create")["text"].as_str().unwrap().to_owned()
+    };
+    let text = format!("a{heart}{flag}b");
+    use Key::{ArrowLeft as Left, ArrowRight as Right, Backspace, Delete};
+    for (keys, wanted) in [
+        (&[Left, Left][..], format!("a{heart}|{flag}b")),
+        (&[Left, Left, Left], format!("a|{heart}{flag}b")),
+        (&[Left, Left, Left, Right], format!("a{heart}|{flag}b")),
+        (&[Left, Backspace], format!("a{heart}|b")),
+        (&[Left, Backspace, Backspace], "a|b".to_owned()),
+        (&[Left, Left, Left, Delete], format!("a|{flag}b")),
+    ] {
+        assert_eq!(typed(&mut h, &text, keys), wanted, "{keys:?}");
+    }
+    assert_eq!(typed(&mut h, "e\u{301}", &[Backspace]), "e|");
+}
+
 /// AE: while text is edited, a drag away from it (or with Cmd/Ctrl) moves the
 /// layer and editing goes on.
 #[test]

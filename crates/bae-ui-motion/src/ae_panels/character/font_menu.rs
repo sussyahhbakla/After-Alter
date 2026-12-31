@@ -239,6 +239,8 @@ pub(super) fn index(fonts: &Mutex<FontSystem>) {
         *CATALOG.write().unwrap() = Some(catalog.clone());
         bae_gpu::warm_up::request_redraw();
     }
+    // (The window's thread does not look for it. New text and the panel ask for it.)
+    bae_motion::text::default_font();
     catalog.load_faces(fonts);
     if !first {
         *CATALOG.write().unwrap() = Some(catalog.clone());

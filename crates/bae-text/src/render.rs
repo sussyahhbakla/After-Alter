@@ -469,6 +469,12 @@ fn blended_scene(text: &TextLayout) -> Option<bae_vector::VectorScene> {
         return None;
     }
     let characters = crate::outline::char_outlines(text);
+    #[cfg(target_os = "linux")]
+    let pictures = picture::images(text);
+    // (The other systems leave them out.)
+    #[cfg(not(target_os = "linux"))]
+    let pictures: Vec<(usize, bae_vector::ImageDraw)> = Vec::new();
+    let is_picture = |c: &crate::CharOutline| pictures.iter().any(|(i, _)| *i == c.char_index);
     // What the strokes go round: the characters without Faux Bold (see [`as_stroked`]).
     let bold = text.runs.iter().any(|run| run.embolden > 0.0);
     let thin = bold.then(|| {
@@ -526,7 +532,25 @@ fn blended_scene(text: &TextLayout) -> Option<bae_vector::VectorScene> {
             (!items.is_empty() && opacity > 0.0)
                 .then(|| DrawItem::Layer(LayerDraw::new(opacity, blend, items)))
         };
-        characters.iter().enumerate().filter_map(draw).collect()
+        let outlines = characters.iter().enumerate();
+        let outlines = outlines.filter(|(_, c)| !is_picture(c));
+        if pictures.is_empty() {
+            return outlines.filter_map(draw).collect();
+        }
+        let of_picture = |(i, image): &(usize, bae_vector::ImageDraw)| {
+            let style = text.styles.get(*i);
+            let paint = style.map_or(text.chars.get(*i)?.paint, |s| s.paint);
+            let mut image = image.clone();
+            image.opacity = pass.of_pictures(&paint)?[3];
+            let opacity = style.map_or(1.0, |s| s.opacity);
+            let item = || LayerDraw::new(opacity, blend, vec![DrawItem::Image(image)]);
+            (opacity > 0.0).then(|| (*i, DrawItem::Layer(item())))
+        };
+        let outlines = outlines.filter_map(|c| Some((c.1.char_index, draw(c)?)));
+        let mut all: Vec<_> = pictures.iter().filter_map(of_picture).collect();
+        all.extend(outlines);
+        all.sort_by_key(|(i, _)| (text.chars[*i].source.start, *i));
+        all.into_iter().map(|(_, item)| item).collect()
     };
     let normal = bae_vector::BlendMode::Normal;
     let items = match *Pass::of(text.fill_and_stroke) {
@@ -1697,6 +1721,68 @@ mod fragment_tests {
             let scene = blended_scene(&layout).unwrap();
             assert_eq!(shape(&scene.items), want, "{order:?}");
         }
+    }
+
+    /// So does an emoji, which has no outline: in its turn among the letters, as opaque as they are, and
+    /// once, whatever is filled and stroked in passes.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_emoji_blends_with_the_letters_around_it() {
+        use bae_vector::{BlendMode, DrawItem};
+        let mut fonts = FontSystem::without_system_fonts();
+        fonts.register_font_data(include_bytes!("../tests/fonts/outlines.ttf").to_vec());
+        fonts.register_font_data(include_bytes!("../tests/fonts/emoji.ttf").to_vec());
+        let mut doc = TextDocument::new("A\u{2764}\u{fe0f}B", "BAEFixtureOutlines", 60.0);
+        doc.edit_styles(1..3, |style| style.font = "BAEFixtureEmoji".to_owned());
+        doc.style.fill_color = Some([1.0, 0.0, 0.0, 0.5]);
+        doc.edit_styles(0..4, |style| {
+            style.fill_color = Some([1.0, 0.0, 0.0, 0.5]);
+            style.stroke_color = Some([0.0, 0.0, 1.0, 1.0]);
+            style.stroke_width = 2.0;
+        });
+        let mut layout = layout_text(&mut fonts, &doc);
+        layout.blend = BlendMode::Multiply;
+        let within = |items: &[DrawItem]| -> Vec<String> {
+            let layer = |item: &DrawItem| match item {
+                DrawItem::Layer(l) => match &l.items[..] {
+                    [DrawItem::Image(image)] => format!("{:?} {}", l.blend, image.opacity),
+                    letter => format!("{:?} {}", l.blend, letter.len()),
+                },
+                other => panic!("{other:?}"),
+            };
+            items.iter().map(layer).collect()
+        };
+        let scene = blended_scene(&layout).unwrap();
+        assert_eq!(within(&scene.items), ["Multiply 2", "Multiply 0.5", "Multiply 2"]);
+        // It is where it is without blending.
+        let DrawItem::Layer(emoji) = &scene.items[1] else {
+            panic!("{:?}", scene.items[1]);
+        };
+        let [DrawItem::Image(image)] = &emoji.items[..] else {
+            panic!("{emoji:?}");
+        };
+        let [width, height] = image.picture.size().map(f64::from);
+        let drawn = image.transform.transform_rect_bbox(Rect::new(0.0, 0.0, width, height));
+        let mut alone = layout.clone();
+        alone.runs.retain(has_own_colors);
+        let there = alone.bounds(false).unwrap();
+        let sides = [
+            there.x0 - drawn.x0,
+            there.y0 - drawn.y0,
+            drawn.x1 - there.x1,
+            drawn.y1 - there.y1,
+        ];
+        // (Whole pixels of its own around it.)
+        let fits = sides.iter().all(|by| (-0.01..0.5).contains(by));
+        assert!(fits, "{drawn:?} {there:?}");
+
+        layout.fill_and_stroke = FillAndStroke::AllStrokesOverAllFills;
+        let scene = blended_scene(&layout).unwrap();
+        assert_eq!(within(&scene.items[..3]), ["Normal 1", "Normal 0.5", "Normal 1"]);
+        let DrawItem::Layer(strokes) = &scene.items[3] else {
+            panic!("{:?}", scene.items[3]);
+        };
+        assert_eq!(within(&strokes.items), ["Multiply 1", "Multiply 1"]);
     }
 
     /// Per-character styles (animators) draw anew every frame: no fragment.

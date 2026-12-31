@@ -16,6 +16,40 @@ pub fn drawn_here() -> Vec<(&'static str, Option<String>)> {
     drawn_with(fonts)
 }
 
+/// The PostScript name of the font that is here for `font`, which new text begins with: `font` itself,
+/// or on a Linux that does not have it the one that is drawn for it, as Liberation Sans is for Arial. The
+/// window's thread does not wait for the fonts: it gets what another found last, and `font` before that.
+#[cfg(not(target_os = "linux"))]
+pub fn font_here(font: &str) -> String {
+    font.to_owned()
+}
+#[cfg(target_os = "linux")]
+pub fn font_here(font: &str) -> String {
+    use crate::FontMatch::Missing;
+    static FOUND: parking_lot::Mutex<Option<(usize, [String; 2])>> = parking_lot::Mutex::new(None);
+    let version = crate::fonts_version();
+    let found = FOUND.lock().clone();
+    let found = found.filter(|(_, [of, _])| of == font);
+    #[cfg(feature = "render")]
+    let waits = !bae_render::is_interactive_thread();
+    #[cfg(not(feature = "render"))]
+    let waits = true;
+    match found {
+        Some((of, [_, here])) if of == version || !waits => return here,
+        None if !waits => return font.to_owned(),
+        _ => {}
+    }
+    crate::wait_for_fonts();
+    let version = crate::fonts_version();
+    let here = crate::ask_fonts(|fonts| match fonts.resolve(font) {
+        Missing => fonts.drawn_for(font).map(|(other, _)| other),
+        _ => None,
+    });
+    let here = here.unwrap_or_else(|| font.to_owned());
+    *FOUND.lock() = Some((version, [font.to_owned(), here.clone()]));
+    here
+}
+
 fn drawn_with(fonts: &mut FontSystem) -> Vec<(&'static str, Option<String>)> {
     let mut drawn = |text: &str, font: &str| {
         let layout = layout_text(fonts, &TextDocument::new(text, font, 40.));
@@ -65,5 +99,17 @@ mod tests {
         let found = drawn_with(&mut fonts);
         assert_eq!(found[0], ("ArialMT", Some("LiberationSans".to_owned())));
         assert_eq!(found[6], ("Chinese", None));
+    }
+
+    /// With the fonts of this computer.
+    #[test]
+    fn the_font_that_is_here() {
+        let resolved = |font: &str| crate::ask_fonts(|fonts| Some(fonts.resolve(font))).unwrap();
+        for font in ["ArialMT", "BAENoSuchFont-Bold"] {
+            let here = font_here(font);
+            assert_ne!(resolved(&here), crate::FontMatch::Missing, "{font}: {here}");
+            // One that is here is taken as it is.
+            assert_eq!(font_here(&here), here);
+        }
     }
 }
