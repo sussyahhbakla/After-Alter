@@ -56,6 +56,7 @@ fn the_rules_of_the_system_count() {
             weight,
             italic: false,
             size: [600, 700],
+            ..Made::default()
         };
         std::fs::write(dir.join(format!("{postscript_name}.ttf")), font.file()).unwrap();
     }

@@ -373,15 +373,19 @@ fn cluster_metrics(
             }
             m.middle = middle * units;
             m.ascender = ascender * units;
+            let em = f64::from(fm.units_per_em);
+            let picture = picture::alone(&font, id, location, gm.bounds(id));
+            let picture = picture.map(|b| b.map(|n| f64::from(n) * em));
             m.origin_y = vorg
                 .as_ref()
                 .map(|v| f64::from(v.vertical_origin_y(id)))
                 .or_else(|| {
-                    Some(
-                        f64::from(gm.bounds(id)?.y_max)
-                            + f64::from(vmtx.as_ref()?.side_bearing(id)?),
-                    )
+                    let outline = || gm.bounds(id).map(|b| f64::from(b.y_max));
+                    let top = picture.map(|[.., top]| top).or_else(outline)?;
+                    Some(top + f64::from(vmtx.as_ref()?.side_bearing(id)?))
                 })
+                // An emoji is no letter: its middle is that of its picture.
+                .or(picture.map(|[_, low, _, high]| (em + low + high) / 2.))
                 .map_or(m.em / 2. + m.middle, |y| y * units);
             if let Some(advance) = vmtx.as_ref().and_then(|v| v.advance(id)) {
                 m.advance = f64::from(advance) * units;

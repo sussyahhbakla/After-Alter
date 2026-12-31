@@ -12,7 +12,7 @@ publish.workspace = true
 default = []
 # GPU drawing: Vello glyph encoding and the text layer source for bae-render.
 # Layout, fonts and bounds work without it.
-render = ["bae-vector/render", "dep:vello", "dep:vello_cpu", "dep:bae-render", "dep:bae-gpu"]
+render = ["bae-vector/render", "dep:vello", "dep:vello_cpu", "dep:png", "dep:bae-render", "dep:bae-gpu"]
 
 [dependencies]
 bae-model.workspace = true
@@ -31,6 +31,7 @@ skrifa.workspace = true
 
 bae-gpu = { workspace = true, optional = true }
 bae-render = { workspace = true, optional = true }
+png = { workspace = true, optional = true }
 vello = { workspace = true, optional = true }
 vello_cpu = { workspace = true, optional = true }
 
