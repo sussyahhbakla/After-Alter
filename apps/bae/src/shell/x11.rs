@@ -14,10 +14,11 @@ use winit::dpi::PhysicalPosition;
 use winit::raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
 use winit::window::Window;
 use x11rb::connection::{Connection as _, RequestConnection as _};
-use x11rb::errors::ReplyError;
+use x11rb::cookie::Cookie;
+use x11rb::errors::{ConnectionError, ReplyError};
 use x11rb::protocol::xproto::{
     Atom, AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt as _, EventMask,
-    KeyButMask, PropMode, StackMode, Window as Number,
+    GetPropertyReply, KeyButMask, PropMode, StackMode, Window as Number,
 };
 use x11rb::reexports::x11rb_protocol::{parse_display::parse_display, xauth::get_auth};
 use x11rb::rust_connection::{DefaultStream, PollMode, RustConnection, Stream};
@@ -46,6 +47,12 @@ x11rb::atom_manager! {
         _NET_WM_STATE_MAXIMIZED_HORZ,
         _NET_WM_STATE_MAXIMIZED_VERT,
         _NET_WM_STATE_SKIP_TASKBAR,
+        // Of the desktop as a whole and where a window is on it.
+        _NET_CURRENT_DESKTOP,
+        _NET_MOVERESIZE_WINDOW,
+        _NET_SUPPORTED,
+        _NET_WM_DESKTOP,
+        _NET_WORKAREA,
     }
 }
 
@@ -64,16 +71,29 @@ enum State {
 
 static STATE: Mutex<State> = Mutex::new(State::Unasked);
 
-/// Whether there is an X server that BAE's windows can go through.
-pub(super) fn connect() -> bool {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Found {
+    /// BAE's windows can go through it.
+    Works,
+    Nothing,
+    /// It takes the connection and does not answer, or is out of reach.
+    Silent,
+}
+
+/// Looks for the X server.
+pub(super) fn connect() -> Found {
+    let asked = Instant::now();
     match Server::reached(FIRST_ANSWER_WITHIN) {
         Ok(server) => {
             *STATE.lock().unwrap_or_else(|e| e.into_inner()) = State::Connected(Box::new(server));
-            true
+            Found::Works
         }
         Err(error) => {
             tracing::info!("no X server: {error:#}");
-            false
+            match asked.elapsed() < FIRST_ANSWER_WITHIN {
+                true => Found::Nothing,
+                false => Found::Silent,
+            }
         }
     }
 }
@@ -144,6 +164,15 @@ pub(super) fn pointer() -> Option<(i16, i16, bool)> {
     })
 }
 
+/// The same in `window`, also beyond its edges or under another one.
+pub(super) fn pointer_in(window: &Window) -> Option<PhysicalPosition<f64>> {
+    let window = number(window)?;
+    ask(|server| {
+        let at = server.connection.query_pointer(window)?.reply()?;
+        Ok(PhysicalPosition::new(at.win_x.into(), at.win_y.into()))
+    })
+}
+
 /// How far the frame of `window` reaches around its content: to the left, to the right, above it
 /// (the title bar) and below, in pixels. Only where the window manager draws it without a window
 /// of its own around this one, as KWin 6 does: winit takes that for no frame most of the time
@@ -173,9 +202,80 @@ pub(super) fn corner(window: &Window) -> Option<PhysicalPosition<i32>> {
     ))
 }
 
+/// Whether `window` is on a virtual desktop that is not shown.
+pub(super) fn is_elsewhere(window: &Window) -> bool {
+    const ON_ALL: u32 = u32::MAX;
+    let Some(window) = number(window) else {
+        return false;
+    };
+    let desktops = ask(|server| {
+        let own = server.numbers(window, server.atoms._NET_WM_DESKTOP, 0, 1)?;
+        let shown = server.numbers(server.root, server.atoms._NET_CURRENT_DESKTOP, 0, 1)?;
+        Ok((first(&own.reply()?), first(&shown.reply()?)))
+    });
+    let Some((Some(own), Some(shown))) = desktops else {
+        return false;
+    };
+    own != shown && own != ON_ALL
+}
+
+/// Moves `window`, with its frame, as the user does it, who drags it by its tab: KWin keeps a
+/// window that a program moves within its screen. Only as far as enough of the title bar can be
+/// seen to take it by, which the task bar may hide. Whether the window manager does so.
+pub(super) fn carry(window: &Window, to: PhysicalPosition<i32>) -> bool {
+    // Its upper left corner is told, and nothing of its size, by the user.
+    const HOW: u32 = 1 | 1 << 8 | 1 << 9 | 2 << 12;
+    let (size, scale) = (window.outer_size(), window.scale_factor());
+    let Some(window) = number(window) else {
+        return false;
+    };
+    let carried = ask(|server| {
+        let atoms = &server.atoms;
+        let known = server.connection.get_property(
+            false,
+            server.root,
+            atoms._NET_SUPPORTED,
+            AtomEnum::ATOM,
+            0,
+            1024,
+        )?;
+        let shown = server.numbers(server.root, atoms._NET_CURRENT_DESKTOP, 0, 1)?;
+        let areas = server.numbers(server.root, atoms._NET_WORKAREA, 0, 4 * 64)?;
+        let (known, shown, areas) = (known.reply()?, shown.reply()?, areas.reply()?);
+        let message = atoms._NET_MOVERESIZE_WINDOW;
+        if !known.value32().into_iter().flatten().any(|m| m == message) {
+            return Ok(false);
+        }
+        // (Four for each virtual desktop.)
+        let areas: Vec<u32> = areas.value32().into_iter().flatten().collect();
+        let shown = first(&shown).unwrap_or_default() as usize;
+        let mut corner = [to.x, to.y];
+        if let Some(area) = areas.as_chunks::<4>().0.get(shown) {
+            corner = within_reach(corner, size.width, scale, *area);
+        }
+        let [x, y] = corner.map(|side| side as u32);
+        server.tell_manager(window, message, [HOW, x, y, 0, 0])?;
+        Ok(true)
+    });
+    carried == Some(true)
+}
+
+/// `corner` of a window `width` wide, or the nearest place for it that has a bit of the title bar
+/// in the `area` (its corner and its size) beside the task bar.
+fn within_reach(corner: [i32; 2], width: u32, scale: f64, area: [u32; 4]) -> [i32; 2] {
+    let [wide, high] = [60.0, 30.0].map(|points: f64| (points * scale) as i64);
+    let [left, top, area_wide, area_high] = area.map(i64::from);
+    let [x, y] = corner.map(i64::from);
+    let nearest = [
+        (x.min(left + area_wide - wide)).max(left + wide - i64::from(width)),
+        y.min(top + area_high - high).max(top),
+    ];
+    nearest.map(|side| side as i32)
+}
+
 /// Has `window`, not shown yet, belong to `owner` as Windows has it with an owned tool window:
-/// above it, minimised and back with it, not in the task bar, with no button but the one that
-/// closes it.
+/// above it, minimised and back with it, not in the task bar, with no button that minimises it.
+/// (Nor one that maximises it, where the window manager heeds that: KWin and Openbox do not.)
 pub(super) fn belong(window: &Window, owner: &Window) {
     const FUNCTIONS_AND_DECORATIONS: u32 = 1 | 2;
     const RESIZE_MOVE_CLOSE: u32 = 2 | 4 | 32;
@@ -339,18 +439,43 @@ impl Server {
         self.set(window, self.atoms._NET_WM_STATE, AtomEnum::ATOM, states)
     }
 
+    /// Asks for a property that is a list of numbers.
+    fn numbers(
+        &self,
+        window: Number,
+        property: Atom,
+        from: u32,
+        count: u32,
+    ) -> Result<Cookie<'_, RustConnection<InTime>, GetPropertyReply>, ConnectionError> {
+        let numbers = AtomEnum::CARDINAL;
+        (self.connection).get_property(false, window, property, numbers, from, count)
+    }
+
     /// Asks the window manager to have `window` lie on that `side` of `other`.
     fn restack(&self, window: Number, side: StackMode, other: Number) -> Result<(), ReplyError> {
         // (As if the user asked: Openbox does not heed the program's own wish.)
         const SOURCE: u32 = 2;
         let data = [SOURCE, other, side.into(), 0, 0];
-        let message = ClientMessageEvent::new(32, window, self.atoms._NET_RESTACK_WINDOW, data);
+        self.tell_manager(window, self.atoms._NET_RESTACK_WINDOW, data)
+    }
+
+    fn tell_manager(
+        &self,
+        window: Number,
+        message: Atom,
+        data: [u32; 5],
+    ) -> Result<(), ReplyError> {
+        let message = ClientMessageEvent::new(32, window, message, data);
         let manager = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
         (self
             .connection
             .send_event(false, self.root, manager, message)?)
         .check()
     }
+}
+
+fn first(numbers: &GetPropertyReply) -> Option<u32> {
+    numbers.value32()?.next()
 }
 
 /// What `question` gets as an answer.
@@ -451,6 +576,26 @@ impl Stream for InTime {
 
 #[cfg(test)]
 mod tests {
+    /// One let go over the task bar could not be taken again.
+    #[test]
+    fn a_window_goes_no_further_than_it_can_be_taken_from() {
+        // A task bar of 44 pixels below.
+        let beside = |at: [i32; 2]| super::within_reach(at, 400, 1.0, [0, 0, 1920, 1036]);
+        for free in [[200, 300], [-300, 0], [1800, 1000]] {
+            assert_eq!(beside(free), free, "over the edge is as well");
+        }
+        assert_eq!(beside([200, 1040]), [200, 1006]);
+        assert_eq!(beside([-390, -20]), [-340, 0]);
+        assert_eq!(beside([1900, 500]), [1860, 500]);
+        // The second screen, at 150 %.
+        let second = super::within_reach([1000, 1079], 400, 1.5, [1920, 0, 1920, 1080]);
+        assert_eq!(second, [1610, 1035]);
+        // Whatever the window manager says.
+        for area in [[0; 4], [u32::MAX; 4]] {
+            super::within_reach([i32::MIN, i32::MAX], u32::MAX, 1.0, area);
+        }
+    }
+
     #[test]
     fn the_icon_comes_in_every_size() {
         let mut icon = super::icon().unwrap();
