@@ -8,17 +8,12 @@ On this page: [Install](#install), [Graphics drivers](#graphics-drivers), [First
 
 ## Install
 
-1. Open the [releases page](https://github.com/sussyahhbakla/After-Alter/releases) and sign in to GitHub: the page is private.
-2. Download the newest file that ends in `.pkg.tar.zst`.
-3. If older BetterEffects packages are still in the folder `Downloads`, move or delete them: the `*` in the next command matches all of them.
-4. Install the package in a terminal:
-
-   ```bash
-   sudo pacman -U ~/Downloads/bettereffects-cachyos-*-x86_64.pkg.tar.zst
-   ```
+1. Open the [download page](https://github.com/sussyahhbakla/After-Alter/tree/download) and sign in to GitHub: the page is private.
+2. Click the download link at the top. You get a file that ends in `.pkg.tar.zst`.
+3. Copy the command below the link into a terminal and press `Enter`. It begins with `sudo pacman -U` and installs the file.
 
    When it asks whether to go on, press `Enter`. The installer of CachyOS, pacman, also fetches everything else that BetterEffects needs. If it asks which `vulkan-driver` you want, choose the one for your graphics card: see [Graphics drivers](#graphics-drivers).
-5. Start **BetterEffects** from the application menu.
+4. Start **BetterEffects** from the application menu.
 
 If pacman cannot download something, bring the system up to date and try again:
 
@@ -30,7 +25,7 @@ sudo pacman -Syu
 
 Save your work and close BetterEffects. Then install the new file in the same way, over the old version. Your settings, plug-ins, presets and projects stay as they are.
 
-BetterEffects does not look for new versions by itself, and the CachyOS updates do not include it. `Help > About BAE...` shows which version you have; the file you downloaded has the same number in its name. If a new version causes trouble, install the file of the old one again in the same way.
+BetterEffects does not look for new versions by itself, and the CachyOS updates do not include it. `Help > About BAE...` shows which version you have; the file you downloaded has the same number in its name. If a new version causes trouble, go back: the last line of the download page has the version before it.
 
 ### Remove it
 

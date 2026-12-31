@@ -12,23 +12,16 @@ After Effects is a trademark of Adobe.
 
 ## Install it on CachyOS
 
-1. Open the [releases of this repository](https://github.com/sussyahhbakla/After-Alter/releases) (you have to be signed in to GitHub, the
-   repository is private) and download the newest file that ends in `.pkg.tar.zst`.
-2. Install it. In a terminal:
-
-   ```bash
-   sudo pacman -U ~/Downloads/bettereffects-cachyos-*-x86_64.pkg.tar.zst
-   ```
-
+1. Open the [download page](https://github.com/sussyahhbakla/After-Alter/tree/download) (you have to be signed in to GitHub, the
+   repository is private) and click the download link there. You get a file that ends in `.pkg.tar.zst`.
+2. Install it: copy the command below the link into a terminal. It begins with `sudo pacman -U`.
    If it cannot download something, bring the system up to date with `sudo pacman -Syu` and try again.
-
 3. Start **BetterEffects** from the application menu, or double-click an `.aep` file.
 
 The first time, go through [the first ten minutes](docs/linux/first-look.md): it is a list of what to try, because yours is the first computer with a
 real graphics card that the program runs on.
 
-A newer version is installed the same way, over the old one. If older packages are still in `Downloads`, move or delete them first: the `*` matches all of them.
-Your settings, plug-ins and projects are not touched.
+A newer version is installed the same way, over the old one. Your settings, plug-ins and projects are not touched.
 To remove the program:
 
 ```bash

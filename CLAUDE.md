@@ -16,6 +16,7 @@ anything from it elsewhere.
 | `main` | the program for CachyOS |
 | `cachyos` | the same while the port is being made: finished parts are merged and tried here, then `main` follows |
 | `upstream` | untouched BetterEffects releases, one commit each (without its `.github`, `AGENTS.md` and `CLAUDE.md`). Only for merging newer ones, see below |
+| `download` | the owner's download page: the newest package and the one before, nothing of the program's source |
 | `paused-first-version` | a C++ version begun before the port. Finished parts are in it, nobody uses it |
 | `backup/…` | only while the port is being made: what each helper has, finished or not, saved every few minutes. `backup/notes` has the plan and says how to go on from there |
 
@@ -86,13 +87,14 @@ build takes about 10 GB of disk and the tests more; `~/.cargo/config.toml` with 
 3. `tools/linux/package.sh` builds, packs and looks at the result: a quarter of an hour on four processors, 5 GB of memory, 5 GB of
    disk. On Ubuntu and Debian it also needs `makepkg fakeroot libarchive-tools zstd`. In `target/package` is then the package for
    CachyOS (`bettereffects-cachyos-<version>-x86_64.pkg.tar.zst`), an archive for other systems, and a file `.debug`.
-4. Push, and put package and `.debug` file into a new release of this private repository
-   (`gh release create v<version> --target main <files>`). `README.md` tells the owner how to install it. Tell the owner what is new,
-   in a few plain sentences.
+4. Push. Then put it on the owner's download page, the branch `download` of this private repository:
+   `tools/linux/hand_over.sh target/package <a file with what is new, in a few plain sentences>`. (A session in the cloud may not make a
+   release on GitHub.) Give the owner the link to the page, and say the same to them.
 
-Keep the `.debug` file of every version that somebody uses. A crash report (`~/.local/state/bae/logs/crashes`) of that very version is
-read with it: `python3 tools/crash/symbolize.py <report> --symbols <file>.debug`. `Help > Report a Problem...`, or `bae report` in a
-terminal, shows what is to be known about the owner's computer.
+The page's branch keeps the `.debug` file of every version (in parts: `hand_over.sh` says how to put one together). A crash report
+(`~/.local/state/bae/logs/crashes`) of that very version is read with it:
+`python3 tools/crash/symbolize.py <report> --symbols <file>.debug`. `Help > Report a Problem...`, or `bae report` in a terminal, shows
+what is to be known about the owner's computer.
 
 ## Take in a newer BetterEffects release
 
