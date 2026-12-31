@@ -54,7 +54,7 @@ pub const FORMATS: &[ExportFormat] = &[
     ExportFormat::Dpx,
     ExportFormat::Cineon,
     ExportFormat::Psd,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     ExportFormat::Avi,
     ExportFormat::Exr,
     ExportFormat::H264,
@@ -413,7 +413,7 @@ fn mf_codec(format: ExportFormat) -> Option<bae_media::VideoCodec> {
 /// Formats the host can encode.
 pub fn format_available(format: ExportFormat) -> bool {
     if format == ExportFormat::Avi {
-        return cfg!(windows);
+        return cfg!(any(windows, target_os = "linux"));
     }
     if matches!(format, ExportFormat::M4a | ExportFormat::Mp3) {
         #[cfg(windows)]

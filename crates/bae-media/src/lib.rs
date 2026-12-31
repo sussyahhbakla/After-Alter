@@ -48,7 +48,7 @@
 pub mod apple;
 pub mod audio;
 mod audio_fx;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 mod avi;
 #[cfg(all(test, any(windows, target_vendor = "apple", feature = "movie-tests")))]
 mod bitrate_encoding_tests;
@@ -162,7 +162,7 @@ pub fn builtin_encoders() -> Vec<Arc<dyn EncoderFormat>> {
     encoders.push(Arc::new(media_foundation::MfWriterFormat));
     #[cfg(target_os = "linux")]
     encoders.push(Arc::new(linux_ffmpeg::FfmpegWriterFormat));
-    #[cfg(any(windows, test))]
+    #[cfg(any(windows, target_os = "linux", test))]
     encoders.push(Arc::new(avi::Avi));
     encoders
 }

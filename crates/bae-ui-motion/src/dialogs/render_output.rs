@@ -673,7 +673,7 @@ enum AeFormat {
 const AE_FORMATS: &[(&str, AeFormat)] = &[
     ("AIFF", AeFormat::Is(ExportFormat::Aiff)),
     ("AAC (M4A)", AeFormat::Is(ExportFormat::M4a)),
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     ("AVI", AeFormat::Is(ExportFormat::Avi)),
     ("DPX/Cineon Sequence", AeFormat::Is(ExportFormat::Dpx)),
     ("Cineon Sequence", AeFormat::Is(ExportFormat::Cineon)),
@@ -2659,7 +2659,8 @@ mod tests {
             assert!(menu.contains(&(ae_format_label(f), Some(f))));
         }
         let avi = ExportFormat::parse("avi").unwrap();
-        assert_eq!(menu.contains(&("AVI", Some(avi))), cfg!(windows));
+        let written = cfg!(any(windows, target_os = "linux"));
+        assert_eq!(menu.contains(&("AVI", Some(avi))), written);
         assert!(has_audio(avi) && !avi.is_image());
     }
 
