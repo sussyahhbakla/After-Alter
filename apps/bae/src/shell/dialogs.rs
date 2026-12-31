@@ -87,7 +87,7 @@ pub(super) fn files(parent: Option<&Arc<Window>>) -> FileDialog {
     // (Among Wayland's windows the keyboard is not handed on to the dialog: there it is to stay
     // in front of the large one.)
     #[cfg(target_os = "linux")]
-    let floating = floating.filter(|window| super::file_dialog::of_x11(window).is_some());
+    let floating = floating.filter(|window| super::file_dialog::is_of_x11(window));
     #[cfg(target_os = "linux")]
     let parent = floating.as_ref().or(parent);
     let dialog = FileDialog::new();

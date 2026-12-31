@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
+use bae_ui::theme::color::PANEL;
 use winit::event::{ElementState, Ime, WindowEvent};
 use winit::raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
 use winit::window::Window;
@@ -34,8 +35,6 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
-
-use bae_ui::theme::color::PANEL;
 
 use crate::i18n::tr;
 
@@ -85,7 +84,8 @@ impl FileDialog {
     }
 
     pub fn set_parent(mut self, parent: &Window) -> Self {
-        self.owner = of_x11(parent).map(|window| Owner {
+        let handle = parent.window_handle().ok().map(|handle| handle.as_raw());
+        self.owner = handle.and_then(of_x11).map(|window| Owner {
             window,
             screens: parent
                 .available_monitors()
@@ -332,9 +332,14 @@ impl FileDialog {
     }
 }
 
+pub(super) fn is_of_x11(window: &Window) -> bool {
+    let handle = window.window_handle();
+    handle.is_ok_and(|handle| of_x11(handle.as_raw()).is_some())
+}
+
 /// The number of a window of X11's.
-pub(super) fn of_x11(window: &Window) -> Option<u32> {
-    match window.window_handle().ok()?.as_raw() {
+fn of_x11(window: RawWindowHandle) -> Option<u32> {
+    match window {
         RawWindowHandle::Xlib(handle) => handle.window.try_into().ok(),
         RawWindowHandle::Xcb(handle) => Some(handle.window.get()),
         _ => None,
