@@ -248,6 +248,10 @@ impl Evaluate {
             return;
         }
         let (old, new) = (&self.scene.key, &scene.key);
+        if old.fonts != new.fonts {
+            // What expressions measured of a text (`sourceRectAtTime`).
+            self.eval.clear();
+        }
         if old.files != new.files || old.sources != new.sources || old.effects != new.effects {
             self.engine = RenderEngine::new(self.gpu.clone(), 0);
             sync_engine(&mut self.engine, scene);
