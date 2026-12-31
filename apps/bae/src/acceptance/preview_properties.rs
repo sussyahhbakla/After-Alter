@@ -56,6 +56,8 @@ fn a_question_over_a_full_screen_preview_has_the_keys() {
     new_comp(&mut h);
     new_solid(&mut h);
     to_front(&mut h, "preview");
+    h.state_mut().dispatch(Invocation::new(ids::MAXIMIZE_FRAME));
+    settle(&mut h);
     let toggle = h.get_by_label("Full Screen").rect();
     click_at(&mut h, toggle.center());
     key(&mut h, Modifiers::NONE, Key::Space);

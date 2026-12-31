@@ -238,7 +238,14 @@ pub fn remove(dirs: &bae_platform::AppDirs, paths: &[PathBuf]) -> std::io::Resul
 
 fn write(dirs: &bae_platform::AppDirs, list: &[RecentProject]) -> std::io::Result<()> {
     std::fs::create_dir_all(dirs.state.as_path())?;
-    std::fs::write(file(dirs), serde_json::to_string(list)?)
+    std::fs::write(file(dirs), places_as_json(list))
+}
+
+/// Entries with places on the disk, as BAE notes them in its files, without those JSON cannot say: a
+/// name that is no text, as folders from an old Windows archive have it.
+pub fn places_as_json(list: &[impl Serialize]) -> Vec<u8> {
+    let list = list.iter().filter_map(|e| serde_json::to_value(e).ok());
+    serde_json::Value::from_iter(list).to_string().into_bytes()
 }
 
 /// Waits until what [`note_aside`] was asked for is written, but not for a
@@ -294,6 +301,22 @@ mod tests {
         assert_eq!(list(), [three.clone(), two.clone(), one.clone()]);
         remove(&dirs, &[one, three]).unwrap();
         assert_eq!(list(), [two]);
+    }
+
+    /// A folder's name may be no text, as those unpacked from an old Windows archive: only that
+    /// project is not in the list, and nothing ends.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_name_that_is_no_text_is_left_out() {
+        use std::os::unix::ffi::OsStringExt as _;
+        let root = tempfile::tempdir().unwrap();
+        let dirs = bae_platform::AppDirs::under_root(root.path().to_owned());
+        note(&dirs, Path::new("/p/1.aep"));
+        let odd = std::ffi::OsString::from_vec(b"/f\xfflm/2.bae".to_vec());
+        note(&dirs, Path::new(&odd));
+        note(&dirs, Path::new("/p/3.aep"));
+        let list = read(&file(&dirs)).into_iter().map(|r| r.path);
+        assert!(list.eq(["/p/3.aep", "/p/1.aep"].map(PathBuf::from)));
     }
 
     #[test]

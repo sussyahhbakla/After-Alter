@@ -85,7 +85,7 @@ impl Pending {
             }
             std::fs::remove_file(&*file)
         } else {
-            let json = serde_json::to_vec(&list).expect("serializes");
+            let json = crate::recent::places_as_json(&list);
             file.parent()
                 .map_or(Ok(()), std::fs::create_dir_all)
                 .and_then(|()| std::fs::write(&*file, json))

@@ -257,7 +257,7 @@ impl LeftCopies {
                 other => other,
             }
         } else {
-            let json = serde_json::to_vec(&all).expect("serializes");
+            let json = crate::recent::places_as_json(&all);
             file.parent()
                 .map_or(Ok(()), std::fs::create_dir_all)
                 .and_then(|()| std::fs::write(file, json))

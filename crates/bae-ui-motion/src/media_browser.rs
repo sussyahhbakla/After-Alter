@@ -313,7 +313,14 @@ impl Panel for MediaBrowserPanel {
     }
 
     fn save_state(&self) -> Option<serde_json::Value> {
-        Some(serde_json::to_value(&self.state).unwrap())
+        // (JSON cannot say a name that is no text, as folders from an old Windows archive have it.)
+        let folder = self.state.folder.clone();
+        let folder = folder.filter(|f| f.to_str().is_some());
+        let state = State {
+            folder,
+            ..self.state
+        };
+        Some(serde_json::to_value(state).unwrap())
     }
 }
 
@@ -622,6 +629,23 @@ mod tests {
         panel.go(film.clone());
         assert!(names(&mut panel).is_empty());
         assert_eq!(panel.folder(), film);
+        assert_eq!(
+            panel.save_state().unwrap()["folder"],
+            *film.to_string_lossy()
+        );
+        #[cfg(target_os = "linux")]
+        {
+            use std::os::unix::ffi::OsStrExt as _;
+            let odd = dir.path().join(std::ffi::OsStr::from_bytes(b"f\xfflm"));
+            std::fs::create_dir(&odd).unwrap();
+            panel.go(odd.clone());
+            assert!(names(&mut panel).is_empty());
+            assert_eq!(panel.folder(), odd);
+            assert_eq!(
+                panel.save_state().unwrap()["folder"],
+                serde_json::Value::Null
+            );
+        }
         // One that is not there now: home, until it is there again.
         let gone = dir.path().join("gone");
         panel.go(gone.clone());

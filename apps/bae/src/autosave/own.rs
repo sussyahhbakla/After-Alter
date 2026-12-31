@@ -161,7 +161,7 @@ impl Own {
         let Some(file) = &self.file else {
             return;
         };
-        let json = serde_json::to_vec(&self.copies).expect("serializes");
+        let json = crate::recent::places_as_json(&self.copies);
         let written = file
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)
