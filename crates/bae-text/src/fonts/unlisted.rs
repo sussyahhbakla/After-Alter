@@ -7,6 +7,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use bae_model::ColdSort;
+#[cfg(target_os = "linux")]
+use fontique::GenericFamily;
 use fontique::{Collection, CollectionOptions, FamilyInfo, SourceCache, SourceKind};
 use rustc_hash::{FxHashMap, FxHashSet};
 use skrifa::{MetadataProvider, string::StringId};
@@ -40,7 +42,37 @@ struct File {
 
 /// `listed` and the fonts that are not in it; `None`: there are none.
 pub(super) fn whole(listed: &Collection) -> Option<Whole> {
+    #[cfg(target_os = "linux")]
+    if super::stand_in::fontconfig::hides_all() {
+        return hidden(listed);
+    }
     with(listed, &files())
+}
+
+/// The fonts by their files, where a rule of the user's hides them: the system has the names of all
+/// families then, and the fonts of none.
+#[cfg(target_os = "linux")]
+fn hidden(listed: &Collection) -> Option<Whole> {
+    let mut files = Vec::new();
+    for folder in super::font_folders() {
+        fonts_in(&folder, DEEPEST, &mut files);
+    }
+    each_once(&mut files);
+    let mut whole = with(listed, &files)?;
+    // (What the system lists for a kind of font are its own families.)
+    let mut listed = listed.clone();
+    for kind in GenericFamily::all() {
+        let families: Vec<_> = listed.generic_families(*kind).collect();
+        let named = families.into_iter().filter_map(|id| {
+            let name = listed.family_name(id)?;
+            whole.collection.family_id(name)
+        });
+        let named: Vec<_> = named.collect();
+        whole
+            .collection
+            .set_generic_families(*kind, named.into_iter());
+    }
+    Some(whole)
 }
 
 fn files() -> Vec<PathBuf> {
@@ -59,9 +91,13 @@ fn files() -> Vec<PathBuf> {
             fonts_in(&folder, DEEPEST, &mut files);
         }
     }
+    each_once(&mut files);
+    files
+}
+
+fn each_once(files: &mut Vec<PathBuf>) {
     let mut seen = FxHashSet::default();
     files.retain(|f| seen.insert(f.canonicalize().unwrap_or_else(|_| f.clone())));
-    files
 }
 
 /// Adds the font files in `folder`, in the order of their names.

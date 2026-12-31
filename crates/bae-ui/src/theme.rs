@@ -590,12 +590,13 @@ pub fn apply_appearance(prims: &mut [egui::ClippedPrimitive]) {
             && mesh.texture_id == egui::TextureId::default()
         {
             for v in &mut mesh.vertices {
+                // Glyphs sample the font atlas; shapes use its white texel.
+                let glyph = v.uv != egui::epaint::WHITE_UV;
                 // (Emoji have their own colors in every skin.)
-                if v.color == egui::epaint::text::pictures::WHITE {
+                if glyph && egui::epaint::text::pictures::is_white(v.color) {
                     continue;
                 }
-                // Glyphs sample the font atlas; shapes use its white texel.
-                let text = accessible && v.uv != egui::epaint::WHITE_UV;
+                let text = accessible && glyph;
                 if let Some((from, was_text, to)) = last
                     && from == v.color
                     && was_text == text
@@ -739,6 +740,8 @@ fn find_system_ui_fonts_uncached() -> Found {
         system_fonts: true,
     });
     let mut cache = SourceCache::default();
+    #[cfg(target_os = "linux")]
+    fonts_linux::find_hidden(&mut collection);
     let ui: Vec<FamilyId> = collection
         .generic_families(GenericFamily::SystemUi)
         .collect();
@@ -763,7 +766,7 @@ fn find_system_ui_fonts_uncached() -> Found {
     });
     #[cfg(target_os = "linux")]
     let (ui, cjk) = (
-        fonts_linux::latin(&mut collection).or(ui),
+        fonts_linux::latin(&mut collection, &mut cache).or(ui),
         fonts_linux::chinese(&mut collection).or(cjk),
     );
     let ja_locale = Language::parse("ja").ok();
@@ -816,6 +819,13 @@ fn find_system_ui_fonts_uncached() -> Found {
     let fonts = match fonts_linux::writes_all_three(&mut collection, &mut cache, cjk) {
         true => fonts[..2].to_vec(),
         false => fonts.to_vec(),
+    };
+    #[cfg(target_os = "linux")]
+    let symbols = {
+        let chosen = fonts.iter().chain(&symbols).filter_map(|(_, id)| *id);
+        let chosen: Vec<FamilyId> = chosen.collect();
+        let others = fonts_linux::others(&mut collection, &mut cache, &chosen);
+        symbols.into_iter().chain(others)
     };
     for (name, id) in fonts.into_iter().chain(symbols) {
         let Some(family) = id.and_then(|id| collection.family(id)) else {

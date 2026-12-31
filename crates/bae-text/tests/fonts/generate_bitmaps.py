@@ -1,10 +1,16 @@
-"""Generates bitmaps.ttf, outlines.ttf, colors.ttf and emoji.ttf: tiny original glyphs for the tests of
-fonts that carry bitmaps (`python3 generate_bitmaps.py`, needs fontTools).
+"""Generates bitmaps.ttf, outlines.ttf, colors.ttf, gradients.ttf and emoji.ttf: tiny original glyphs for
+the tests of fonts that carry bitmaps or colours (`python3 generate_bitmaps.py`, needs fontTools).
 
 bitmaps.ttf has black and white bitmaps at 12 and 16 pixels, as fonts for Chinese, Japanese and Korean
 have them for small text: byte-aligned at 12, bit-aligned at 16. "A" and "B" have outlines as well, "C"
 has bitmaps only, "D" an outline only. outlines.ttf is the same without the bitmaps. In colors.ttf "A" is
 a picture in two colours (COLR), "B" an outline.
+
+gradients.ttf has pictures as newer fonts of emoji (COLR version 1), each on a square from 100 to 900 to
+the right and 0 to 800 up: "A" is red on the left and blue on the right, by a gradient; "B" goes around its
+middle, from the upper right quarter against the clock: red, green, blue, yellow; "C" is red inside of a
+circle and blue outside; "D" is red, less its left half, and 100 higher; "E" is red with half transparent
+green over it, in a box of its own; "F" has the colour of the text, half transparent.
 
 emoji.ttf has pictures and no outlines at all, as the emoji font of a Linux (CBDT): 20 by 16 pixels for
 an em of 16, from 1 pixel right of the origin and 14 above the line to 2 below it. The smiley is red, yellow,
@@ -19,6 +25,7 @@ from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import newTable
 from fontTools.ttLib.tables import C_B_D_T_, E_B_D_T_, E_B_L_C_
 from fontTools.ttLib.tables.BitmapGlyphMetrics import SmallGlyphMetrics
+from fontTools.ttLib.tables.otTables import PaintFormat as Paint
 
 SHAPES = {
     "A": [[(60, 0), (340, 780), (640, 0), (460, 0), (340, 360), (220, 0)]],
@@ -166,6 +173,65 @@ def emoji():
     return builder
 
 
+def gradients():
+    square, half = [(100, 0), (100, 800), (900, 800), (900, 0)], [(100, 0), (100, 800), (500, 800), (500, 0)]
+    letters = "ABCDEF"
+    shapes = {**dict.fromkeys(letters, square), "square": square, "half": half}
+    builder = FontBuilder(1000, isTTF=True)
+    glyphs = [".notdef", *shapes]
+    builder.setupGlyphOrder(glyphs)
+    builder.setupCharacterMap({ord(c): c for c in letters})
+    drawn = {".notdef": TTGlyphPen(None).glyph()}
+    for glyph, corners in shapes.items():
+        pen = TTGlyphPen(None)
+        pen.moveTo(corners[0])
+        for corner in corners[1:]:
+            pen.lineTo(corner)
+        pen.closePath()
+        drawn[glyph] = pen.glyph()
+    builder.setupGlyf(drawn)
+    builder.setupHorizontalMetrics({g: (1000, 0) for g in glyphs})
+    builder.setupHorizontalHeader(ascent=900, descent=-100)
+    name = "BAEFixtureGradients"
+    builder.setupNameTable(dict(familyName=name, styleName="Regular", psName=name, fullName=name,
+                                uniqueFontIdentifier=name))
+    builder.setupOS2(sTypoAscender=900, sTypoDescender=-100, usWinAscent=900, usWinDescent=100)
+    builder.setupPost()
+    builder.font["head"].created = builder.font["head"].modified = 3840000000
+    builder.font.recalcTimestamp = False
+    red, green, blue, yellow, of_the_text = 0, 1, 2, 3, 0xFFFF
+
+    def line(*colors):
+        """Each color as long as the others, and no way between them."""
+        ends = [(at / len(colors), color) for i, color in enumerate(colors) for at in (i, i + 1)]
+        return {"Extend": "pad", "ColorStop": [{"StopOffset": at, "Alpha": 1.0, "PaletteIndex": color}
+                                               for at, color in ends]}
+
+    def solid(color, alpha=1.0):
+        return {"Format": Paint.PaintSolid, "PaletteIndex": color, "Alpha": alpha}
+
+    def on(glyph, paint):
+        return {"Format": Paint.PaintGlyph, "Glyph": glyph, "Paint": paint}
+
+    def both(source, mode, backdrop):
+        return {"Format": Paint.PaintComposite, "SourcePaint": source, "CompositeMode": mode,
+                "BackdropPaint": backdrop}
+    builder.setupCPAL([[(1.0, 0.0, 0.0, 1.0), (0.0, 1.0, 0.0, 1.0), (0.0, 0.0, 1.0, 1.0), (1.0, 1.0, 0.0, 1.0)]])
+    builder.setupCOLR({
+        "A": on("square", {"Format": Paint.PaintLinearGradient, "ColorLine": line(red, blue), "x0": 100, "y0": 0,
+                           "x1": 900, "y1": 0, "x2": 100, "y2": 800}),
+        "B": on("square", {"Format": Paint.PaintSweepGradient, "ColorLine": line(red, green, blue, yellow),
+                           "centerX": 500, "centerY": 400, "startAngle": 0, "endAngle": 360}),
+        "C": on("square", {"Format": Paint.PaintRadialGradient, "ColorLine": line(red, blue), "x0": 500,
+                           "y0": 400, "r0": 0, "x1": 500, "y1": 400, "r1": 400}),
+        "D": {"Format": Paint.PaintTranslate, "dx": 0, "dy": 100,
+              "Paint": both(on("half", solid(blue)), "dest_out", on("square", solid(red)))},
+        "E": on("square", both(solid(green, 0.5), "src_over", solid(red))),
+        "F": on("square", solid(of_the_text, 0.5)),
+    }, version=1, clipBoxes={"D": (100, 100, 900, 900), "E": (100, 0, 900, 800)})
+    return builder
+
+
 if __name__ == "__main__":
     here = Path(__file__)
     builder = font("BAEFixtureBitmaps")
@@ -176,4 +242,5 @@ if __name__ == "__main__":
     builder.setupCPAL([[(1.0, 0.0, 0.0, 1.0), (0.0, 0.0, 1.0, 1.0)]])
     builder.setupCOLR({"A": [("B", 0), ("D", 1)]})
     builder.save(here.with_name("colors.ttf"))
+    gradients().save(here.with_name("gradients.ttf"))
     emoji().save(here.with_name("emoji.ttf"))

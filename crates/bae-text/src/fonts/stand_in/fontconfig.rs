@@ -82,12 +82,25 @@ fn with_config<T: Default>(ask: impl FnOnce(&Config) -> T) -> T {
     }
 }
 
+/// No language: the rules for the user's would put its fonts before all others.
+const NO_LANGUAGE: Option<&CStr> = Some(c"und");
+
+/// Whether a rule puts a font before whatever is asked for, as some do with their emoji. That one is then
+/// the first answer for every family, and who stops at the first of another name finds none of its fonts.
+pub(in crate::fonts) fn hides_all() -> bool {
+    const ASKED: &str = "bae no such font";
+    // (The rules as they are now, with those for the user's language, as when a family is asked for.)
+    let named = Config::load().map(|config| families(&config, ASKED, None));
+    let firm = named.iter().flatten().find(|(_, firm)| *firm);
+    firm.is_some_and(|(name, _)| name != ASKED)
+}
+
 /// The families that a rule calls as good as `family`: with the same widths
 /// (`30-metric-aliases.conf`), or what the user wants for it.
 pub(super) fn as_good_as(family: &str) -> Vec<String> {
     with_config(|config| {
         let firm = |family: &str| {
-            let named = families(config, family).into_iter();
+            let named = families(config, family, NO_LANGUAGE).into_iter();
             let named = named.skip_while(|(_, firm)| !firm);
             let named = named.take_while(|(_, firm)| *firm).map(|(name, _)| name);
             named.collect::<Vec<_>>()
@@ -106,7 +119,7 @@ pub(super) fn as_good_as(family: &str) -> Vec<String> {
 /// What kind of font the rules say `family` is (`serif`).
 pub(super) fn generic(family: &str) -> Option<&'static str> {
     const KINDS: [&str; 5] = ["serif", "sans-serif", "monospace", "cursive", "emoji"];
-    let named = with_config(|config| families(config, family));
+    let named = with_config(|config| families(config, family, NO_LANGUAGE));
     let mut kinds = named.iter().filter_map(|(name, _)| {
         let known = KINDS.iter().find(|k| *k == name);
         known.copied()
@@ -137,8 +150,8 @@ pub(in crate::fonts) fn folders() -> Vec<PathBuf> {
 }
 
 /// The families fontconfig would look for in place of `family`, the best first, and whether it is
-/// sure of each.
-fn families(config: &Config, family: &str) -> Vec<(String, bool)> {
+/// sure of each. `language`: of the text; `None`: the user's.
+fn families(config: &Config, family: &str, language: Option<&CStr>) -> Vec<(String, bool)> {
     let Ok(family) = CString::new(family) else {
         return Vec::new();
     };
@@ -146,12 +159,11 @@ fn families(config: &Config, family: &str) -> Vec<(String, bool)> {
     let Some(pattern) = NonNull::new(unsafe { fc::FcPatternCreate() }).map(Pattern) else {
         return Vec::new();
     };
-    // No language: the rules for the user's would put its fonts before all others.
     let asked = [
-        (fc::constants::FC_FAMILY, family.as_c_str()),
-        (fc::constants::FC_LANG, c"und"),
+        Some((fc::constants::FC_FAMILY, family.as_c_str())),
+        language.map(|language| (fc::constants::FC_LANG, language)),
     ];
-    for (object, value) in asked {
+    for (object, value) in asked.into_iter().flatten() {
         // SAFETY: both strings end with a zero, and the pattern copies them.
         unsafe {
             fc::FcPatternAddString(pattern.0.as_ptr(), object.as_ptr(), value.as_ptr().cast());
