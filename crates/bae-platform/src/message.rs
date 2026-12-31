@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::time::{Duration, Instant};
 
+use crate::logging::last_lines;
 use crate::{APP_NAME, Launch};
 
 /// A program that has not ended by then shows its box. (Nobody waits for the user: the box is a
@@ -16,8 +17,10 @@ const TOO_SOON: Duration = Duration::from_millis(300);
 
 /// Shows `text` in a box. It is on standard error as well, and only there where no desktop is.
 pub fn say(title: &str, text: &str) {
-    // (Not `eprintln`, which panics where nobody listens any more.)
-    let _ = writeln!(io::stderr(), "{title}: {text}");
+    // (Not `eprintln`, which panics where nobody listens any more. And after a crash another thread
+    // may stand still in the middle of a line.)
+    let line = format!("{title}: {text}\n");
+    last_lines(move || drop(io::stderr().write_all(line.as_bytes())));
     if crate::recorded(Launch::Message(text.to_owned())) {
         return;
     }
@@ -26,10 +29,12 @@ pub fn say(title: &str, text: &str) {
         return;
     }
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
-    match shown_by(programs(&desktop), title, text, |name| name.into()) {
+    let shown = shown_by(programs(&desktop), title, text, |name| name.into());
+    let text = text.to_owned();
+    last_lines(move || match shown {
         Some(program) => tracing::info!("said with {program}: {text}"),
         None => tracing::warn!("no program shows a message (kdialog, zenity, notify-send): {text}"),
-    }
+    });
 }
 
 /// The desktop's own first.

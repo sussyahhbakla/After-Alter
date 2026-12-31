@@ -448,6 +448,10 @@ const ZH: &[(&str, &str)] = &[
         "“{name}”有更早一次使用时留下、一直没保存的修改：\n\n{path}\n\n打开这个项目就能恢复，现在打开吗？",
     ),
     (
+        crate::autosave::COPY_NOT_THERE,
+        "上次没保存的修改在一份副本里，但它所在的磁盘或网络盘现在没有连接：\n\n{path}\n\n请先把它连接好，再打开这个项目，或者重新启动 BAE，那时 BAE 会问要不要打开这份副本。",
+    ),
+    (
         crate::emergency::NOT_KEPT,
         "修改还没保存，BAE 就被系统关闭了，也没能存下副本：{error}",
     ),
@@ -1097,6 +1101,7 @@ mod tests {
                 crate::autosave::CLOSED_PROJECT,
                 crate::autosave::EARLIER_COPY,
                 crate::autosave::EARLIER_PROJECT,
+                crate::autosave::COPY_NOT_THERE,
                 crate::emergency::NOT_KEPT,
                 crate::emergency::NOT_FINISHED,
                 crate::autosave::NOT_NEEDED,
