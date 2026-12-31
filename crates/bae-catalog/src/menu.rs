@@ -42,6 +42,17 @@ const fn win(node: Node) -> Node {
     }
 }
 
+/// An item for Linux only.
+const fn linux(node: Node) -> Node {
+    match node {
+        Node::Item(mut item) => {
+            item.platform = Platform::Linux;
+            Node::Item(item)
+        }
+        other => other,
+    }
+}
+
 const fn sub(title: &'static str, children: &'static [Node]) -> Node {
     Node::Submenu(Submenu {
         title,
@@ -203,6 +214,8 @@ const FILE: &[Node] = &[
         &[
             it(9764865, "File...", "motion.file.import_file", "", E, Done),
             it(9764866, "Multiple Files...", "motion.file.import_multiple_files", "", E, Done),
+            // BAE: the file window of a Linux desktop takes no folders and has no such button.
+            linux(it(super::BAE_ONLY, "Folder...", "motion.file.import_file", r#"{"folder":true}"#, E, Done)),
             it(9764867, "From Libraries...", "motion.file.from_libraries", "", B, Adobe),
             it(9764868, "Import Adobe Premiere Project...", "motion.file.import_adobe_premiere_project", "", B, Adobe),
             // BAE: a project exported from AE with bridges/ae/bae-export.jsx.
