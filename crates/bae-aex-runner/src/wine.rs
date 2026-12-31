@@ -49,45 +49,46 @@ pub(crate) fn lines(text: String) -> String {
 }
 
 /// For a BAE on Linux: says that the runner runs, and has a thread end it `after` the requests
-/// have ended, if it is still there then. (It may wait for an answer in a window of the
-/// plug-in's, and does not read them.) Whether BAE is one.
+/// have ended, if it is still there then: it may wait for an answer in a window of the
+/// plug-in's, and does not read them. Whether BAE is one.
 #[cfg(windows)]
 pub fn ends_with_input(after: std::time::Duration, end: fn(u8) -> !) -> bool {
-    use std::os::windows::io::AsRawHandle as _;
-    #[link(name = "kernel32")]
-    unsafe extern "system" {
-        fn PeekNamedPipe(
-            pipe: *mut std::ffi::c_void,
-            buffer: *mut std::ffi::c_void,
-            size: u32,
-            read: *mut u32,
-            available: *mut u32,
-            left: *mut u32,
-        ) -> i32;
-    }
-    /// How often it looks.
-    const EVERY: std::time::Duration = std::time::Duration::from_millis(500);
+    use std::io::{Read as _, Write as _};
+    use std::os::windows::io::{AsHandle as _, AsRawHandle as _, IntoRawHandle as _};
+    use windows_sys::Win32::System::Console::{STD_INPUT_HANDLE, SetStdHandle};
 
     if !in_wine::is_in_wine() {
         return false;
     }
     let version = in_wine::version().map_or("Windows".into(), |v| format!("Wine {v}"));
     crate::eprintln!("bae-aex-runner: {}{version}", bae_aex_host::ipc::RUNS);
-    let input = std::io::stdin().as_raw_handle() as usize;
-    let look = move || {
-        // SAFETY: looks how much there is to read of the process's own input, and takes
-        // nothing of it. It fails once the other end is gone and all is read.
-        while unsafe {
-            let none = std::ptr::null_mut();
-            PeekNamedPipe(input as _, none, 0, none.cast(), none.cast(), none.cast())
-        } != 0
-        {
-            std::thread::sleep(EVERY);
+    // Wine cannot say of an input that comes from Linux whether it has ended, but by reading it
+    // (`PeekNamedPipe` fails, also while there is somebody at the other end). So the thread
+    // reads it, and the runner what the thread passes on.
+    let input = std::io::stdin().as_handle().try_clone_to_owned();
+    let (Ok(input), Ok((passed, mut to))) = (input, std::io::pipe()) else {
+        return true;
+    };
+    let mut input = std::fs::File::from(input);
+    let original = std::io::stdin().as_raw_handle();
+    // SAFETY: the reading end is open, and stays so in place of the input.
+    unsafe { SetStdHandle(STD_INPUT_HANDLE, passed.into_raw_handle()) };
+    let passes = std::thread::Builder::new().name("bae-aex-input".into());
+    let passes = passes.spawn(move || {
+        // (Each piece costs some calls of Wine's server; a request may have megabytes.)
+        let mut piece = vec![0; 1 << 16];
+        while let Ok(length @ 1..) = input.read(&mut piece) {
+            if to.write_all(&piece[..length]).is_err() {
+                break;
+            }
         }
+        drop(to);
         std::thread::sleep(after);
         end(1)
-    };
-    let thread = std::thread::Builder::new().name("bae-aex-ends".into());
-    let _ = thread.spawn(look);
+    });
+    if passes.is_err() {
+        // SAFETY: the process's own, which nobody has closed.
+        unsafe { SetStdHandle(STD_INPUT_HANDLE, original) };
+    }
     true
 }
