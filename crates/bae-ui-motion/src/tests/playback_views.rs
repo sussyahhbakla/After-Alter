@@ -37,6 +37,12 @@ impl Viewer {
         let mut h = super::Harness::new();
         let mut modules = bae_app::AppBuilder::new();
         modules.add_module(bae_effects::EffectsModule);
+        modules
+            .register_arc::<dyn bae_render::SourceProvider>(
+                bae_text::TEXT_PROVIDER,
+                bae_text::render::TextProvider::shared(),
+            )
+            .unwrap();
         let mut app = modules.build();
         bae_motion::effect::register_effect_commands(&mut h.reg, app.registry());
         h.resources
@@ -371,6 +377,37 @@ fn an_edit_reaches_the_frames_that_are_not_on_screen() {
             let few = drawn.iter().zip(most).all(|(&n, most)| n <= most + 2);
             assert!(few, "{what}: {drawn:?} drawn again, {most:?} changed");
         }
+    }
+}
+
+/// A font that is installed while a project is open: the texts that miss it are drawn with it, also
+/// where they are not on screen. What has no text is not drawn again.
+#[test]
+fn a_new_font_reaches_every_frame_with_text() {
+    let Some(mut v) = Viewer::new() else {
+        return;
+    };
+    let (a, _) = v.comp("A", [1., 0., 0., 1.]);
+    v.make(
+        "text.create",
+        json!({
+            "comp": a, "text": "AB", "position": [4., 28.],
+            "font": "BAEFixtureLetters-Regular", "font_size": 24.,
+        }),
+    );
+    let (b, _) = v.comp("B", [0., 1., 0., 1.]);
+    let views = [(&a, 1), (&a, 2), (&b, 1)];
+    v.check(&views, "at first");
+    let missing = v.picture((&a, 1), 5);
+    v.picture((&b, 1), 0);
+
+    v.colors.clear();
+    let font = include_bytes!("../../../bae-text/tests/fonts/lacking.ttc");
+    bae_text::add_project_fonts([font.to_vec()]);
+    let drawn = v.check(&views, "the font is there");
+    assert!(v.picture((&a, 1), 5) != missing, "still in another font");
+    if v.colors.len() == 1 {
+        assert!(drawn[2] <= 2, "{drawn:?} drawn again");
     }
 }
 
