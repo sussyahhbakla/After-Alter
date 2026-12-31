@@ -3666,7 +3666,7 @@ impl Shell {
         {
             let keys: Vec<egui::Event> = f.state.egui_input().events[before..]
                 .iter()
-                .filter(|e| matches!(e, egui::Event::Key { .. }))
+                .filter(|e| is_for_shortcuts(e))
                 .cloned()
                 .collect();
             view.egui_state.egui_input_mut().events.extend(keys);
@@ -5643,6 +5643,18 @@ fn look_for_control_space(
     }
 }
 
+/// Whether the main window's shortcuts hear `event` of a floating panel.
+fn is_for_shortcuts(event: &egui::Event) -> bool {
+    use egui::Event::{Copy, Cut, Key, Paste};
+    match event {
+        Key { .. } => true,
+        // egui-winit has Ctrl+C, X and V as these, with Shift or Alt held, too. The other systems'
+        // menu bar takes them before.
+        Copy | Cut | Paste(_) => cfg!(not(any(target_os = "macos", windows))),
+        _ => false,
+    }
+}
+
 /// Gives `event` to a window's egui state, with the shell's key fixes
 /// (Shift+numpad keys, numpad keys of their own); returns egui-winit's
 /// response and where the event's egui events start in the state's input.
@@ -6769,6 +6781,22 @@ fn extended_display(space: wgpu::SurfaceColorSpace) -> Option<bae_ui_motion::Ext
             Some(bae_ui_motion::ExtendedDisplay::DisplayP3)
         }
         _ => None,
+    }
+}
+
+#[cfg(test)]
+mod key_tests {
+    use egui::Event::{Copy, Cut, Paste, Text};
+
+    /// Ctrl+C, X and V, and every shortcut with these letters, did nothing while a floating panel
+    /// had the keyboard: egui-winit has them as events of their own.
+    #[test]
+    fn the_shortcuts_hear_copy_cut_and_paste_of_a_panel() {
+        let own_menu_bar = cfg!(not(any(target_os = "macos", windows)));
+        for event in [Copy, Cut, Paste("text".into())] {
+            assert_eq!(super::is_for_shortcuts(&event), own_menu_bar, "{event:?}");
+        }
+        assert!(!super::is_for_shortcuts(&Text("c".into())));
     }
 }
 
