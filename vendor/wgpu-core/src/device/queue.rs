@@ -37,7 +37,7 @@ use crate::{
         DestroyedQuerySet, DestroyedResourceError, DestroyedTexture, Fallible,
         FlushedStagingBuffer, InvalidOrDestroyedResourceError, InvalidResourceError, Labeled,
         ParentDevice, ResourceErrorIdent, StagingBuffer, Texture, TextureInner, Trackable,
-        TrackingData,
+        TrackingData, WrittenThrough,
     },
     resource_log,
     scratch::ScratchBuffer,
@@ -712,13 +712,14 @@ impl Queue {
 
         self.device.check_is_valid()?;
 
-        let buffer = buffer.get()?;
-
         // At this point, we have taken ownership of the staging_buffer from the
         // user. Platform validation requires that the staging buffer always
         // be freed, even if an error occurs. All paths from here must call
         // `device.pending_writes.consume`.
         let staging_buffer = staging_buffer.flush();
+
+        // BAE: after `flush`, which has it freed: an invalid buffer gets here, too.
+        let buffer = buffer.get()?;
 
         let snatch_guard = self.device.snatchable_lock.read();
         let mut pending_writes = self.pending_writes.lock();
@@ -748,9 +749,15 @@ impl Queue {
     ) -> Result<(), QueueWriteError> {
         profiling::scope!("Queue::validate_write_buffer");
 
-        self.device.check_is_valid()?;
-
-        let buffer = buffer.get()?;
+        // BAE: that the device is lost, or the buffer found no memory, the write itself says
+        // (`write_staging_buffer`). Who gets an error here instead of something to write
+        // through (egui-wgpu) ends the program.
+        if self.device.check_is_valid().is_err() {
+            return Ok(());
+        }
+        let Ok(buffer) = buffer.get() else {
+            return Ok(());
+        };
 
         self.validate_write_buffer_impl(&buffer, buffer_offset, buffer_size.into())?;
 
@@ -1880,7 +1887,11 @@ impl Global {
         id_in: Option<id::StagingBufferId>,
     ) -> Result<(id::StagingBufferId, NonNull<u8>), QueueWriteError> {
         let queue = self.hub.queues.get(queue_id);
-        let (staging_buffer, ptr) = queue.create_staging_buffer(buffer_size)?;
+        // BAE: upstream returns the error.
+        let (staging_buffer, ptr) = match queue.create_staging_buffer(buffer_size) {
+            Ok((buffer, ptr)) => (WrittenThrough::Buffer(buffer), ptr),
+            Err(error) => WrittenThrough::nowhere(buffer_size, error),
+        };
 
         let fid = self.hub.staging_buffers.prepare(id_in);
         let id = fid.assign(staging_buffer);
@@ -1897,7 +1908,10 @@ impl Global {
     ) -> Result<(), QueueWriteError> {
         let queue = self.hub.queues.get(queue_id);
         let buffer = self.hub.buffers.get(buffer_id);
-        let staging_buffer = self.hub.staging_buffers.remove(staging_buffer_id);
+        let staging_buffer = match self.hub.staging_buffers.remove(staging_buffer_id) {
+            WrittenThrough::Buffer(buffer) => buffer,
+            WrittenThrough::Nowhere { error, .. } => return Err(error),
+        };
         queue.write_staging_buffer(buffer, buffer_offset, staging_buffer)
     }
 

@@ -1370,6 +1370,42 @@ impl StagingBuffer {
 crate::impl_resource_type!(StagingBuffer);
 crate::impl_storage_item!(StagingBuffer);
 
+/// BAE: what [`queue_create_staging_buffer`] gives to write through.
+///
+/// [`queue_create_staging_buffer`]: crate::global::Global::queue_create_staging_buffer
+pub enum WrittenThrough {
+    Buffer(StagingBuffer),
+    /// There is no buffer: the device is lost, or there is no memory for one. Who asked
+    /// (egui-wgpu) ends the program where it gets nothing, so it writes here, which goes
+    /// nowhere, and [`queue_write_staging_buffer`] fails with this error.
+    ///
+    /// [`queue_write_staging_buffer`]: crate::global::Global::queue_write_staging_buffer
+    Nowhere {
+        memory: Vec<u64>,
+        error: crate::device::queue::QueueWriteError,
+    },
+}
+
+impl WrittenThrough {
+    pub(crate) fn nowhere(
+        size: wgt::BufferSize,
+        error: crate::device::queue::QueueWriteError,
+    ) -> (Self, NonNull<u8>) {
+        let mut memory = alloc::vec![0_u64; size.get().div_ceil(8) as usize];
+        // (There is some: the size is not 0. It stays where it is when `memory` moves.)
+        let ptr = NonNull::new(memory.as_mut_ptr().cast()).unwrap();
+        (Self::Nowhere { memory, error }, ptr)
+    }
+}
+
+impl ResourceType for WrittenThrough {
+    const TYPE: &'static str = StagingBuffer::TYPE;
+}
+
+impl crate::storage::StorageItem for WrittenThrough {
+    type Marker = <StagingBuffer as crate::storage::StorageItem>::Marker;
+}
+
 #[derive(Debug)]
 pub struct FlushedStagingBuffer {
     raw: ManuallyDrop<Box<dyn hal::DynBuffer>>,
