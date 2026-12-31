@@ -82,7 +82,9 @@ pub fn main() -> ExitCode {
     {
         i18n::init_from_env();
     }
-    if let Some(done) = bae_update::step_if_asked(&this_product()) {
+    if bae_platform::SELF_UPDATE
+        && let Some(done) = bae_update::step_if_asked(&this_product())
+    {
         return done;
     }
     if std::env::args_os()
@@ -206,8 +208,11 @@ fn assemble_modules(mut builder: AppBuilder) -> AppBuilder {
         .add_module(model_cli::ModelCliModule)
         .add_module(mcp_cli::McpCliModule)
         // `bae pack`: one self-contained .baez (bae-package).
-        .add_module(pack_cli::PackCliModule)
-        .add_module(bae_update::UpdateCliModule(this_product))
+        .add_module(pack_cli::PackCliModule);
+    if bae_platform::SELF_UPDATE {
+        builder.add_module(bae_update::UpdateCliModule(this_product));
+    }
+    builder
         .add_module(bae_render::RenderModule)
         // Built-in effects (07) in the effect registries renderers and the UI read.
         .add_module(bae_effects::EffectsModule)

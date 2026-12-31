@@ -48,6 +48,10 @@ pub fn github_downloads(version: Option<&str>) -> String {
     }
 }
 
+/// Whether the project takes reports of problems of this program. Not where the build is not its
+/// own: there a report is shown, to be copied, and goes nowhere by itself.
+pub const TAKES_REPORTS: bool = crate::SELF_UPDATE;
+
 /// A new issue with `text` in it, for the user to go on with. Nothing is sent before they do.
 pub fn new_issue(text: &str) -> String {
     let mut url = format!("{REPOSITORY}/issues/new?body=");
