@@ -8,9 +8,11 @@
 //! | cache | `~/Library/Caches/BAE` | `%LOCALAPPDATA%\BAE\Cache` | `$XDG_CACHE_HOME/bae` |
 //! | logs | `~/Library/Logs/BAE` | `%LOCALAPPDATA%\BAE\Logs` | `$XDG_STATE_HOME/bae/logs` |
 //! | crash reports | `<logs>/Crashes` | `<logs>\Crashes` | `<logs>/crashes` |
-//! | user plugins | `<data>/Plug-ins` | `%LOCALAPPDATA%\BAE\Plug-ins` | `<data>/plugins` |
-//! | system plugins | `/Library/Application Support/BAE/Plug-ins` | `%CommonProgramFiles%\BAE\Plug-ins` | `/usr/lib/bae/plugins` |
-//! | bundled plugins | `BAE.app/Contents/PlugIns` | `<exe dir>\Plug-ins` | `<exe dir>/plugins` |
+//! | user plugins | `<data>/Plug-ins` | `%LOCALAPPDATA%\BAE\Plug-ins` | `<data>/Plug-ins` |
+//! | system plugins | `/Library/Application Support/BAE/Plug-ins` | `%CommonProgramFiles%\BAE\Plug-ins` | `/usr/lib/bae/Plug-ins` |
+//! | bundled plugins | `BAE.app/Contents/PlugIns` | `<exe dir>\Plug-ins` | `<exe dir>/Plug-ins` |
+//!
+//! On Linux a folder `plugins` beside each of these three is read, too: it was called so at first.
 //!
 //! Setting `BAE_HOME=<dir>` puts everything under `<dir>` (portable installs, tests,
 //! CI). Project-local plugins (`<project>/plugins`) are resolved by the plugin host.
@@ -223,8 +225,8 @@ impl AppDirs {
             crash_reports: logs.join("crashes"),
             logs,
             state,
-            user_plugins: data.join("plugins"),
-            system_plugins: Some(PathBuf::from("/usr/lib/bae/plugins")),
+            user_plugins: data.join("Plug-ins"),
+            system_plugins: Some(PathBuf::from("/usr/lib/bae/Plug-ins")),
             bundled_plugins: bundled_plugins_dir(),
             portable: false,
         }
@@ -262,23 +264,20 @@ impl AppDirs {
     /// Plugin search directories in priority order (user → system → bundled).
     /// Project-local directories are prepended by the plugin host.
     pub fn plugin_dirs(&self) -> Vec<PluginDir> {
-        let mut dirs = vec![PluginDir {
-            path: self.user_plugins.clone(),
-            scope: PluginScope::User,
-        }];
-        if let Some(path) = &self.system_plugins {
-            dirs.push(PluginDir {
-                path: path.clone(),
-                scope: PluginScope::System,
-            });
-        }
-        if let Some(path) = &self.bundled_plugins {
-            dirs.push(PluginDir {
-                path: path.clone(),
-                scope: PluginScope::Bundled,
-            });
-        }
-        dirs
+        let system = self.system_plugins.as_ref();
+        // (The program of a Linux package is in the system's folder itself.)
+        let bundled = self.bundled_plugins.as_ref();
+        let bundled = bundled.filter(|p| Some(*p) != system);
+        let all = [
+            (Some(&self.user_plugins), PluginScope::User),
+            (system, PluginScope::System),
+            (bundled, PluginScope::Bundled),
+        ];
+        let all = all
+            .into_iter()
+            .filter_map(|(path, scope)| Some((path?, scope)));
+        all.flat_map(|(path, scope)| both_names(path).map(move |path| PluginDir { path, scope }))
+            .collect()
     }
 
     /// Where BAE looks for what the user adds, whether the folders are there or not: beside
@@ -287,14 +286,12 @@ impl AppDirs {
     pub fn own_folders(&self, what: OwnFolder) -> Vec<PathBuf> {
         let beside = self.bundled_plugins.as_ref();
         let beside = beside.filter(|p| !p.ends_with("Contents/PlugIns"));
-        let all = [
-            beside,
-            Some(&self.user_plugins),
-            self.system_plugins.as_ref(),
-        ];
+        let system = self.system_plugins.as_ref();
+        let system = system.filter(|p| Some(*p) != beside);
+        let all = [beside, Some(&self.user_plugins), system];
         let all = all.into_iter().flatten();
         match what {
-            OwnFolder::PlugIns => all.cloned().collect(),
+            OwnFolder::PlugIns => all.flat_map(|path| both_names(path)).collect(),
             OwnFolder::Scripts => all
                 .map(|p| match *p == self.user_plugins {
                     true => self.data.join("Scripts"),
@@ -326,8 +323,15 @@ impl AppDirs {
     }
 }
 
+/// A folder for plug-ins and, on Linux, the one beside it with the name it had at first.
+fn both_names(path: &Path) -> impl Iterator<Item = PathBuf> + use<> {
+    let first = path.with_file_name("plugins");
+    let there = cfg!(target_os = "linux") && first != path && first.is_dir();
+    std::iter::once(path.to_owned()).chain(there.then_some(first))
+}
+
 /// `BAE.app/Contents/PlugIns` when running from a macOS bundle, otherwise a
-/// `Plug-ins` (`plugins` on Linux) directory next to the executable.
+/// `Plug-ins` directory next to the executable.
 fn bundled_plugins_dir() -> Option<PathBuf> {
     let exe = std::env::current_exe().ok()?;
     let exe_dir = exe.parent()?;
@@ -341,11 +345,7 @@ fn bundled_plugins_for(exe_dir: &Path) -> PathBuf {
     {
         return contents.join("PlugIns");
     }
-    if cfg!(any(target_os = "macos", windows)) {
-        exe_dir.join("Plug-ins")
-    } else {
-        exe_dir.join("plugins")
-    }
+    exe_dir.join("Plug-ins")
 }
 
 /// Deletes the files in `folder` with a name BAE gave them, and the folder if nothing is left.
@@ -471,6 +471,35 @@ mod tests {
         dirs.bundled_plugins = Some(Path::new("/BAE.app/Contents/PlugIns").to_owned());
         assert_eq!(folders(&dirs, OwnFolder::Scripts).len(), 2);
         assert_eq!(folders(&dirs, OwnFolder::PlugIns)[0], "/root/plugins");
+    }
+
+    /// What the installer makes is read, and what an earlier version read.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn plug_ins_are_found_under_both_names() {
+        let root = tempfile::tempdir().unwrap();
+        let mut dirs = AppDirs::under_root("/root");
+        dirs.system_plugins = None;
+        dirs.bundled_plugins = Some(bundled_plugins_for(root.path()));
+        let (now, first) = (root.path().join("Plug-ins"), root.path().join("plugins"));
+        let read = |dirs: &AppDirs| -> Vec<PathBuf> {
+            let read = dirs.plugin_dirs().into_iter();
+            read.filter(|d| d.scope == PluginScope::Bundled)
+                .map(|d| d.path)
+                .collect()
+        };
+        assert_eq!(read(&dirs), [&*now]);
+        std::fs::create_dir(&first).unwrap();
+        assert_eq!(read(&dirs), [&*now, &*first]);
+        assert_eq!(dirs.own_folders(OwnFolder::PlugIns)[..2], [&*now, &*first]);
+        assert_eq!(dirs.own_folders(OwnFolder::Scripts).len(), 2);
+        // Nothing in it is there twice where the program is in the system's folder.
+        dirs.system_plugins = dirs.bundled_plugins.clone();
+        let scopes: Vec<_> = dirs.plugin_dirs().into_iter().map(|d| d.scope).collect();
+        let system = PluginScope::System;
+        assert_eq!(scopes, [PluginScope::User, system, system]);
+        assert_eq!(dirs.own_folders(OwnFolder::PlugIns).len(), 3);
+        assert_eq!(dirs.own_folders(OwnFolder::Scripts).len(), 2);
     }
 
     #[test]
