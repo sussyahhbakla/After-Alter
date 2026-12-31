@@ -16,8 +16,7 @@ use std::io;
 use std::os::fd::{AsRawFd as _, FromRawFd as _, OwnedFd};
 use std::os::unix::ffi::OsStringExt as _;
 use std::ptr::{null, null_mut};
-use std::sync::{Arc, Mutex, mpsc};
-use std::thread::JoinHandle;
+use std::sync::{Arc, mpsc};
 use std::time::{Duration, Instant};
 
 pub mod display;
@@ -75,13 +74,12 @@ enum Order {
     Leave,
 }
 
-/// A place in the session, until this is dropped.
+/// A place in the session, until this is dropped. (Nobody waits for the thread that talks to it:
+/// whoever it talks to may not answer.)
 #[derive(Debug)]
 pub struct Session {
     orders: mpsc::Sender<Order>,
     wake: Arc<OwnedFd>,
-    /// The one that talks to it. (Nobody waits for it: whoever it talks to may not answer.)
-    thread: Arc<Mutex<Option<JoinHandle<()>>>>,
 }
 
 impl Session {
@@ -127,11 +125,7 @@ impl Session {
         };
         let thread = std::thread::Builder::new().name("bae-session".into());
         match thread.spawn(takes_part) {
-            Ok(thread) => Some(Session {
-                orders,
-                wake,
-                thread: Arc::new(Mutex::new(Some(thread))),
-            }),
+            Ok(_) => Some(Session { orders, wake }),
             Err(error) => {
                 tracing::warn!("the end of the session is not heard of: {error}");
                 None
@@ -483,10 +477,11 @@ impl<T: FnMut(Said) -> Option<Answer>> Talk<T> {
 }
 
 fn user_name() -> Option<CString> {
-    let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
     let (mut text, mut found) = ([0; 4096], null_mut());
-    // SAFETY: the entry and its texts have room here, and are read before that is gone.
+    // SAFETY: the entry and its texts have room here, and are read before that is gone. (Nothing
+    // but numbers and pointers is in it.)
     unsafe {
+        let mut entry: libc::passwd = std::mem::zeroed();
         let user = libc::getuid();
         libc::getpwuid_r(user, &mut entry, text.as_mut_ptr(), text.len(), &mut found);
         (!found.is_null()).then(|| CStr::from_ptr(entry.pw_name).to_owned())
@@ -583,6 +578,14 @@ unsafe extern "C" fn error(
     tracing::warn!("the session refuses {message}: error {class:#x}, severity {severity}");
 }
 
+/// # Safety
+/// `F` is the type of the function at `found`.
+unsafe fn as_function<F: Copy>(found: *mut c_void) -> F {
+    const { assert!(size_of::<F>() == size_of::<*mut c_void>()) };
+    // SAFETY: as the caller says. Both are pointers.
+    unsafe { std::mem::transmute_copy(&found) }
+}
+
 /// The functions of `libSM` and `libICE` that are needed.
 struct Library {
     open: unsafe extern "C" fn(
@@ -633,7 +636,7 @@ impl Library {
         macro_rules! function {
             ($library:ident, $name:literal) => {
                 // SAFETY: the function of this name has the type of its field (SMlib.h, ICElib.h).
-                unsafe { std::mem::transmute::<*mut c_void, _>(find($library, $name)?) }
+                unsafe { as_function(find($library, $name)?) }
             };
         }
         Ok(Library {

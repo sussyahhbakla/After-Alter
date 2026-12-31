@@ -1088,7 +1088,7 @@ fn a_question_at_the_start_is_over_home() {
     let copy = std::path::Path::new("/films/BAE Auto-Save/Film.aep auto-save 1.bae");
     let mut g = Gui::new();
     g.workspace.start_without_project();
-    let offer = crate::autosave::Offer::Copy(copy.to_owned());
+    let offer = crate::autosave::Offer::Copy(copy.to_owned(), crate::autosave::Of::Last);
     g.workspace.alert(offer.alert());
     let mut h = gui_with(g);
     settle(&mut h);
