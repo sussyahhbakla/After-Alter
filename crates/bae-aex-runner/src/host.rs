@@ -5412,7 +5412,10 @@ fn short_path(path: &str) -> Option<String> {
 }
 
 // The C library's own: AE gives plug-ins these through `utils->ansi`.
-#[cfg_attr(windows, link(name = "legacy_stdio_definitions"))]
+#[cfg_attr(
+    all(windows, target_env = "msvc"),
+    link(name = "legacy_stdio_definitions")
+)]
 unsafe extern "C" {
     fn atan(x: f64) -> f64;
     fn atan2(y: f64, x: f64) -> f64;
