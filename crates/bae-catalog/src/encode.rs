@@ -48,6 +48,13 @@ pub fn encode(
         assert!(!s.contains(['\t', '\n']), "{s:?}");
         s
     }
+    fn letter(platform: Platform) -> char {
+        match platform {
+            Platform::All => 'A',
+            Platform::Windows => 'W',
+            Platform::Linux => 'L',
+        }
+    }
     fn write_nodes(out: &mut String, depth: usize, nodes: &[Node]) {
         for n in nodes {
             match n {
@@ -61,20 +68,12 @@ pub fn encode(
                         field(it.params),
                         it.owner,
                         it.status,
-                        if it.platform == Platform::Windows {
-                            "W"
-                        } else {
-                            "A"
-                        },
+                        letter(it.platform),
                         u8::from(it.sorted)
                     );
                 }
                 Node::Submenu(s) => {
-                    let p = if s.platform == Platform::Windows {
-                        "W"
-                    } else {
-                        "A"
-                    };
+                    let p = letter(s.platform);
                     let _ = writeln!(out, "S\t{depth}\t{}\t{p}", field(s.title));
                     write_nodes(out, depth + 1, s.children);
                 }

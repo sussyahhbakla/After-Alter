@@ -44,6 +44,8 @@ impl Opened {
 /// The project at `path`: BAE's (a shared one with everyone's edits since its last
 /// save, sync spec 4.9), or After Effects' own.
 pub fn open(path: &Path) -> anyhow::Result<Opened> {
+    // From the top: what a project has around it is looked for from its path.
+    let path = &*std::path::absolute(path).unwrap_or_else(|_| path.to_owned());
     if files::opens_as_ae(path) {
         let effects = bae_ui_motion::ae_effect_lookup(&bae_app::Resources::default());
         let (opened, (source, report)) = Document::load_ae(path, &effects)?;
@@ -201,7 +203,7 @@ impl Projects {
         let path = match args["how"].as_str() {
             Some("open") => {
                 let path = args["path"].as_str().ok_or("name the project to open")?;
-                Some(self.desktop.resolve(path))
+                Some(self.desktop.on_disk(path))
             }
             _ => None,
         };

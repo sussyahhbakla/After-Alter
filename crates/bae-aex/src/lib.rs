@@ -445,4 +445,25 @@ mod tests {
         assert_eq!(answers, [Some(1), None, Some(3)]);
         drop(answer);
     }
+
+    /// The folder of Windows' After Effects, added in the preferences: what is in it is used.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_scripts_and_presets_of_a_windows_after_effects_are_found() {
+        let root = tempfile::tempdir().unwrap();
+        let ae = root.path().join("Adobe After Effects 2026");
+        for file in ["AfterFX.exe", "Presets/a.ffx", "Scripts/b.jsx"] {
+            let file = ae.join("Support Files").join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "").unwrap();
+        }
+        let added = [ae.clone()];
+        let scripts = inside(&added, "Scripts");
+        assert_eq!(scripts, [(Whose::Added, ae.join("Support Files/Scripts"))]);
+        let presets = preset_folders(&added);
+        let (whose, presets) = presets.last().unwrap();
+        assert_eq!(*whose, Whose::Added);
+        assert_eq!(presets.app, "Adobe After Effects 2026");
+        assert_eq!(presets.path, ae.join("Support Files/Presets"));
+    }
 }

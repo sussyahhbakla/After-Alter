@@ -178,3 +178,80 @@ fn dropped_items_move_to_a_new_folder_and_undo_together() {
     assert_eq!(p.name(&one), "F/Comp 1");
     assert_eq!(one.parent(), Some(f));
 }
+
+/// Footage of another computer that is missing here takes the name of the file that
+/// replaces it, however that computer writes its paths.
+#[test]
+fn replaced_footage_takes_the_new_files_name() {
+    let dir = tempfile::tempdir().unwrap();
+    let file = |name: &str| {
+        let file = dir.path().join(name);
+        std::fs::write(&file, name).unwrap();
+        json!({ "path": file, "attrs": { "kind": Value::Enum("footage".into()) } })
+    };
+    let (logo, new) = (file("Logo.png"), file("Logo v3.png"));
+    for original in [
+        "/Users/joe/Film/Logo.png",
+        "C:/Users/Joe/Film/Logo.png",
+        r"C:\Users\Joe\Film\Logo.png",
+        r"\\nas\film\Logo.png",
+    ] {
+        let (mut p, _) = Project::new();
+        let item = path(&p.run("item.import", json!({ "files": [&logo] }))["items"][0]);
+        let recorded = Value::String(original.into());
+        let set = json!({"path": item, "attr": "file:original", "value": recorded});
+        p.run("attr.set", set);
+        p.run("item.replace_file", json!({"item": item, "file": new}));
+        let name = query::display_name_of(&p.stage, &item);
+        assert_eq!(name, "Logo v3.png", "{original}");
+    }
+}
+
+/// File > Reload Footage reads a file of another computer in the place it has here. The project
+/// goes on saying what that computer calls it. The command runs with the window: it asks no disk.
+#[cfg(unix)]
+#[test]
+fn reloaded_footage_stays_recorded_where_another_computer_has_it() {
+    use bae_model::asset::{AssetFile, AssetResolver, look_also};
+    use std::sync::atomic::{AtomicUsize, Ordering};
+    static HERE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
+    static ASKED: AtomicUsize = AtomicUsize::new(0);
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    HERE.set(dir.join("Videos")).unwrap();
+    look_also(|original| {
+        let Some(rest) = original.strip_prefix(r"X:\film\") else {
+            return Vec::new();
+        };
+        ASKED.fetch_add(1, Ordering::Relaxed);
+        HERE.get().map(|dir| dir.join(rest)).into_iter().collect()
+    });
+    // The folder is on another disk.
+    std::fs::create_dir(dir.join("disk")).unwrap();
+    std::os::unix::fs::symlink(dir.join("disk"), dir.join("Videos")).unwrap();
+    let here = dir.join("Videos/Logo.png");
+    let real = std::fs::canonicalize(dir).unwrap().join("disk/Logo.png");
+    let moved = dir.join("moved.png");
+    for file in [&here, &moved] {
+        std::fs::write(file, "x").unwrap();
+    }
+    let of = |file| json!({ "path": file, "attrs": { "kind": Value::Enum("footage".into()) } });
+    let (mut p, _) = Project::new();
+    let item = path(&p.run("item.import", json!({ "files": [of(&here)] }))["items"][0]);
+    let file = |p: &Project| AssetFile::from_prim(&p.stage.prim(&item).unwrap()).unwrap();
+    let recorded = Value::String(r"X:\film\Logo.png".into());
+    let set = json!({"path": item, "attr": "file:original", "value": recorded});
+    p.run("attr.set", set);
+    let found = AssetResolver::new(None, Vec::new()).resolve_recorded(&file(&p));
+    assert_eq!(found.path(), Some(&*here));
+    let asked = ASKED.load(Ordering::Relaxed);
+    let reload = |file| json!({ "items": [{ "item": item, "file": of(file) }] });
+    for here in [&here, &real] {
+        p.run("item.reload_files", reload(here));
+        assert_eq!(file(&p).original, r"X:\film\Logo.png");
+    }
+    // From another place it is another file.
+    p.run("item.reload_files", reload(&moved));
+    assert_eq!(Some(&*file(&p).original), moved.to_str());
+    assert_eq!(ASKED.load(Ordering::Relaxed), asked);
+}

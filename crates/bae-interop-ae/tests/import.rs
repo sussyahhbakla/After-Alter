@@ -1599,6 +1599,137 @@ fn footage_is_found_in_ae_order() {
     std::fs::remove_dir_all(&dir).ok();
 }
 
+/// macOS and Windows find a file whatever the case of its name and however an accent is
+/// written. Linux' disks do not; the footage of a project made there is found all the same.
+#[cfg(target_os = "linux")]
+#[test]
+fn footage_is_found_as_other_systems_find_it() {
+    let dir = std::fs::canonicalize(tempdir()).unwrap();
+    let recorded = "C:\\Users\\Joe\\Film\\Bilder\\Caf\u{e9}.mov";
+    let from_project = Some("Bilder/Caf\u{e9}.mov");
+    let cases: [(&[&str], _, Option<&str>); 8] = [
+        // From the project's folder, as AE says; an `e` with an accent, as a Mac writes it.
+        (
+            &["bilder/CAFE\u{301}.MOV"],
+            from_project,
+            Some("bilder/CAFE\u{301}.MOV"),
+        ),
+        // By the recorded folders.
+        (
+            &["bilder/Cafe\u{301}.mov"],
+            None,
+            Some("bilder/Cafe\u{301}.mov"),
+        ),
+        (
+            &["../film/bilder/caf\u{e9}.mov"],
+            None,
+            Some("../film/bilder/caf\u{e9}.mov"),
+        ),
+        // By its name alone.
+        (
+            &["material/new/caf\u{e9}.MOV"],
+            None,
+            Some("material/new/caf\u{e9}.MOV"),
+        ),
+        // One that is there as it was recorded wins; of two others none is taken.
+        (
+            &["bilder/Cafe\u{301}.mov", "bilder/Caf\u{e9}.mov"],
+            from_project,
+            Some("bilder/Caf\u{e9}.mov"),
+        ),
+        (
+            &["a/Caf\u{e9}.mov", "b/caf\u{e9}.mov"],
+            None,
+            Some("a/Caf\u{e9}.mov"),
+        ),
+        (
+            &["bilder/CAF\u{e9}.mov", "bilder/caf\u{e9}.mov"],
+            from_project,
+            None,
+        ),
+        (&["bilder/Cafe.mov"], from_project, None),
+    ];
+    for (n, (files, relative, found)) in cases.into_iter().enumerate() {
+        // (`film/bilder` is a neighbour of the third one's folder.)
+        let project = dir.join(format!("{n}/work"));
+        std::fs::create_dir_all(&project).unwrap();
+        for file in files {
+            let file = project.join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, [1u8; 16]).unwrap();
+        }
+        let doc = project.join("demo.bae-interchange.json");
+        clip_recorded_at(&doc, recorded, relative);
+        let mut r = Run::new();
+        let report = r.import(&doc);
+        assert_eq!(
+            report.counts.footage_found,
+            usize::from(found.is_some()),
+            "{n}"
+        );
+        let found = found.map_or(recorded.to_owned(), |found| {
+            let file = std::fs::canonicalize(project.join(found)).unwrap();
+            bae_model::asset::to_slash(&file)
+        });
+        assert_eq!(imported_original(&r), Some(found), "{n}");
+    }
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+/// A project from another computer finds its footage on that computer's disk, wherever it is
+/// mounted here, if the file is as long as it was.
+#[test]
+fn footage_is_found_on_another_computers_disk() {
+    static DISK: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    let dir = std::fs::canonicalize(tempdir()).unwrap();
+    DISK.set(dir.join("disk")).unwrap();
+    bae_model::asset::look_also(|path| {
+        let rest = (path.strip_prefix(r"Q:\")).or_else(|| path.strip_prefix(r"R:\"));
+        let there = rest.map(|rest| DISK.get().unwrap().join(rest.replace('\\', "/")));
+        there.into_iter().collect()
+    });
+    let footage = dir.join("disk/footage");
+    std::fs::create_dir_all(&footage).unwrap();
+    let doc_path = dir.join("Film/demo.bae-interchange.json");
+    // The second one was changed since. That this is the disk is known by the first one only.
+    for (name, length, found) in [
+        ("changed.mov", 15, false),
+        ("clip.mov", 16, true),
+        ("changed.mov", 15, true),
+    ] {
+        let file = footage.join(name);
+        std::fs::write(&file, vec![1u8; length]).unwrap();
+        let recorded = format!(r"Q:\footage\{name}");
+        clip_recorded_at(&doc_path, &recorded, None);
+        let mut r = Run::new();
+        r.import(&doc_path);
+        let place = match found {
+            true => bae_model::asset::to_slash(&file),
+            false => recorded,
+        };
+        assert_eq!(imported_original(&r), Some(place), "{length}");
+    }
+    // In one project: the sequence tells where the clip is that is asked for before it.
+    std::fs::create_dir_all(footage.join("seq")).unwrap();
+    for n in 1..=3 {
+        let frame = footage.join(format!("seq/frame_{n:04}.png"));
+        std::fs::write(frame, vec![1u8; 2048]).unwrap();
+    }
+    clip_recorded_at(&doc_path, r"R:\footage\changed.mov", None);
+    let text = std::fs::read_to_string(&doc_path).unwrap();
+    let there = text.replace("/Users/test/footage/seq/", r"R:\\footage\\seq\\");
+    assert_ne!(text, there);
+    std::fs::write(&doc_path, there).unwrap();
+    let mut r = Run::new();
+    let report = r.import(&doc_path);
+    let changed = bae_model::asset::to_slash(&footage.join("changed.mov"));
+    assert_eq!(imported_original(&r), Some(changed));
+    // It is read again once the project is open.
+    let clip = PrimPath::new("/demo_aep/Footage/clip_mov").unwrap();
+    assert_eq!(report.changed_footage, [clip]);
+    std::fs::remove_dir_all(&dir).ok();
+}
+
 /// File ▸ Open Project on an `.aep`: AE's items at the root (no folder named
 /// after the file), AE's project settings taken, nothing to undo.
 #[test]
