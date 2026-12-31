@@ -3094,11 +3094,14 @@ impl Dock {
             }
             // Where the window is now (moved or resized by the user; while
             // it follows the pointer, the dock moves it).
-            let (inner, outer, focused) = ui.input(|i| {
+            let (inner, outer, focused, maximized) = ui.input(|i| {
                 let v = i.viewport();
-                (v.inner_rect, v.outer_rect, v.focused)
+                (v.inner_rect, v.outer_rect, v.focused, v.maximized)
             });
+            // (KWin has a button for that. The size it has again afterwards is the panel's.)
+            let maximized = cfg!(target_os = "linux") && maximized == Some(true);
             if class != ViewportClass::EmbeddedWindow
+                && !maximized
                 && let Some(f) = self.layout.floating.iter_mut().find(|f| f.window == window)
             {
                 if let Some(r) = inner {
@@ -5471,13 +5474,15 @@ mod drag_tests {
 mod native_tests {
     use super::*;
     use egui::{Event, Modifiers, PointerButton, RawInput, ViewportInfo};
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
 
     thread_local! {
         /// What each floating window reports (by viewport): its inner rect
         /// on the screen, and whether the user closed it.
         static WINDOWS: RefCell<HashMap<ViewportId, (Rect, bool)>> = RefCell::default();
+        /// The one that is maximized.
+        static MAXIMIZED: Cell<Option<ViewportId>> = const { Cell::new(None) };
         /// The builders the dock gave each window last.
         static BUILT: RefCell<HashMap<ViewportId, ViewportBuilder>> = RefCell::default();
         /// Pixels per point of the windows on a screen of another scale.
@@ -5550,6 +5555,7 @@ mod native_tests {
             });
             let events = EVENTS.with(|e| e.borrow_mut().remove(&ids.this).unwrap_or_default());
             let mut own = info(inner, close);
+            own.maximized = Some(MAXIMIZED.get() == Some(ids.this));
             if let Some(scale) = SCALE.with(|s| s.borrow().get(&ids.this).copied()) {
                 // Its place on the desktop in the main window's points.
                 own.native_pixels_per_point = Some(scale);
@@ -5651,6 +5657,34 @@ mod native_tests {
         let back = Layout::from_json(&dock.layout.to_json()).unwrap();
         assert_eq!(back.floating[0].pos, Some([1600.0, 672.0]));
         assert_eq!(back.floating[0].size, [300.0, 250.0]);
+    }
+
+    /// KDE's title bar has a button that maximizes a floating panel, too: the size and the place it
+    /// has then are not its own.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_maximized_floating_window_keeps_its_own_size() {
+        let ctx = context();
+        let mut host = Host(Vec::new());
+        let mut dock = Dock::new(layout());
+        dock.open_floating("info".into(), vec2(240.0, 160.0));
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let vid = dock.viewport_id(window_of(&dock, "info"));
+        let place = |dock: &Dock| (dock.layout.floating[0].pos, dock.layout.floating[0].size);
+        let own = place(&dock);
+        let before = WINDOWS.with(|w| w.borrow()[&vid]);
+        let shown = |rect: Rect, maximized: bool| {
+            MAXIMIZED.set(maximized.then_some(vid));
+            WINDOWS.with(|w| w.borrow_mut().insert(vid, (rect, false)));
+        };
+        shown(SCREEN.with_min_y(28.0), true);
+        for _ in 0..2 {
+            pass(&ctx, &mut dock, &mut host, Vec::new());
+            assert_eq!(place(&dock), own);
+        }
+        shown(before.0, false);
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        assert_eq!(place(&dock), own);
     }
 
     /// The list of a button at the lower edge of the second screen opened on the first one.

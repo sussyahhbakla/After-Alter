@@ -744,9 +744,12 @@ fn window_commands(
     let (commands, _recreate) = previous.patch(requested);
     // The dock saves the observed client size and outer position in this
     // pass. The next builder echoes both, even during a native frame drag.
-    // (A menu goes on asking for what it asked for.)
+    // (A menu goes on asking for what it asked for, a maximized window for
+    // the size and place it goes back to.)
     #[cfg(any(windows, target_os = "linux"))]
-    if previous.override_redirect != Some(true) {
+    if previous.override_redirect != Some(true)
+        && !(cfg!(target_os = "linux") && _info.maximized == Some(true))
+    {
         if let Some(inner) = _info.inner_rect {
             previous.inner_size = Some(inner.size());
         }
@@ -1187,5 +1190,28 @@ mod tests {
         assert_eq!(resize(grown, saved), Some(grown));
         assert_eq!(resize(saved, grown), None);
         assert_eq!(resize(grown, grown), None);
+    }
+
+    /// KWin has a button for it. The dock goes on with the size and the place from before.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_maximized_panel_is_left_as_it_is() {
+        let own = Rect::from_min_size(Pos2::new(900.0, 200.0), vec2(360.0, 420.0));
+        let whole = Rect::from_min_size(Pos2::ZERO, vec2(1920.0, 1040.0));
+        let asked = || {
+            let new = ViewportBuilder::default().with_position(own.min);
+            new.with_inner_size(own.size())
+        };
+        let mut previous = asked();
+        for (there, maximized) in [(own, false), (whole, true), (whole, true), (own, false)] {
+            let info = ViewportInfo {
+                inner_rect: Some(there),
+                outer_rect: Some(there),
+                maximized: Some(maximized),
+                ..Default::default()
+            };
+            let commands = window_commands(&mut previous, asked(), &info);
+            assert!(commands.is_empty(), "{commands:?}");
+        }
     }
 }

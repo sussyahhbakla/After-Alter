@@ -203,8 +203,8 @@ pub(super) fn corner(window: &Window) -> Option<PhysicalPosition<i32>> {
 }
 
 /// Has `window`, not shown yet, belong to `owner` as Windows has it with an owned tool window:
-/// above it, minimised and back with it, not in the task bar, with no button but the one that
-/// closes it.
+/// above it, minimised and back with it, not in the task bar, with no button that minimises it.
+/// (Nor one that maximises it, where the window manager heeds that: KWin and Openbox do not.)
 pub(super) fn belong(window: &Window, owner: &Window) {
     const FUNCTIONS_AND_DECORATIONS: u32 = 1 | 2;
     const RESIZE_MOVE_CLOSE: u32 = 2 | 4 | 32;
