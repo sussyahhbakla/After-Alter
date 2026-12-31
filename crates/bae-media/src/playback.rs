@@ -4,6 +4,8 @@ mod clock;
 #[cfg(test)]
 mod measure;
 mod producer;
+#[cfg(target_os = "linux")]
+mod server;
 
 use crate::audio::sample_to_time;
 use crate::mix::AudioMix;
@@ -13,7 +15,7 @@ use cpal::{FromSample, Sample, SampleFormat, SizedSample};
 use rtrb::{Consumer, RingBuffer};
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::sync::mpsc::{self, Sender};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 const BLOCK_FRAMES: usize = 512;
@@ -35,6 +37,8 @@ impl Default for Block {
 #[derive(Default)]
 struct Monitor {
     epoch: AtomicU64,
+    /// The epoch that is to be heard ([`AudioOutput::start`]).
+    wanted: AtomicU64,
     repeat: AtomicBool,
     failed: AtomicBool,
     ended_epoch: AtomicU64,
@@ -57,6 +61,16 @@ struct Monitor {
     audible: AtomicBool,
     /// How often the device has asked for sound: all the time, also where it gets silence.
     asks: AtomicU64,
+}
+
+impl Monitor {
+    /// There is sound to play, or to get ready for that.
+    #[cfg(target_os = "linux")]
+    fn plays(&self) -> bool {
+        let epoch = self.epoch.load(Ordering::Acquire);
+        self.wanted.load(Ordering::Acquire) == epoch
+            && self.ended_epoch.load(Ordering::Acquire) != epoch
+    }
 }
 
 /// A device that has not asked for this long does not play any more.
@@ -84,6 +98,23 @@ struct Sink {
     consumed: u64,
 }
 impl Sink {
+    /// For a device that takes `frames` at once, and the ring's other end.
+    fn new(frames: u32, rate: u32) -> (Self, rtrb::Producer<Block>) {
+        let (writer, ring) = RingBuffer::new(queued(frames, rate));
+        let monitor = Arc::new(Monitor {
+            gain: AtomicU32::new(1.0_f32.to_bits()),
+            ..Monitor::default()
+        });
+        let sink = Self {
+            ring,
+            monitor,
+            epoch: 0,
+            offset: 0,
+            consumed: 0,
+        };
+        (sink, writer)
+    }
+
     fn pull<T: Sample + FromSample<f32>>(&mut self, data: &mut [T], channels: usize, nanos: u64) {
         data.fill(T::EQUILIBRIUM);
         self.monitor.asks.fetch_add(1, Ordering::Relaxed);
@@ -183,6 +214,15 @@ pub struct OutputDevices {
 impl OutputDevices {
     /// Enumerate on the device worker. Some drivers block while enumerating.
     pub fn enumerate() -> Self {
+        #[cfg(target_os = "linux")]
+        if let Some(server) = server::connect() {
+            return server
+                .and_then(|server| server::devices(&server))
+                .unwrap_or_else(|error| {
+                    tracing::warn!(%error, "The sound outputs are not known");
+                    Self::default()
+                });
+        }
         let host = cpal::default_host();
         let default_name = host
             .default_output_device()
@@ -229,9 +269,39 @@ pub fn is_default(device: &cpal::DeviceId) -> bool {
     now.and_then(|now| now.id().ok()).as_ref() == Some(device)
 }
 
+/// What takes the sound.
+trait Stream: Send + Sync {
+    /// The clock of [`Sink::pull`], in nanoseconds.
+    fn now(&self) -> u64;
+
+    /// An output may sleep while there is nothing to hear.
+    fn asleep(&self) -> bool {
+        false
+    }
+
+    /// Has it play again: whether it slept. Does not wait for it.
+    fn wake(&self) -> bool {
+        false
+    }
+
+    /// Since when it has been waking up, if it does not play yet.
+    fn waking(&self) -> Option<Duration> {
+        None
+    }
+}
+
+impl Stream for cpal::Stream {
+    fn now(&self) -> u64 {
+        StreamTrait::now(self).as_nanos() as u64
+    }
+}
+
+/// Longest that a preview waits for an output that slept.
+const WAKING_MAX: Duration = Duration::from_millis(300);
+
 /// Device with a reusable decoding/mixing thread.
 pub struct AudioOutput {
-    stream: cpal::Stream,
+    stream: Box<dyn Stream>,
     commands: Sender<producer::Command>,
     monitor: Arc<Monitor>,
     rate: u32,
@@ -257,6 +327,11 @@ impl AudioOutput {
 
     /// Open the selected endpoint with a buffer supported by the device.
     pub fn open_with(request: &OutputConfig) -> Result<Self, String> {
+        // (Past a server that has the devices they could not be opened, or it would lose them.)
+        #[cfg(target_os = "linux")]
+        if let Some(server) = server::connect() {
+            return Self::open_on(&server?, request);
+        }
         let host = cpal::default_host();
         // A saved device that is gone (unplugged, renamed) plays on the
         // system's default output instead of going silent.
@@ -317,18 +392,8 @@ impl AudioOutput {
             frames = requested_frames.clamp(min, max);
             stream_config.buffer_size = cpal::BufferSize::Fixed(frames);
         }
-        let (writer, reader) = RingBuffer::new(queued(frames, rate));
-        let monitor = Arc::new(Monitor {
-            gain: AtomicU32::new(1.0_f32.to_bits()),
-            ..Monitor::default()
-        });
-        let sink = Sink {
-            ring: reader,
-            monitor: monitor.clone(),
-            epoch: 0,
-            consumed: 0,
-            offset: 0,
-        };
+        let (sink, writer) = Sink::new(frames, rate);
+        let monitor = sink.monitor.clone();
         macro_rules! build {
             ($t:ty) => {
                 stream::<$t>(device, stream_config, sink)
@@ -346,20 +411,36 @@ impl AudioOutput {
         .map_err(|e| e.to_string())?;
         let buffer_frames = stream.buffer_size().ok().filter(|size| *size > 0);
         stream.play().map_err(|e| e.to_string())?;
-        let (commands, messages) = mpsc::channel();
-        let worker_monitor = monitor.clone();
-        std::thread::Builder::new()
-            .name("bae-audio-mix".into())
-            .spawn(move || producer::run(&messages, writer, &worker_monitor, rate))
-            .map_err(|e| e.to_string())?;
         Ok(Self {
-            stream,
-            commands,
+            stream: Box::new(stream),
+            commands: producer(writer, &monitor, rate)?,
             monitor,
             rate,
             device_name,
             channels,
             buffer_frames,
+            by_name: None,
+            asked: Mutex::new(Asked(0, Instant::now())),
+        })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn open_on(server: &pulseaudio::Client, request: &OutputConfig) -> Result<Self, String> {
+        let output = server::output(server, &request.device_id)?;
+        let rate = output.rate;
+        let latency = request.latency_ms.clamp(10, server::LATENCY_MS);
+        let frames = (u64::from(rate) * u64::from(latency)).div_ceil(1000) as u32;
+        let (sink, writer) = Sink::new(frames, rate);
+        let monitor = sink.monitor.clone();
+        let stream = server::Playing::open(server, &output, frames, sink)?;
+        Ok(Self {
+            buffer_frames: Some(stream.buffer_frames()),
+            stream: Box::new(stream),
+            commands: producer(writer, &monitor, rate)?,
+            monitor,
+            rate,
+            device_name: output.name,
+            channels: 2,
             by_name: None,
             asked: Mutex::new(Asked(0, Instant::now())),
         })
@@ -388,6 +469,14 @@ impl AudioOutput {
     pub fn ready(&self) -> bool {
         self.monitor.ready_epoch.load(Ordering::Acquire)
             == self.monitor.epoch.load(Ordering::Acquire)
+            && !self.stream.asleep()
+            && self.stream.waking().is_none()
+    }
+
+    /// The device slept, and is about to play: a preview that begins waits for it, or its first
+    /// sounds were lost. (Not for long: a headset can take a second.)
+    pub fn waking(&self) -> bool {
+        self.stream.waking().is_some_and(|since| since < WAKING_MAX)
     }
 
     /// Play what was [cued](AudioOutput::cue), from its first sample.
@@ -399,6 +488,12 @@ impl AudioOutput {
         self.hold_for_video(false);
         self.set_loop(repeat);
         let epoch = self.monitor.epoch.fetch_add(1, Ordering::AcqRel) + 1;
+        self.monitor.wanted.store(epoch, Ordering::Release);
+        if self.stream.wake() {
+            // It has not asked for anything meanwhile.
+            let asks = self.monitor.asks.load(Ordering::Relaxed);
+            *self.asked() = Asked(asks, Instant::now());
+        }
         let _ = self.commands.send(producer::Command::Seek {
             epoch,
             at: from,
@@ -406,7 +501,7 @@ impl AudioOutput {
         });
     }
     fn heard(&self) -> u64 {
-        let now = self.stream.now().as_nanos() as u64;
+        let now = self.stream.now();
         self.monitor
             .clock
             .heard(self.monitor.epoch.load(Ordering::Acquire), now, self.rate)
@@ -437,11 +532,18 @@ impl AudioOutput {
     /// Looks whether the device still asks for sound, again and again while it should play. One
     /// can go without a word (a headset that plays a phone's sound now): it is lost then, too.
     pub fn watch(&self) {
+        if self.stream.asleep() {
+            return;
+        }
         let asks = self.monitor.asks.load(Ordering::Relaxed);
-        let mut asked = self.asked.lock().unwrap_or_else(PoisonError::into_inner);
-        if asked.quiet(asks, Instant::now()) && !self.monitor.failed.swap(true, Ordering::Relaxed) {
+        let quiet = self.asked().quiet(asks, Instant::now());
+        if quiet && !self.monitor.failed.swap(true, Ordering::Relaxed) {
             tracing::warn!("The audio device does not ask for sound any more");
         }
+    }
+
+    fn asked(&self) -> MutexGuard<'_, Asked> {
+        self.asked.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The operating system invalidated the audio stream.
@@ -503,6 +605,21 @@ impl AudioOutput {
         self.monitor.epoch.fetch_add(1, Ordering::AcqRel);
         let _ = self.commands.send(producer::Command::Stop);
     }
+}
+
+/// Starts the thread that mixes.
+fn producer(
+    ring: rtrb::Producer<Block>,
+    monitor: &Arc<Monitor>,
+    rate: u32,
+) -> Result<Sender<producer::Command>, String> {
+    let (commands, messages) = mpsc::channel();
+    let monitor = monitor.clone();
+    std::thread::Builder::new()
+        .name("bae-audio-mix".into())
+        .spawn(move || producer::run(&messages, ring, &monitor, rate))
+        .map_err(|e| e.to_string())?;
+    Ok(commands)
 }
 
 /// How much sound waits for the device, in milliseconds: what the thread that mixes
