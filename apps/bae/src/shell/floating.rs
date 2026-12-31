@@ -201,6 +201,9 @@ pub(super) struct Floats {
     translucent: Option<ViewportId>,
     /// Projects dropped on floating windows where no panel took them.
     dropped: Vec<std::path::PathBuf>,
+    /// The text field of the main window that had the keyboard last.
+    #[cfg(target_os = "linux")]
+    main_field: Option<egui::Id>,
 }
 
 impl Floats {
@@ -519,6 +522,16 @@ impl Floats {
 
     pub fn any_focused(&self) -> bool {
         self.windows.values().any(|f| f.window.has_focus())
+    }
+
+    /// Whether a text field of the main window was given the keyboard while a floating window
+    /// has it (the quick search, opened from there): what is typed goes to one window only.
+    #[cfg(target_os = "linux")]
+    pub fn main_window_is_typed_in(&mut self, ctx: &egui::Context) -> bool {
+        let field = ctx.memory(|m| m.focused());
+        let field = field.filter(|_| ctx.text_edit_focused());
+        let before = std::mem::replace(&mut self.main_field, field);
+        field.is_some() && field != before && self.any_focused()
     }
 
     /// The floating window with the keyboard.

@@ -4992,6 +4992,15 @@ impl Shell {
             );
         }
 
+        #[cfg(target_os = "linux")]
+        if self
+            .floats
+            .borrow_mut()
+            .main_window_is_typed_in(&view.egui_ctx)
+        {
+            view.window.focus_window();
+        }
+
         // The same of floating windows: what each shows and who asked.
         let float_screenshots: Vec<_> = float_frames
             .iter()
