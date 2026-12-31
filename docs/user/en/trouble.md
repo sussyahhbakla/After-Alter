@@ -52,9 +52,10 @@ To leave safe mode, quit and start as usual.
 | Text in another font | The font is not on this computer. The project keeps its name: see [Fonts](linux.md#fonts) |
 | "This computer has no decoder for these files:" | The part that reads most movies is missing: see [Movies](linux.md#movies) |
 | An effect does nothing | BetterEffects does not have this effect: see [Missing effects](after-effects.md#missing-effects) |
-| "No graphics card: some layer styles are not drawn." | Nothing is lost. Layer styles need a graphics card, and BetterEffects found none: see [Graphics drivers](linux.md#graphics-drivers) |
+| "BAE found no graphics card it can use: the processor draws, …" | Nothing is lost, but everything is much slower. If the computer has a graphics card, its driver is missing: see [Graphics drivers](linux.md#graphics-drivers) |
 | "Not enough graphics memory: …" | Close other programs that use a lot of graphics memory. Or set the resolution below the picture from **Full** to **Half**. This does not change the exported movie |
 | "The graphics card stopped responding. …" | The last value you changed was probably too high for the graphics card. Lower it: see [Preview](preview.md#the-graphics-card-stopped-responding) |
+| "The graphics card stopped responding and did not come back. …" | BetterEffects goes on with another card or with the processor. Save your project and start BetterEffects again: see [Preview](preview.md#the-graphics-card-stopped-responding) |
 | Colors differ a little from After Effects | See [How close to After Effects](effect-reference.md#how-close-to-after-effects) |
 
 ## It plays slowly
@@ -101,7 +102,7 @@ More about all this: see [Preview](preview.md).
 
 ## Report a problem
 
-1. Choose `Help > Report a Problem...`. The window has already filled in your version, your system, your graphics card and the last errors. The names of your folders and files are not in it.
+1. Choose `Help > Report a Problem...`. The window has already filled in your version, your system, your graphics card and the last errors. The names of your folders and files are left out. Names of compositions and layers can still be in it, so read the text before you send it.
 2. Write three things: what you did, what you expected, and what happened instead.
 3. Click **Copy All**, and paste the text into a message to the person who maintains this version for you.
 

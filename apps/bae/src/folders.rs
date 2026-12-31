@@ -110,6 +110,12 @@ fn list(dirs: &AppDirs, added: &[PathBuf]) -> Vec<Folder> {
         let needless = other.is_some_and(|o| f.scripts || o.is_some_and(|n| n > 0));
         !(f.whose == Whose::Added && empty && needless)
     });
+    // Beside the program of a Linux package, and in the folder for everybody, nobody can put
+    // anything. Without them the first line is the user's own.
+    if cfg!(target_os = "linux") {
+        let mine = |f: &Folder| f.path == dirs.user_plugins || f.path.starts_with(&dirs.data);
+        all.retain(|f| f.whose != Whose::Bae || f.found.is_some() || mine(f));
+    }
     // One that does not answer was passed over: it is there to be removed.
     for folder in added {
         if !all.iter().any(|f| f.path.starts_with(folder)) {
@@ -363,5 +369,34 @@ mod tests {
         };
         assert_eq!(buttons(&mine[1]), ROW_BUTTONS);
         assert_eq!(buttons(&dirs.user_plugins), [OPEN]);
+    }
+
+    /// The package has no folders for plug-ins and scripts beside the program: they are listed once
+    /// they are there.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn folders_that_nobody_can_fill_are_not_listed() {
+        let root = tempfile::tempdir().unwrap();
+        let mut dirs = AppDirs::under_root(root.path().join("home"));
+        let (beside, all) = (root.path().join("bae"), root.path().join("all"));
+        dirs.bundled_plugins = Some(beside.join("Plug-ins"));
+        dirs.system_plugins = Some(all.join("Plug-ins"));
+        let listed = || -> Vec<PathBuf> {
+            let own = list(&dirs, &[])
+                .into_iter()
+                .filter(|f| f.whose == Whose::Bae);
+            own.map(|f| f.path).collect()
+        };
+        let mine = listed();
+        assert!(mine.contains(&dirs.user_plugins), "{mine:?}");
+        assert!(mine.contains(&dirs.data.join("Scripts")), "{mine:?}");
+        assert!(
+            !mine
+                .iter()
+                .any(|f| f.starts_with(&beside) || f.starts_with(&all)),
+            "{mine:?}"
+        );
+        std::fs::create_dir_all(all.join("Plug-ins")).unwrap();
+        assert!(listed().contains(&all.join("Plug-ins")));
     }
 }

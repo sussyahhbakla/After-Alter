@@ -31,8 +31,13 @@ anything from it elsewhere.
 | Keyframes, expressions | `crates/bae-anim/src` |
 | Text and shapes | `crates/bae-text`, `crates/bae-vector` |
 | Reading and writing `.aep`, `.ffx`, `.mogrt` | `crates/bae-interop-ae/src` |
+| Finding the files a project names, also of a Windows or a Mac | `crates/bae-model/src/asset.rs`, `crates/bae-platform/src/mounts.rs` |
 | Scripts (`.jsx`, `.jsxbin`, ScriptUI) | `crates/bae-extendscript` (language), `crates/bae-script` (After Effects' objects) |
-| Movies, pictures, sound, audio output | `crates/bae-media/src` (`component/` reads movies with FFmpeg's libraries, `linux_ffmpeg.rs` writes them with the `ffmpeg` program) |
+| Movies, pictures, sound, audio output | `crates/bae-media/src` (`component/` reads movies with FFmpeg's libraries, `linux_ffmpeg.rs` writes them with the `ffmpeg` program, `playback/server.rs` talks to PipeWire) |
+| The graphics card: memory, a card that is lost | `crates/bae-gpu/src`; what the window does then: `recover_device` in `apps/bae/src/shell/mod.rs` |
+| Log-out, crashes, copies of unsaved work | `crates/bae-platform/src/session_end*`, `apps/bae/src/shell/ends_linux.rs`, `apps/bae/src/emergency.rs` |
+| The English manual, which `F1` opens | `docs/user/en`: one page per subject, each linked from `index.md`. `cargo xtask manual --out target/debug/manual` makes the pages for a debug build, packages have them |
+| The package | `packaging/arch`, `xtask/src/dist.rs`, `tools/linux/package.sh` |
 | After Effects plug-ins (`.aex`) | `crates/bae-aex` (in the app), `bae-aex-host` (protocol), `bae-aex-runner` (the process that loads them) |
 | The project itself, undo | `crates/bae-model`; the operations on comps and layers: `crates/bae-motion` |
 
@@ -72,6 +77,22 @@ Give every checkout its own `target` folder: cargo reuses the output of another 
 build takes about 10 GB of disk and the tests more; `~/.cargo/config.toml` with `[profile.dev]` and
 `debug = false` saves a third.
 
+## Hand over a new version
+
+1. Commit everything: the number of the version is the time of the last commit (`0.2.14.r20261231.1618`), and the program says it
+   in Help > About.
+2. `tools/linux/check.py full` has to say "all is well".
+3. `tools/linux/package.sh` builds, packs and looks at the result: a quarter of an hour on four processors, 5 GB of memory, 5 GB of
+   disk. On Ubuntu and Debian it also needs `makepkg fakeroot libarchive-tools zstd`. In `target/package` is then the package for
+   CachyOS (`bettereffects-cachyos-<version>-x86_64.pkg.tar.zst`), an archive for other systems, and a file `.debug`.
+4. Push, and put package and `.debug` file into a new release of this private repository
+   (`gh release create v<version> --target main <files>`). `README.md` tells the owner how to install it. Tell the owner what is new,
+   in a few plain sentences.
+
+Keep the `.debug` file of every version that somebody uses. A crash report (`~/.local/state/bae/logs/crashes`) of that very version is
+read with it: `python3 tools/crash/symbolize.py <report> --symbols <file>.debug`. `Help > Report a Problem...`, or `bae report` in a
+terminal, shows what is to be known about the owner's computer.
+
 ## Take in a newer BetterEffects release
 
 The branch `upstream` holds each release as it was published, and the program was merged from it. So git knows what both sides
@@ -84,7 +105,8 @@ git merge upstream
 ```
 
 - Never merge in a shallow clone (the script checks it): removed code would come back.
-- Keep ours: `README.md`, `CLAUDE.md`, `docs/linux/`, `tools/linux/`, `packaging/`, the switch that turns the updater off.
+- Keep ours: `README.md`, `CLAUDE.md`, `docs/linux/`, `docs/user/en/`, `tools/linux/`, `packaging/`, the switch that turns the updater off
+  (`SELF_UPDATE` in `crates/bae-platform/src/lib.rs`).
 - Where both sides changed a place, take theirs first and put the Linux part back in: `git log upstream..main -- <file>`
   says why it is there.
 - Upstream may bring its own Linux version one day. Compare it with ours then, area by area, and take the better one.
