@@ -26,7 +26,7 @@ if [ "${1:-}" = --remove ]; then
   rm -f "$home/bae" "$home/LICENSE" "$home/README.md" "$home/install.sh"
   rm -rf "$home/ThirdPartyNotices" "$home/market" "$home/ffmpeg"
   # (Not where plug-ins or scripts were put in.)
-  rmdir "$home/Scripts/ScriptUI Panels" "$home/Scripts" "$home/Plug-ins" "$home/plugins" "$home" 2>/dev/null || true
+  rmdir "$home/Scripts/ScriptUI Panels" "$home/Scripts" "$home/Plug-ins" "$home" 2>/dev/null || true
   refresh
   echo "BAE is removed. / BAE 已卸载。"
   exit
@@ -42,7 +42,7 @@ if [ -z "${PREFIX:-}" ] && pacman -Qq bettereffects-cachyos >/dev/null 2>&1; the
   exit 1
 fi
 
-mkdir -p "$home/plugins" "$home/Scripts/ScriptUI Panels" "$prefix/bin" \
+mkdir -p "$home/Plug-ins" "$home/Scripts/ScriptUI Panels" "$prefix/bin" \
   "$(dirname "$entry")" "$(dirname "$types")" "$icons"
 # (Beside and then renamed: a BAE that runs keeps its own file.)
 cp "$here/bae" "$home/bae.new"
