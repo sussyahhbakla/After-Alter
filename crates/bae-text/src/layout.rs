@@ -28,13 +28,14 @@ mod proportional;
 mod vertical;
 use parley::{
     Alignment, AlignmentOptions, FontData, FontFamily, FontFamilyName, FontStyle, FontWeight,
-    FontWidth, GenericFamily, StyleProperty,
+    FontWidth, StyleProperty,
 };
 use rustc_hash::{FxHashMap, FxHasher};
 use skrifa::instance::{LocationRef, NormalizedCoord, Size};
 use skrifa::{GlyphId, MetadataProvider};
 
 use crate::fonts::{FontFace, FontMatch, FontSystem, OwnGlyphs, StandIn};
+use crate::picture;
 
 /// Auto leading: 120 % of the font size (AE-TXT-020).
 pub const AUTO_LEADING: f64 = 1.2;
@@ -290,13 +291,19 @@ fn glyph_boxes(run: &GlyphRun) -> Option<Vec<GlyphBox>> {
                 .iter()
                 .map(|b| NormalizedCoord::from_bits(*b))
                 .collect();
-            let metrics = font.glyph_metrics(Size::new(run.font_size), LocationRef::new(&coords));
+            let location = LocationRef::new(&coords);
+            let metrics = font.glyph_metrics(Size::new(run.font_size), location);
             for id in missing {
                 known.entry(id).or_insert_with(|| {
                     *len += 1;
-                    metrics
-                        .bounds(GlyphId::new(id))
-                        .map(|b| [b.x_min, b.y_min, b.x_max, b.y_max])
+                    let bounds = metrics.bounds(GlyphId::new(id));
+                    let bounds = bounds.map(|b| [b.x_min, b.y_min, b.x_max, b.y_max]);
+                    if picture::HERE && bounds.is_none_or(|b| b == [0.; 4]) {
+                        let picture = picture::bounds(&font, GlyphId::new(id), location);
+                        let picture = picture.map(|b| b.map(|n| n * run.font_size));
+                        return picture.or(bounds);
+                    }
+                    bounds
                 });
             }
         }
@@ -1102,6 +1109,8 @@ struct DisplayText {
     map: Vec<(usize, usize)>,
     /// Byte ranges of `text` drawn as smaller capitals.
     small: Vec<Range<usize>>,
+    /// Emoji in the document and the families that draw them ([`FontSystem::emoji_of`]).
+    emoji: Vec<Lent>,
 }
 
 impl DisplayText {
@@ -1171,7 +1180,12 @@ impl DisplayText {
             }
             i += 1;
         }
-        Self { text, map, small }
+        Self {
+            text,
+            map,
+            small,
+            emoji: Vec::new(),
+        }
     }
 
     /// The size of the character at `byte` as a part of its style's.
@@ -1241,11 +1255,12 @@ pub(crate) fn shape_text_varied(
     individual_chars: bool,
     variations: &[Vec<parley::FontVariation>],
 ) -> TextLayout {
-    let drawn = as_drawn(fonts, doc);
+    let emoji = fonts.emoji_of(doc);
+    let drawn = as_drawn(fonts, doc, &emoji);
     // (What is not installed is not, whatever is drawn for it.)
     let font = fonts.resolve(&doc.style.font);
     let doc = &*drawn;
-    let out = shape_as_styled(fonts, doc, individual_chars, variations);
+    let out = shape_as_styled(fonts, doc, &emoji, individual_chars, variations);
     if out.faux.is_empty() {
         return TextLayout { font, ..out };
     }
@@ -1261,14 +1276,18 @@ pub(crate) fn shape_text_varied(
     TextLayout {
         faux: out.faux,
         font,
-        ..shape_as_styled(fonts, &doc, individual_chars, variations)
+        ..shape_as_styled(fonts, &doc, &emoji, individual_chars, variations)
     }
 }
 
 /// `doc` in the fonts and faux styles it is drawn with (AE 26.2): a font that is not installed and is
 /// for Chinese or Korean, says its project, is After Effects' for that script, Latin letters and all.
-/// On Linux it is the one that comes nearest to it, whatever it is for.
-fn as_drawn<'a>(fonts: &mut FontSystem, doc: &'a TextDocument) -> Cow<'a, TextDocument> {
+/// On Linux it is the one that comes nearest to it, whatever it is for. `emoji` are drawn with others.
+fn as_drawn<'a>(
+    fonts: &mut FontSystem,
+    doc: &'a TextDocument,
+    emoji: &[Lent],
+) -> Cow<'a, TextDocument> {
     let mut drawn = with_faux_as_drawn(fonts, doc);
     let mut names: Vec<&str> = vec![&doc.style.font];
     names.extend(doc.runs.iter().map(|r| r.style.font.as_str()));
@@ -1284,7 +1303,7 @@ fn as_drawn<'a>(fonts: &mut FontSystem, doc: &'a TextDocument) -> Cow<'a, TextDo
     if !others.is_empty() {
         let drawn = drawn.to_mut();
         if doc.line_orientation != bae_model::LineOrientation::Vertical {
-            as_large(fonts, drawn, &others);
+            as_large(fonts, drawn, &others, emoji);
         }
         let runs = drawn.runs.iter_mut().map(|r| &mut r.style);
         for style in std::iter::once(&mut drawn.style).chain(runs) {
@@ -1302,8 +1321,17 @@ fn as_drawn<'a>(fonts: &mut FontSystem, doc: &'a TextDocument) -> Cow<'a, TextDo
 
 /// Makes the characters that `others` stand in for as large as their missing fonts have them. What
 /// comes from yet another font stays as it is, and so do the lines and the spaces set by hand.
-fn as_large(fonts: &mut FontSystem, doc: &mut TextDocument, others: &[(&str, StandIn)]) {
-    let chars: Vec<char> = doc.text.chars().collect();
+fn as_large(
+    fonts: &mut FontSystem,
+    doc: &mut TextDocument,
+    others: &[(&str, StandIn)],
+    emoji: &[Lent],
+) {
+    let mut chars: Vec<char> = doc.text.chars().collect();
+    for (at, _) in emoji {
+        // (No font has it.)
+        chars[at.clone()].fill('\u{10ffff}');
+    }
     let starts = std::iter::once(0).chain(doc.runs.iter().map(|r| r.start));
     let ends = doc.runs.iter().map(|r| r.start).chain([chars.len()]);
     let mut resized = Vec::new();
@@ -1403,6 +1431,7 @@ fn with_faux_as_drawn<'a>(fonts: &mut FontSystem, doc: &'a TextDocument) -> Cow<
 fn shape_as_styled(
     fonts: &mut FontSystem,
     doc: &TextDocument,
+    emoji: &[Lent],
     individual_chars: bool,
     variations: &[Vec<parley::FontVariation>],
 ) -> TextLayout {
@@ -1426,8 +1455,10 @@ fn shape_as_styled(
         .chain(std::iter::once(doc.text.len()))
     {
         let source = &doc.text[from..end];
-        let display = DisplayText::new(doc, source, start, |font| fonts.own_glyphs(font));
+        let mut display = DisplayText::new(doc, source, start, |font| fonts.own_glyphs(font));
         let count = source.chars().count();
+        let here = |(at, _): &&Lent| at.start >= start && at.start < start + count;
+        display.emoji = emoji.iter().filter(here).cloned().collect();
         shape_paragraph(
             fonts,
             doc,
@@ -1835,7 +1866,7 @@ fn tightened<B: parley::Brush>(
     tight
 }
 
-/// A character of the display text and the family that has it, where its own font does not.
+/// Characters and the family that has them, where their own font does not.
 type Lent = (Range<usize>, String);
 
 /// The characters no font has that was tried, where they begin: drawn, they are boxes.
@@ -1934,18 +1965,23 @@ fn shape_paragraph(
             foreign.extend(lacked.into_iter().map(|r| start + r.start..start + r.end));
         }
     }
+    let emoji = display.emoji.iter();
+    let emoji = emoji.map(|(at, family)| (byte(at.start)..byte(at.end), family.clone()));
+    let mut lent: Vec<Lent> = emoji.collect();
     // What is known to be a box in its font is drawn with another one at once.
-    let mut lent = Vec::new();
     for (i, (_, style, _)) in faces.iter().enumerate() {
         if let Some(lacking) = fonts.lacking.get(&style.font) {
             let start = range_of(i).start;
             let chars = display.text[range_of(i)].char_indices();
             let boxes = chars.filter(|(_, c)| lacking.contains(c));
-            let boxes = boxes.map(|(at, c)| (start + at, c)).collect();
+            let boxes = boxes.map(|(at, c)| (start + at, c));
+            let boxes = boxes.filter(|(at, _)| !lent.iter().any(|(l, _)| l.contains(at)));
+            let boxes = boxes.collect();
             lend(fonts, boxes, &mut lent);
         }
     }
     let locale = fonts.locale().to_owned();
+    let sans = fonts.sans_serif();
     let tags = |style: &TextStyle, proportional: bool| {
         let mut tags: Vec<&str> = Vec::new();
         if individual_chars || faces.len() > 1 || out.vertical() || !style.ligatures {
@@ -1992,7 +2028,7 @@ fn shape_paragraph(
                 );
                 let families = vec![
                     FontFamilyName::Named(face.family.as_str().into()),
-                    FontFamilyName::Generic(GenericFamily::SansSerif),
+                    sans.clone(),
                 ];
                 builder.push(
                     StyleProperty::FontFamily(FontFamily::List(families.into())),
@@ -2006,14 +2042,9 @@ fn shape_paragraph(
                     );
                 }
             } else {
-                let families: Vec<_> =
-                    std::iter::once(FontFamilyName::Generic(GenericFamily::SansSerif))
-                        .chain(
-                            substitutes[i]
-                                .iter()
-                                .map(|n| FontFamilyName::Named(n.as_str().into())),
-                        )
-                        .collect();
+                let substitutes = substitutes[i].iter();
+                let substitutes = substitutes.map(|n| FontFamilyName::Named(n.as_str().into()));
+                let families: Vec<_> = std::iter::once(sans.clone()).chain(substitutes).collect();
                 builder.push(
                     StyleProperty::FontFamily(FontFamily::List(families.into())),
                     range.clone(),
@@ -2123,10 +2154,7 @@ fn shape_paragraph(
             own.into_iter().for_each(|p| builder.push(p, at.clone()));
         }
         for (at, family) in lent {
-            let families = vec![
-                FontFamilyName::Named(family.as_str().into()),
-                FontFamilyName::Generic(GenericFamily::SansSerif),
-            ];
+            let families = vec![FontFamilyName::Named(family.as_str().into()), sans.clone()];
             let families = StyleProperty::FontFamily(FontFamily::List(families.into()));
             builder.push(families, at.clone());
         }

@@ -1,7 +1,7 @@
 //! Fonts made for a test, under any name: every character of ASCII is a box, and all are as wide.
 
 /// What a font says of itself.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 pub struct Made<'a> {
     pub family: &'a str,
     pub postscript_name: &'a str,
@@ -9,6 +9,8 @@ pub struct Made<'a> {
     pub italic: bool,
     /// The advance of its characters and the height of all but the blank, in 1/1000 em.
     pub size: [u16; 2],
+    /// Other characters it has: the same boxes.
+    pub signs: &'a str,
 }
 
 impl Made<'_> {
@@ -17,7 +19,9 @@ impl Made<'_> {
         const FIRST: u16 = b' ' as u16;
         const LAST: u16 = b'~' as u16;
         // (.notdef first, then the characters.)
-        let glyphs = LAST - FIRST + 2;
+        let mut signs: Vec<char> = self.signs.chars().collect();
+        signs.sort();
+        let glyphs = LAST - FIRST + 2 + signs.len() as u16;
         let [advance, height] = self.size;
         let bold = self.weight >= 600;
 
@@ -81,9 +85,13 @@ impl Made<'_> {
         os2.words(&[0, 1, 0, 0, height, height, 0, FIRST, 1]);
 
         let mut cmap = Table::default();
-        cmap.words(&[0, 1, 3, 1, 0, 12, 4, 32, 0, 4, 4, 1, 0]);
-        cmap.words(&[LAST, 0xFFFF, 0, FIRST, 0xFFFF]);
-        cmap.words(&[1u16.wrapping_sub(FIRST), 1, 0, 0]);
+        let groups = 1 + signs.len() as u32;
+        cmap.words(&[0, 1, 3, 10, 0, 12, 12, 0]);
+        cmap.longs(&[16 + 12 * groups, 0, groups]);
+        cmap.longs(&[FIRST.into(), LAST.into(), 1]);
+        for (sign, glyph) in signs.iter().zip(u32::from(LAST - FIRST + 2)..) {
+            cmap.longs(&[u32::from(*sign), u32::from(*sign), glyph]);
+        }
         let mut post = Table::default();
         post.words(&[3, 0]).bytes(&[0; 28]);
 
@@ -128,8 +136,7 @@ impl Made<'_> {
         let mut at = 12 + 16 * tables.len();
         for (tag, table) in &tables {
             file.bytes(*tag).bytes(&[0; 4]);
-            file.bytes(&(at as u32).to_be_bytes());
-            file.bytes(&(table.0.len() as u32).to_be_bytes());
+            file.longs(&[at as u32, table.0.len() as u32]);
             at += table.0.len().next_multiple_of(4);
         }
         for (_, table) in &tables {
@@ -146,6 +153,11 @@ struct Table(Vec<u8>);
 impl Table {
     fn bytes(&mut self, bytes: &[u8]) -> &mut Self {
         self.0.extend(bytes);
+        self
+    }
+
+    fn longs(&mut self, longs: &[u32]) -> &mut Self {
+        self.0.extend(longs.iter().flat_map(|n| n.to_be_bytes()));
         self
     }
 
