@@ -13,6 +13,8 @@ Presets are in the Effects & Presets panel (`Ctrl+5`), in the first group "* Ani
 | User Presets | Your own |
 | Folders that you added | See [Add presets](#add-presets) |
 
+<!-- picture: the Effects & Presets panel with the group * Animation Presets open -->
+
 Type into the search field to find a preset by its name, or by the name of its folder. If you see no presets at all, open the panel menu and turn on **Show Animation Presets**.
 
 ## Use a preset
