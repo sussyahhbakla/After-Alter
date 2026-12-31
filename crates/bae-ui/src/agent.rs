@@ -181,7 +181,10 @@ fn current_prompt() -> Option<String> {
         Some(path) => Some(path.to_str()?),
         None => None,
     };
-    Some(connection_prompt(executable.to_str()?, home))
+    let executable = executable.to_str()?;
+    // (Linux adds this once an update has put another file in its place.)
+    let executable = executable.strip_suffix(" (deleted)").unwrap_or(executable);
+    Some(connection_prompt(executable, home))
 }
 
 /// "Agent Activity" (`"agent_activity"`).

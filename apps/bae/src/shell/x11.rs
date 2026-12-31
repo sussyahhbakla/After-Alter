@@ -14,7 +14,8 @@ use winit::window::Window;
 use x11rb::connection::{Connection as _, RequestConnection as _};
 use x11rb::errors::ReplyError;
 use x11rb::protocol::xproto::{
-    Atom, AtomEnum, ConnectionExt as _, KeyButMask, PropMode, Window as Number,
+    Atom, AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, KeyButMask, PropMode,
+    Window as Number,
 };
 use x11rb::reexports::x11rb_protocol::{parse_display::parse_display, xauth::get_auth};
 use x11rb::rust_connection::{DefaultStream, PollMode, RustConnection, Stream};
@@ -35,6 +36,7 @@ const EXTENSIONS: [&str; 3] = ["RANDR", "XInputExtension", "XKEYBOARD"];
 x11rb::atom_manager! {
     Atoms: AtomsCookie {
         _MOTIF_WM_HINTS,
+        _NET_ACTIVE_WINDOW,
         _NET_FRAME_EXTENTS,
         _NET_WM_ICON,
         _NET_WM_STATE,
@@ -210,6 +212,26 @@ pub(super) fn maximize(window: &Window) {
         ];
         server.set_state(window, &both)
     });
+}
+
+/// Brings `window` to the front from wherever it is and gives it the keyboard, as if its user had
+/// chosen it in the task bar. winit asks for that as any program may: KWin leaves the window that
+/// was used last in front then, and BAE's entry in the task bar blinks. `false`: nobody was told.
+pub(super) fn chosen_by_the_user(window: &Window) -> bool {
+    const IN_THE_TASK_BAR: u32 = 2;
+    let Some(window) = number(window) else {
+        return false;
+    };
+    let told = ask(|server| {
+        let what = server.atoms._NET_ACTIVE_WINDOW;
+        let message = ClientMessageEvent::new(32, window, what, [IN_THE_TASK_BAR, 0, 0, 0, 0]);
+        let to = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
+        (server
+            .connection
+            .send_event(false, server.root, to, message)?)
+        .check()
+    });
+    told.is_some()
 }
 
 /// Gives `window` BAE's icon: for its title bar, and wherever its entry in the menu of programs,

@@ -153,7 +153,7 @@ fn end_all_the_same() -> ! {
 
 /// Ends the process at once, whatever its threads are at: at its end every library would be told
 /// first, and one of them may be what does not answer.
-fn now() -> ! {
+pub(super) fn now() -> ! {
     bae_platform::logging::flush();
     #[cfg(windows)]
     {

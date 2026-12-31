@@ -2,7 +2,8 @@
 //! is made and forgotten when its project is saved, or its changes are given up. A session that
 //! ends otherwise (Force Quit, a crash of a plug-in, a power cut) runs no code and leaves the
 //! note: the next one asks about the copy, as After Effects 27 does, and until the user has
-//! opened it or does not want it, no newer copy takes its place.
+//! opened it or does not want it, no newer copy takes its place. It also knows which copies are
+//! of the last session ([`Of`]): an older one is not told as what was done last.
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, mpsc};
@@ -14,6 +15,18 @@ use serde::{Deserialize, Serialize};
 /// The file's name in the state folder.
 pub const FILE_NAME: &str = "unsaved-copies.json";
 
+/// Which session left a copy.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Of {
+    /// The last one, which did not end normally.
+    #[default]
+    Last,
+    /// The last one, which something else ended ([`crate::emergency::closed`]).
+    Closed,
+    /// One before that. The user was asked about it already, or a newer one came first.
+    Earlier,
+}
+
 /// A copy with changes its project does not have.
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Left {
@@ -21,6 +34,13 @@ pub struct Left {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<PathBuf>,
     pub copy: PathBuf,
+    /// (Every session notes those it found as [`Of::Earlier`].)
+    #[serde(default, skip_serializing_if = "is_of_the_last")]
+    pub of: Of,
+}
+
+fn is_of_the_last(of: &Of) -> bool {
+    *of == Of::Last
 }
 
 /// The note.
@@ -38,13 +58,13 @@ pub struct LeftCopies {
 }
 
 impl LeftCopies {
-    /// What `file` notes. `crash`: what the crash of the last session left, newer than the
-    /// copy auto-save made of the same project. `older`: a copy a version left that noted
+    /// What `file` notes. `crash`: what the end of the last session left ([`Of::Last`] or
+    /// [`Of::Closed`]), newer than the copy auto-save made of the same project. `older`: a copy a version left that noted
     /// nothing. `wake` is called on another thread when
     /// [`LeftCopies::looked`] can tell what is there.
     pub fn read(
         file: PathBuf,
-        crash: Option<PathBuf>,
+        crash: Option<(PathBuf, Of)>,
         older: Option<PathBuf>,
         wake: Option<Arc<dyn Fn() + Send + Sync>>,
     ) -> Self {
@@ -55,8 +75,9 @@ impl LeftCopies {
         before.extend(older.map(|copy| Left {
             project: None,
             copy,
+            of: Of::Last,
         }));
-        if let Some(copy) = crash {
+        if let Some((copy, of)) = crash {
             let same = |a: &Path, b: &Path| {
                 use bae_host::copies::recovered;
                 match (recovered(a), recovered(b)) {
@@ -67,7 +88,7 @@ impl LeftCopies {
             };
             let project = before.iter().rposition(|l| same(&l.copy, &copy));
             let project = project.and_then(|i| before.remove(i).project);
-            before.push(Left { project, copy });
+            before.push(Left { project, copy, of });
         }
         let (tx, rx) = mpsc::channel();
         let look = before.clone();
@@ -115,7 +136,7 @@ impl LeftCopies {
         !self.before.is_empty()
     }
 
-    /// The newest copy of the sessions before.
+    /// The newest copy of the sessions before, one of the last session if that left any.
     pub fn newest(&self) -> Option<&Left> {
         self.before.last()
     }
@@ -160,6 +181,7 @@ impl LeftCopies {
             Left {
                 project: None,
                 copy,
+                of: Of::Last,
             },
         );
         of
@@ -188,8 +210,12 @@ impl LeftCopies {
         let Some(file) = &self.file else {
             return;
         };
-        let now = self.now.iter().map(|(_, left)| left);
-        let all: Vec<&Left> = self.away.iter().chain(&self.before).chain(now).collect();
+        let now = self.now.iter().map(|(_, left)| left.clone());
+        let before = self.away.iter().chain(&self.before).map(|left| Left {
+            of: Of::Earlier,
+            ..left.clone()
+        });
+        let all: Vec<Left> = before.chain(now).collect();
         let written = if all.is_empty() {
             match std::fs::remove_file(file) {
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
@@ -210,7 +236,8 @@ impl LeftCopies {
 /// The copies by when they were made, and whether each is there. One that is not, in a folder
 /// that is, was removed: out. (A folder that is not there may come back.)
 fn look_at(mut copies: Vec<Left>) -> Vec<(Left, bool)> {
-    copies.cold_sort_by_cached_key(|l| made(&l.copy));
+    // (Those of the last session last: the clock of a share may be another.)
+    copies.cold_sort_by_cached_key(|l| (l.of != Of::Earlier, made(&l.copy)));
     let there = |l: &Left| made(&l.copy).is_some();
     let removed = |l: &Left| !there(l) && l.copy.parent().is_some_and(Path::exists);
     copies.retain(|l| !removed(l));
