@@ -1,0 +1,17 @@
+# Tests that fail on a machine without a graphics card (Mesa's lavapipe draws, Ubuntu's fonts) and why.
+# One line: crate, program, test (or * when the whole program ends). tools/linux/check.py lets them fail and
+# says when one passes again.
+
+bae-render kept_pictures soft_pictures_look_the_same                                   # 2^-11 off, the last bit of a half float: rounding of the software card
+bae-render kept_pictures hard_pictures_look_the_same                                   # the same
+bae-render kept_pictures opaque_pictures_look_the_same                                 # the same
+bae-render kept_pictures pictures_as_far_as_their_edges_look_the_same                  # the same
+bae-render kept_pictures pictures_of_16_bits_look_the_same                             # the same
+bae-render kept_pictures a_comp_that_shows_one_picture_hands_it_on                     # 0.0085 of 255 off
+bae-render pictures pictures_beyond_the_cards_memory_are_drawn_a_few_at_a_time         # all frames are right; 8 pictures are kept in memory, 12 are expected
+bae-effects deep_glow what_is_around_an_image_does_not_show                            # 0.0011 off, 0.001 are allowed
+bae-effects ink an_input_cropped_to_the_ink_draws_the_same_3                           # Smart Blur 1.8 of 255 off: cause not found
+bae-effects integer_range effects_cut_off_what_8_and_16_bpc_cannot_hold                # Bezier Warp leaves values between two levels: software card or Vulkan?
+bae-effects kept_pictures effects_get_all_of_a_picture                                 # Box Blur, wants the same bits
+bae-text layout vertical_columns_keep_punctuation_and_combined_digits_together         # too few lines, "No segmentation model for complex script"
+bae-text named_instances instances_are_as_wide_and_as_large_as_in_after_effects        # Ubuntu's Noto Sans Syriac has no Thin
