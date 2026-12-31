@@ -33,7 +33,7 @@ anything from it elsewhere.
 | Reading and writing `.aep`, `.ffx`, `.mogrt` | `crates/bae-interop-ae/src` |
 | Scripts (`.jsx`, `.jsxbin`, ScriptUI) | `crates/bae-extendscript` (language), `crates/bae-script` (After Effects' objects) |
 | Movies, pictures, sound, audio output | `crates/bae-media/src` (`component/` reads movies with FFmpeg's libraries, `linux_ffmpeg.rs` writes them with the `ffmpeg` program) |
-| After Effects plug-ins (`.aex`) | `crates/bae-aex` (in the app), `bae-aex-host` (protocol), `bae-aex-runner` (the process that loads them) |
+| After Effects plug-ins (`.aex`) | `crates/bae-aex` (in the app), `bae-aex-host` (protocol), `bae-aex-runner` (the process that loads them, a program of Windows), `bae-wine` (what it runs in). First read `docs/linux/plugins-design.md` |
 | The project itself, undo | `crates/bae-model`; the operations on comps and layers: `crates/bae-motion` |
 
 `docs/ARCHITECTURE.md` (Chinese) explains the design. What matters most: every change to a project is a
@@ -53,6 +53,7 @@ cargo build -p bae                     # target/debug/bae
 tools/linux/window.sh start some.aep   # opens it on a virtual screen, no graphics card needed
 tools/linux/window.sh shot /tmp/a.png  # look at it (then: key, click, type, drag, stop)
 cargo run -p bae -- render --help      # renders without a window
+tools/linux/build_runner.sh            # what After Effects plug-ins run in; needs MinGW, and Wine to run
 cargo test -p bae -p <crate> --lib [name]      # or --test <file in tests/>; see below why "-p bae"
 tools/linux/check.py                   # after every change: two minutes once it is built
 tools/linux/check.py effects text      # the areas you touched (--list names them)
@@ -67,7 +68,8 @@ fail on a machine without a graphics card (`tools/linux/known-failures.txt`). Lo
 well: a passing test says little about how something feels.
 
 Ubuntu and Debian need `libasound2-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev pkg-config
-mesa-vulkan-drivers xvfb xdotool openbox imagemagick ffmpeg`; `rustup` installs the right Rust by itself.
+mesa-vulkan-drivers xvfb xdotool openbox imagemagick ffmpeg`, and for plug-ins `gcc-mingw-w64-x86-64 wine`;
+`rustup` installs the right Rust by itself.
 Give every checkout its own `target` folder: cargo reuses the output of another checkout otherwise. A debug
 build takes about 10 GB of disk and the tests more; `~/.cargo/config.toml` with `[profile.dev]` and
 `debug = false` saves a third.
