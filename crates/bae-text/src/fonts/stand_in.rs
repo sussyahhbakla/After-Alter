@@ -14,7 +14,7 @@ use std::cmp::Ordering::Equal;
 use std::sync::atomic::Ordering;
 
 use fontique::GenericFamily;
-use skrifa::{MetadataProvider, instance::Size};
+use skrifa::{FontRef, MetadataProvider, instance::Size};
 
 use super::{FontFace, FontMatch, FontSystem, SCRIPT_COUNT, SCRIPTS, StandIn, squash};
 use known::Kind;
@@ -23,6 +23,11 @@ use names::{BOLD, Style, Wanted, words};
 mod fontconfig;
 mod known;
 mod names;
+
+/// Whether a font of that name has pictures instead of letters.
+pub(super) fn is_for_emoji(name: &str) -> bool {
+    Wanted::new(name).kind == Some(Kind::Emoji)
+}
 
 /// The characters whose average width says how wide a font is.
 const SAMPLE: &str = "Hamburgefonstiv HAMBURGEFONSTIV 0123456789";
@@ -183,6 +188,20 @@ impl FontSystem {
 
     /// The first family with Latin letters that the system has for a kind of font.
     pub(crate) fn first_of(&mut self, generic: GenericFamily) -> Option<String> {
+        self.first_with(generic, |font| {
+            let map = font.charmap();
+            let has = |c: char| map.map(c).is_some_and(|glyph| glyph.to_u32() != 0);
+            "aA0".chars().all(has)
+        })
+    }
+
+    /// The first family that the system has for a kind of font and that `fits`, which is always the same
+    /// for one kind.
+    pub(super) fn first_with(
+        &mut self,
+        generic: GenericFamily,
+        fits: impl Fn(&FontRef<'_>) -> bool,
+    ) -> Option<String> {
         if let Some(known) = self.generics.get(&generic) {
             return known.clone();
         }
@@ -192,10 +211,8 @@ impl FontSystem {
             let family = collection.family(id)?;
             let font = family.default_font()?;
             let data = font.load(Some(&mut self.fcx.source_cache))?;
-            let file = skrifa::FontRef::from_index(data.as_ref(), font.index()).ok()?;
-            let map = file.charmap();
-            let has = |c: char| map.map(c).is_some_and(|glyph| glyph.to_u32() != 0);
-            "aA0".chars().all(has).then(|| family.name().to_owned())
+            let file = FontRef::from_index(data.as_ref(), font.index()).ok()?;
+            fits(&file).then(|| family.name().to_owned())
         });
         self.generics.insert(generic, first.clone());
         first
@@ -314,7 +331,7 @@ impl FontSystem {
     fn measured(&mut self, face: &FontFace, [all, small]: [bool; 2]) -> Option<[f64; 2]> {
         const UNITS: f32 = 1000.;
         let (info, data) = self.file_of(face)?;
-        let font = skrifa::FontRef::from_index(data.as_ref(), info.index()).ok()?;
+        let font = FontRef::from_index(data.as_ref(), info.index()).ok()?;
         let axes = face.instance.iter().flat_map(|i| &i.variation);
         let axes = axes.map(|(tag, at)| (skrifa::Tag::new(tag), *at));
         let location = font.axes().location(axes);

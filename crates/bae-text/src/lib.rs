@@ -34,6 +34,7 @@ mod made;
 mod named;
 pub mod outline;
 pub mod path;
+mod picture;
 #[cfg(feature = "render")]
 pub mod render;
 

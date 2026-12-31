@@ -18,11 +18,13 @@ use bae_model::cache_memory::{self, Kept, Searched};
 use fontique::{
     Blob, Collection, CollectionOptions, FallbackKey, FontStyle, SourceCache, SourceKind,
 };
-use parley::{FontContext, LayoutContext};
+use parley::{FontContext, FontFamilyName, LayoutContext};
 use rustc_hash::FxHashMap;
 use skrifa::{MetadataProvider, string::StringId};
 
 mod details;
+#[cfg(target_os = "linux")]
+mod emoji;
 mod instances;
 #[cfg(target_os = "linux")]
 mod stand_in;
@@ -809,11 +811,36 @@ impl FontSystem {
         self.substitutes[&ch].as_deref()
     }
 
+    /// The characters of `doc` that the system's emoji are drawn for, where BAE has to say so.
+    #[cfg(not(target_os = "linux"))]
+    pub(crate) fn emoji_of(
+        &mut self,
+        _doc: &bae_model::TextDocument,
+    ) -> Vec<std::ops::Range<usize>> {
+        Vec::new()
+    }
+
+    /// The system's sans serif, for what a font lacks. On Linux the system lists every font there is
+    /// under that name: one with some emoji in black and white and a Japanese one come before those
+    /// for emoji and for Chinese. There it is the first alone.
+    pub(crate) fn sans_serif(&mut self) -> FontFamilyName<'static> {
+        #[cfg(target_os = "linux")]
+        if let Some(family) = self.first_of(fontique::GenericFamily::SansSerif) {
+            return FontFamilyName::Named(family.into());
+        }
+        FontFamilyName::Generic(fontique::GenericFamily::SansSerif)
+    }
+
     /// Finds what [`Self::substitute`] says of each of `chars`. All of them at once: where the
     /// system has no answer, every font is looked into.
     pub(crate) fn find_substitutes(&mut self, chars: impl IntoIterator<Item = char>) {
-        use fontique::{FamilyId, GenericFamily, Query, QueryStatus};
+        use fontique::{FamilyId, GenericFamily, Query, QueryFamily, QueryStatus};
         use icu_properties::{CodePointMapData, PropertyNamesShort, props::Script};
+        let known = |c: &char| self.substitutes.contains_key(c);
+        let chars: Vec<char> = chars.into_iter().filter(|c| !known(c)).collect();
+        if chars.is_empty() {
+            return;
+        }
         let has = |query: &mut Query<'_>, ch: char| {
             let mut found = None;
             query.matches_with(|f| {
@@ -825,6 +852,13 @@ impl FontSystem {
                 }
             });
             found
+        };
+        #[cfg(target_os = "linux")]
+        let pictures = self.emoji_font();
+        let sans = self.sans_serif();
+        let sans = match &sans {
+            FontFamilyName::Named(name) => QueryFamily::Named(name),
+            FontFamilyName::Generic(kind) => QueryFamily::Generic(*kind),
         };
         let fcx = &mut self.fcx;
         let mut left: Vec<char> = Vec::new();
@@ -842,13 +876,18 @@ impl FontSystem {
             let locale = fontique::Language::parse(&self.locale).ok();
             let key = FallbackKey::new(fontique::Script::from_bytes(tag), locale.as_ref());
             let mut query = fcx.collection.query(&mut fcx.source_cache);
-            query.set_families([GenericFamily::SansSerif]);
+            query.set_families([sans]);
             query.set_fallbacks(key);
             let native = has(&mut query, ch);
-            // The system's emoji before any font that has some of them.
+            // The system's emoji before any font that has some of them. (On Linux others are asked
+            // first for signs that are letters, too.)
+            #[cfg(target_os = "linux")]
+            let is_picture = emoji::by_default(ch);
+            #[cfg(not(target_os = "linux"))]
+            let is_picture = true;
             let family = native.or_else(|| {
                 query.set_families([GenericFamily::Emoji]);
-                has(&mut query, ch)
+                is_picture.then(|| has(&mut query, ch)).flatten()
             });
             match family {
                 Some(family) => found.push((ch, family)),
@@ -864,6 +903,16 @@ impl FontSystem {
                 .collect();
             // By name: the same one every time.
             all.cold_sort_by(|a, b| a.0.cmp(&b.0));
+            // (There the system says which come first; its emoji come after them.)
+            #[cfg(target_os = "linux")]
+            {
+                let pictures = pictures.and_then(|name| fcx.collection.family_id(&name));
+                let listed = fcx.collection.generic_families(GenericFamily::SansSerif);
+                let mut listed: Vec<_> = listed.filter(|id| Some(*id) != pictures).collect();
+                listed.extend(pictures);
+                let at = |id: &FamilyId| listed.iter().position(|l| l == id);
+                all.cold_sort_by_cached_key(|(_, id)| at(id).unwrap_or(usize::MAX));
+            }
             let mut query = fcx.collection.query(&mut fcx.source_cache);
             query.set_families(all.into_iter().map(|(_, id)| id));
             query.matches_with(|f| {
