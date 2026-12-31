@@ -270,18 +270,55 @@ fn say_none_runs(dirs: bae_platform::AppDirs, notices: bae_plugin::Notices) {
 fn new_ones(mut found: Vec<catalog::Unused>, told: &std::path::Path) -> Vec<catalog::Unused> {
     let known = std::fs::read(told).unwrap_or_default();
     let known: Vec<PathBuf> = serde_json::from_slice(&known).unwrap_or_default();
-    let all: Vec<_> = found.iter().map(|unused| unused.path.clone()).collect();
-    if all != known {
-        let kept = serde_json::to_vec_pretty(&all).map_err(std::io::Error::from);
+    let all = found.iter().map(|unused| unused.path.clone()).collect();
+    let all = ToldOf {
+        file: told.to_owned(),
+        plug_ins: all,
+    };
+    found.retain(|unused| !known.contains(&unused.path));
+    if !found.is_empty() {
+        *UNTOLD.lock() = Some(all);
+    } else if all.plug_ins != known {
+        all.keep();
+    }
+    found
+}
+
+/// The plug-ins the user knows of, and the file that keeps them.
+#[cfg(target_os = "linux")]
+struct ToldOf {
+    file: PathBuf,
+    plug_ins: Vec<PathBuf>,
+}
+
+#[cfg(target_os = "linux")]
+impl ToldOf {
+    fn keep(&self) {
+        let (file, folder) = (&self.file, self.file.parent());
+        let kept = serde_json::to_vec_pretty(&self.plug_ins).map_err(std::io::Error::from);
         if let Err(e) = kept.and_then(|all| {
-            std::fs::create_dir_all(told.parent().unwrap_or(told))?;
-            std::fs::write(told, all)
+            std::fs::create_dir_all(folder.unwrap_or(file))?;
+            std::fs::write(file, all)
         }) {
-            tracing::warn!("cannot keep {}: {e}", told.display());
+            tracing::warn!("cannot keep {}: {e}", file.display());
         }
     }
-    found.retain(|unused| !known.contains(&unused.path));
-    found
+}
+
+/// What to keep once the user has seen that some do not run.
+#[cfg(target_os = "linux")]
+static UNTOLD: parking_lot::Mutex<Option<ToldOf>> = parking_lot::Mutex::new(None);
+
+/// The line that says it is on the screen now. (It waits while Home covers it, and BAE may be
+/// closed before anybody saw it.)
+#[cfg(target_os = "linux")]
+pub fn is_told() {
+    if let Some(all) = UNTOLD.lock().take() {
+        let thread = std::thread::Builder::new().name("bae-aex-told".into());
+        if let Err(e) = thread.spawn(move || all.keep()) {
+            tracing::warn!("nobody keeps which plug-ins do not run: {e}");
+        }
+    }
 }
 
 /// Looks for plug-ins again while the app runs (Preferences).
@@ -538,9 +575,14 @@ mod tests {
             new.map(|unused| unused.path.display().to_string())
                 .collect()
         };
+        let is_told = || UNTOLD.lock().take().unwrap().keep();
         assert_eq!(new(&["a", "b"]), ["a", "b"]);
+        // BAE was closed while the line waited behind Home: nobody knows it yet.
+        assert_eq!(new(&["a", "b"]), ["a", "b"]);
+        is_told();
         assert!(new(&["a", "b"]).is_empty());
         assert_eq!(new(&["a", "b", "c"]), ["c"]);
+        is_told();
         assert!(new(&["c"]).is_empty());
         // Taken away and put there again.
         assert_eq!(new(&["a", "c"]), ["a"]);

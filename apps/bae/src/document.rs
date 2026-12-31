@@ -2261,6 +2261,24 @@ impl Document {
         Ok(())
     }
 
+    /// [`Self::save_a_copy`], or [`Self::save_older_copy`] for an older one, over a project of
+    /// After Effects that the user gave up for it. A backup of that one is kept, as with Save As.
+    pub fn save_ae_copy_over(
+        &mut self,
+        path: &Path,
+        to: Option<bae_interop_ae::aep::Older>,
+    ) -> anyhow::Result<()> {
+        if self.saves_on_worker() {
+            return self.begin_save(path, Kind::AeCopyOver(to));
+        }
+        let notes = match to {
+            Some(to) => self.write_older_copy(path, to)?,
+            None => self.write_aep(path)?.1,
+        };
+        self.save_notes.extend(notes);
+        Ok(())
+    }
+
     /// Save As over another existing `.bae` project folder (issue #126): the
     /// project is written next to it first, as one file, then swapped in; if
     /// anything fails, the existing project is left as it was. Never over a
