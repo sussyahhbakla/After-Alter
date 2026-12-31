@@ -1542,7 +1542,7 @@ impl Shell {
             Some(gpu.limits().max_texture_dimension_2d as usize),
         );
         let mut viewport_info = egui::ViewportInfo::default();
-        egui_winit::update_viewport_info(&mut viewport_info, &egui_ctx, &window, true);
+        floating::look_at(&mut viewport_info, &egui_ctx, &window, None, true);
         let mut renderer = UiRenderer::new(&gpu, surface.sdr_format());
         renderer.set_output(&gpu, surface.format(), surface.color_space());
         bae_ui_motion::set_extended_display(extended_display(surface.color_space()));
@@ -4715,10 +4715,11 @@ impl Shell {
         let frame_start = Instant::now();
         tracing::trace!(frame = view.status.frames, "redraw");
 
-        egui_winit::update_viewport_info(
+        floating::look_at(
             &mut view.viewport_info,
             &view.egui_ctx,
             &view.window,
+            None,
             false,
         );
         // The panel under files that are dragged over the window shows that it takes them.
@@ -4954,6 +4955,12 @@ impl Shell {
                 .iter()
                 .any(|c| matches!(c, egui::ViewportCommand::CancelClose));
             let mut actions = Vec::new();
+            #[cfg(target_os = "linux")]
+            let fills = |on| (root.commands).contains(&egui::ViewportCommand::Fullscreen(on));
+            #[cfg(target_os = "linux")]
+            if fills(true) {
+                self.window_state = WindowState::capture(&view.window, &self.window_state);
+            }
             egui_winit::process_viewport_commands(
                 &view.egui_ctx,
                 &mut view.viewport_info,
@@ -4961,6 +4968,10 @@ impl Shell {
                 &view.window,
                 &mut actions,
             );
+            #[cfg(target_os = "linux")]
+            if fills(false) {
+                self.window_state.put_back(&view.window);
+            }
             close_requested = !cancel
                 && view
                     .viewport_info

@@ -109,11 +109,31 @@ impl WindowState {
         let size = window.inner_size().to_logical::<f64>(window.scale_factor());
         WindowState {
             size: [size.width, size.height],
-            position: window.outer_position().ok().map(|p| [p.x, p.y]),
+            position: corner(window),
             maximized: false,
             fullscreen: false,
         }
     }
+
+    /// Has `window`, which filled the screen, go back where [`WindowState::capture`] found it
+    /// before. (winit does it, but takes the title bar of KWin 6 for none and puts it too low.)
+    #[cfg(target_os = "linux")]
+    pub fn put_back(&self, window: &Window) {
+        if let Some([x, y]) = self.position
+            && !self.maximized
+        {
+            window.set_outer_position(PhysicalPosition::new(x, y));
+        }
+    }
+}
+
+/// Where `window` is on the desktop, its title bar included.
+fn corner(window: &Window) -> Option<[i32; 2]> {
+    #[cfg(target_os = "linux")]
+    let corner = super::x11::corner(window);
+    #[cfg(not(target_os = "linux"))]
+    let corner = window.outer_position().ok();
+    corner.map(|p| [p.x, p.y])
 }
 
 /// Where a monitor is on the desktop, in pixels.

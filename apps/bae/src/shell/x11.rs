@@ -8,6 +8,7 @@ use std::os::fd::AsRawFd as _;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
+use winit::dpi::PhysicalPosition;
 use winit::raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
 use winit::window::Window;
 use x11rb::connection::{Connection as _, RequestConnection as _};
@@ -34,6 +35,7 @@ const EXTENSIONS: [&str; 3] = ["RANDR", "XInputExtension", "XKEYBOARD"];
 x11rb::atom_manager! {
     Atoms: AtomsCookie {
         _MOTIF_WM_HINTS,
+        _NET_FRAME_EXTENTS,
         _NET_WM_ICON,
         _NET_WM_STATE,
         _NET_WM_STATE_MAXIMIZED_HORZ,
@@ -135,6 +137,35 @@ pub(super) fn pointer() -> Option<(i16, i16, bool)> {
         let at = server.connection.query_pointer(server.root)?.reply()?;
         Ok((at.root_x, at.root_y, at.mask.contains(KeyButMask::BUTTON1)))
     })
+}
+
+/// How far the frame of `window` reaches around its content: to the left, to the right, above it
+/// (the title bar) and below, in pixels. Only where the window manager draws it without a window
+/// of its own around this one, as KWin 6 does: winit takes that for no frame most of the time
+/// (not while a menu lies over the corner), so count from the content there.
+pub(super) fn frame(window: &Window) -> Option<[u16; 4]> {
+    let window = number(window)?;
+    ask(|server| {
+        let (connection, extents) = (&server.connection, server.atoms._NET_FRAME_EXTENTS);
+        let around = connection.query_tree(window)?;
+        let frame = connection.get_property(false, window, extents, AtomEnum::CARDINAL, 0, 4)?;
+        let (around, frame) = (around.reply()?, frame.reply()?);
+        let sides = frame.value32().filter(|_| around.parent == server.root);
+        let sides = sides.into_iter().flatten().map(|side| side as u16);
+        Ok(sides.collect::<Vec<_>>().try_into().ok())
+    })?
+}
+
+/// The corner of `window` with its frame, where it is to be put again.
+pub(super) fn corner(window: &Window) -> Option<PhysicalPosition<i32>> {
+    let Some([left, _, above, _]) = frame(window) else {
+        return window.outer_position().ok();
+    };
+    let content = window.inner_position().ok()?;
+    Some(PhysicalPosition::new(
+        content.x - i32::from(left),
+        content.y - i32::from(above),
+    ))
 }
 
 /// Has `window`, not shown yet, belong to `owner` as Windows has it with an owned tool window:
