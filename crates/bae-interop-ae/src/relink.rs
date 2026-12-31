@@ -84,49 +84,56 @@ impl<'a> ProjectSearch<'a> {
 
     /// The file of each of `assets` (their paths in the interchange file).
     pub(crate) fn find_all(&self, assets: &[(&PrimPath, &PrimTree)]) -> Vec<Option<AssetFile>> {
-        let mut found = at_once(assets, |(old, t)| self.find(old, t));
-        // Where one is that was changed since is told by others from its disk, found by now.
-        for (file, (old, t)) in found.iter_mut().zip(assets) {
-            if file.is_none() {
-                *file = self.elsewhere(old, t);
-            }
+        let mut found = vec![None; assets.len()];
+        find_left(assets, &mut found, |old, t| self.find_here(old, t));
+        // Then on shares: their disks may sleep. Where one is that was changed since is told by
+        // others from its disk, all found the second time.
+        for _ in 0..2 {
+            find_left(assets, &mut found, |old, t| self.elsewhere(old, t, true));
         }
+        find_left(assets, &mut found, |old, t| self.find_near_project(old, t));
         found
     }
 
-    /// The file in the place that another computer's disk, share or home folder has here.
-    fn elsewhere(&self, old: &PrimPath, t: &PrimTree) -> Option<AssetFile> {
+    /// The file in the place that another computer's disk, share or home folder has here: on a
+    /// share of this one only if it may be `far`.
+    fn elsewhere(&self, old: &PrimPath, t: &PrimTree, far: bool) -> Option<AssetFile> {
         let (entry, original) = recorded(old, t, self.doc)?;
         let length = (entry.and_then(|e| e.size)).or_else(|| match t.spec.attrs.get(SIZE)?.value {
             Some(Value::Int(n)) => u64::try_from(n).ok(),
             _ => None,
         });
-        let place = bae_model::asset::elsewhere(&original, length.unwrap_or(0), Some(self.base))?;
+        let project = Some(self.base);
+        let place = bae_model::asset::elsewhere(&original, length.unwrap_or(0), project, far)?;
         self.file(&place)
     }
 
-    fn find(&self, old: &PrimPath, t: &PrimTree) -> Option<AssetFile> {
+    /// The file where the project says, or on another disk of this computer.
+    fn find_here(&self, old: &PrimPath, t: &PrimTree) -> Option<AssetFile> {
         let (entry, original) = recorded(old, t, self.doc)?;
-        let size = entry.and_then(|e| e.size);
         let paths = candidates(t, entry, self.doc, self.base, &original);
         paths
             .iter()
             .find_map(|p| self.file(p))
             .or_else(|| paths.iter().find_map(|p| self.like(p)))
-            .or_else(|| self.elsewhere(old, t))
-            .or_else(|| {
-                let name = file_name(&original);
-                if let Some(same) = self.duplicates.get(&file_key(name)) {
-                    return self.among_same_names(&original, same, size);
-                }
-                let mut moved = self.all(&moved_with_project(&original, self.base));
-                moved.retain(|f| size.is_none_or(|s| f.size == s));
-                match moved.len() {
-                    0 => self.by_name(name, size),
-                    1 => moved.pop(),
-                    _ => None,
-                }
-            })
+            .or_else(|| self.elsewhere(old, t, false))
+    }
+
+    /// The file that was moved with the project, or the one of its name near it.
+    fn find_near_project(&self, old: &PrimPath, t: &PrimTree) -> Option<AssetFile> {
+        let (entry, original) = recorded(old, t, self.doc)?;
+        let size = entry.and_then(|e| e.size);
+        let name = file_name(&original);
+        if let Some(same) = self.duplicates.get(&file_key(name)) {
+            return self.among_same_names(&original, same, size);
+        }
+        let mut moved = self.all(&moved_with_project(&original, self.base));
+        moved.retain(|f| size.is_none_or(|s| f.size == s));
+        match moved.len() {
+            0 => self.by_name(name, size),
+            1 => moved.pop(),
+            _ => None,
+        }
     }
 
     /// The files at `paths`, each once: those there as written, or else those that macOS and
@@ -178,6 +185,20 @@ impl ProjectSearch<'_> {
         });
         let fits = size.is_none_or(|s| file.size == s);
         (fits && !another).then(|| file.clone())
+    }
+}
+
+/// Looks with `find` for those of `assets` that are not `found` yet.
+fn find_left(
+    assets: &[(&PrimPath, &PrimTree)],
+    found: &mut [Option<AssetFile>],
+    find: impl Fn(&PrimPath, &PrimTree) -> Option<AssetFile> + Sync,
+) {
+    let left = found.iter_mut().zip(assets);
+    let left: Vec<_> = left.filter(|(file, _)| file.is_none()).collect();
+    let files = at_once(&left, |(_, (old, t))| find(old, t));
+    for ((file, _), now) in left.into_iter().zip(files) {
+        *file = now;
     }
 }
 

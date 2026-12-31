@@ -2594,7 +2594,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let here = std::fs::canonicalize(dir.path()).unwrap();
         DISK.set(here.join("DATA")).unwrap();
-        bae_model::asset::look_also(|path| {
+        bae_model::asset::look_also(|path, _| {
             let rest = path.strip_prefix(r"Q:\");
             let there = rest.map(|rest| DISK.get().unwrap().join(rest.replace('\\', "/")));
             there.into_iter().collect()

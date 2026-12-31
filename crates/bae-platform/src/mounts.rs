@@ -405,9 +405,9 @@ struct Here<'a> {
 }
 
 /// Where the file at `recorded`, a path of another computer, may be on this one, the likeliest
-/// first. Nothing for a path that can be one of this computer only. Asks shares whether they are
-/// there: not on the UI thread.
-pub fn seen_from_here(recorded: &str) -> Vec<PathBuf> {
+/// first: on the disks of this computer, or `far` away on the shares that answer. Nothing for a
+/// path that can be one of this computer only. Not on the UI thread.
+pub fn seen_from_here(recorded: &str, far: bool) -> Vec<PathBuf> {
     let Some(home) = crate::dirs::home_dir() else {
         return Vec::new();
     };
@@ -433,19 +433,23 @@ pub fn seen_from_here(recorded: &str) -> Vec<PathBuf> {
         mounts: &mounts,
         drive: &drive,
     };
-    let places = here.places(recorded);
-    let shares = places.iter().filter_map(|(_, on)| *on);
-    let away = away(&ASKED, shares.filter(|m| m.remote), answers, is_off);
+    let mut places = here.places(recorded);
+    places.retain(|(_, on)| on.is_some_and(|m| m.remote) == far);
+    let shares = places.iter().filter_map(|(_, on)| on.filter(|m| m.remote));
+    let away = away(&ASKED, shares, answers, is_off);
     let there = places.into_iter();
     let there = there.filter(|(_, on)| on.is_none_or(|m| !away.contains(&&*m.path)));
     there.map(|(path, _)| path).collect()
 }
 
-/// Whether the disk or share that `path` is on answers. Not on the UI thread.
-pub fn is_near(path: &Path) -> bool {
+/// Whether `path` is on a disk of this computer, or `far` away on a share that answers. Not on the
+/// UI thread.
+pub fn is_in_reach(path: &Path, far: bool) -> bool {
     let mounts = mounted();
-    let share = mount_of(&mounts, path).filter(|m| m.remote);
-    away(&ASKED, share.into_iter(), answers, is_off).is_empty()
+    match mount_of(&mounts, path).filter(|m| m.remote) {
+        Some(share) => far && away(&ASKED, [share].into_iter(), answers, is_off).is_empty(),
+        None => !far,
+    }
 }
 
 /// The disk or share `folder` is on: a drive in Wine and the user's Videos can be, too.

@@ -1135,7 +1135,7 @@ mod tests {
         let disk = tempfile::tempdir().unwrap();
         let disk = disk.path();
         DISK.set(disk.to_owned()).unwrap();
-        bae_model::asset::look_also(|path| {
+        bae_model::asset::look_also(|path, _| {
             let there = path.strip_prefix("U:/").zip(DISK.get());
             let there = there.map(|(rest, disk)| disk.join(rest));
             there.into_iter().collect()
