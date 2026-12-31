@@ -36,8 +36,9 @@ use crate::staging::{Pixels, stride};
 use crate::time::timecode_base;
 use crate::timing::{self, Stage, Steps};
 use crate::{
-    AlphaMode, AudioBuffer, ColorInfo, CpuFrame, FrameRate, FrameRequest, MediaError, MediaFormat,
-    MediaInfo, MediaKind, MediaSource, PixelAspect, PixelFormat, SampleType, VideoInfo, mp4,
+    AlphaMode, AudioBuffer, ColorInfo, CpuFrame, FrameRate, FrameRequest, MatrixCoefficients,
+    MediaError, MediaFormat, MediaInfo, MediaKind, MediaSource, PixelAspect, PixelFormat,
+    SampleType, VideoInfo, mp4,
 };
 
 /// The writer of Animation movies ([`VideoCodec::Animation`]) and, but on macOS, of ProRes.
@@ -714,6 +715,16 @@ impl Codec {
     }
 }
 
+/// The code points (H.273) of primaries, transfer and matrix in the `extensions` of an image
+/// description: `colr`, as QuickTime (`nclc`) or MP4 (`nclx`) write it.
+fn color_tags(extensions: &[u8]) -> Option<[u8; 3]> {
+    let colr = mp4::find(extensions, b"colr")?;
+    match (colr.get(..4)?, colr.get(4..10)?) {
+        (b"nclc" | b"nclx", &[0, p, 0, t, 0, m]) => Some([p, t, m]),
+        _ => None,
+    }
+}
+
 /// The first video track this reader decodes, of a movie atom body: the
 /// track, its image description (from the entry's size field on) and codec.
 fn animation_track(moov: &[u8]) -> Option<(&[u8], &[u8], Codec)> {
@@ -781,6 +792,8 @@ pub struct AnimationSource {
     sync: Option<Vec<usize>>,
     depth: u16,
     codec: Codec,
+    /// What the movie says of its colours, for ProRes frames that say nothing.
+    matrix: MatrixCoefficients,
     /// The picture of frame `decoded`.
     image: Vec<[u8; 4]>,
     decoded: Option<usize>,
@@ -983,13 +996,11 @@ impl AnimationSource {
         // PNG and ProRes: the first frame's header says the depth and
         // whether there is alpha (and ProRes the colour).
         let mut color = ColorInfo::srgb();
+        let tags = extensions.and_then(color_tags);
         let (has_alpha, bits) = match codec {
             Codec::Rle => {
-                if let Some([0, p, 0, t, 0, 0]) = extensions
-                    .and_then(|ext| mp4::find(ext, b"colr"))
-                    .and_then(|v| v.strip_prefix(b"nclc"))
-                {
-                    color = ColorInfo::from_cicp(*p, *t, 0, true);
+                if let Some([p, t, 0]) = tags {
+                    color = ColorInfo::from_cicp(p, t, 0, true);
                 }
                 (depth == 32, 8)
             }
@@ -1018,14 +1029,17 @@ impl AnimationSource {
                     )
                 } else {
                     let header = crate::prores::header(&sample).map_err(bad)?;
-                    let code = |c: u8| if c == 0 || c == 2 { 1 } else { c };
+                    // (FFmpeg writes them into the movie alone.)
+                    let [primaries, transfer, _] = tags.unwrap_or_default();
+                    let named = |c: &u8| !matches!(c, 0 | 2);
+                    let code = |of_it: [u8; 2]| of_it.into_iter().find(named).unwrap_or(1);
                     color = ColorInfo::from_cicp(
-                        code(header.primaries),
-                        code(header.transfer),
+                        code([header.primaries, primaries]),
+                        code([header.transfer, transfer]),
                         0,
                         true,
                     );
-                    color.matrix = crate::MatrixCoefficients::Identity;
+                    color.matrix = MatrixCoefficients::Identity;
                     (header.alpha != 0, if header.chroma444 { 12 } else { 10 })
                 }
             }
@@ -1082,6 +1096,10 @@ impl AnimationSource {
             sync,
             depth,
             codec,
+            matrix: match tags {
+                Some([_, _, code]) if code != 0 => MatrixCoefficients::from_cicp(code),
+                _ => MatrixCoefficients::Unspecified,
+            },
             image: Vec::new(),
             decoded: None,
             sample: Vec::new(),
@@ -1194,7 +1212,7 @@ impl AnimationSource {
                 })
                 .map_err(bad)?;
             }
-            video.color.matrix = header.matrix;
+            video.color.matrix = header.matrix_or(self.matrix);
             video.color.range = crate::ColorRange::Limited;
             let sub = [if header.chroma444 { 1 } else { 2 }, 1];
             return gpu.upload_pixel_planes(pixels, &video, sub, orientation, request);
@@ -1206,7 +1224,11 @@ impl AnimationSource {
         let pixels = Pixels::new(gpu, bytes as u64)?;
         {
             let mut out = pixels.bytes(bytes)?;
-            let wish = Wish { covers, half };
+            let wish = Wish {
+                covers,
+                half,
+                matrix: self.matrix,
+            };
             timing::time(Stage::Decode, || {
                 crate::prores::decode(&self.sample, out.slice(..), row, threads, wish)
             })
@@ -1250,8 +1272,11 @@ impl MediaSource for AnimationSource {
             let mut data = vec![0; width * height * 8];
             let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
             timing::time(Stage::Decode, || {
-                let (sample, row, wish) = (&self.sample, width * 8, Wish::default());
-                crate::prores::decode(sample, &mut *data, row, threads, wish)
+                let wish = Wish {
+                    matrix: self.matrix,
+                    ..Wish::default()
+                };
+                crate::prores::decode(&self.sample, &mut *data, width * 8, threads, wish)
             })
             .map_err(|e| MediaError::decode(&self.info.path, e))?;
             return Ok(self.display.orientation.frame(CpuFrame {
@@ -1638,6 +1663,73 @@ mod tests {
         }
     }
 
+    /// FFmpeg names the colours in the movie alone: its frames say nothing. In full size and
+    /// smaller, on the graphics card and without it.
+    #[test]
+    fn prores_frames_that_name_no_colours_have_those_of_the_movie() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("color.mov");
+        let gpu = bae_gpu::testing::shared_context().map(crate::MediaGpu::new);
+        let shown = [190, 110, 40, 255];
+        // The size alone would say BT.601 of the small ones, BT.709 of the large one.
+        for (width, codes, named) in [
+            (64, [1, 1, 1], true),
+            (64, [9, 16, 9], true),
+            (1024, [6, 1, 6], true),
+            (64, [6, 1, 6], false),
+            (1024, [1, 1, 1], false),
+        ] {
+            for profile in [ProResProfile::Standard, ProResProfile::P4444] {
+                let codec = VideoCodec::ProRes(profile);
+                let mut s = EncodeSettings::new(&path, codec, width, 64, FrameRate::FPS_24);
+                if profile.supports_alpha() {
+                    s = s.with_alpha(AlphaMode::Straight);
+                }
+                let [p, t, m] = codes;
+                s.color = ColorInfo::from_cicp(p, t, m, false);
+                let mut encoder = AnimationFormat.create(&s).unwrap();
+                let pixels = vec![shown; width as usize * 64];
+                let picture = frame(width, 64, &pixels, AlphaMode::Straight);
+                encoder.push_frame(&picture).unwrap();
+                encoder.finish().unwrap();
+                let mut movie = std::fs::read(&path).unwrap();
+                let find = |what: &[u8]| movie.windows(what.len()).position(|w| w == what);
+                let in_frame = find(b"icpf").unwrap() + 18;
+                let in_movie = find(b"colrnclc").unwrap();
+                assert_eq!(movie[in_frame..in_frame + 3], codes);
+                if !named {
+                    movie[in_movie..in_movie + 4].copy_from_slice(b"free");
+                }
+                for nothing in [0, 2] {
+                    movie[in_frame..in_frame + 3].fill(nothing);
+                    std::fs::write(&path, &movie).unwrap();
+                    let mut source = AnimationSource::open(&path).unwrap();
+                    let [p, t, _] = if named { codes } else { [1; 3] };
+                    let color = ColorInfo::from_cicp(p, t, 0, true);
+                    assert_eq!(source.info().video.as_ref().unwrap().color, color);
+                    let mut frames = vec![source.decode_cpu(&FrameRequest::new(0)).unwrap()];
+                    for downscale in [1, 2] {
+                        let request = FrameRequest {
+                            downscale,
+                            ..FrameRequest::new(0)
+                        };
+                        let Some(gpu) = &gpu else { break };
+                        let made = source.decode_gpu(&request, gpu).unwrap();
+                        frames.push(gpu.read_back(&made).unwrap());
+                    }
+                    for (i, frame) in frames.iter().enumerate() {
+                        let read = frame.pixel_f32(9, 9).map(|v| v * 255.0);
+                        let apart = |(read, wanted): (f32, u8)| (read - f32::from(wanted)).abs();
+                        assert!(
+                            read.into_iter().zip(shown).map(apart).all(|d| d < 2.0),
+                            "{codes:?}, {width} wide, {profile:?}, way {i}: {read:?}"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn writes_animation_samples_and_pcm_sound_in_quicktime_atoms() {
         let dir = tempfile::tempdir().unwrap();
@@ -1761,6 +1853,7 @@ mod tests {
             sync: Some(vec![0, 2]),
             depth: 32,
             codec: Codec::Rle,
+            matrix: MatrixCoefficients::Unspecified,
             image: Vec::new(),
             decoded: None,
             sample: Vec::new(),
