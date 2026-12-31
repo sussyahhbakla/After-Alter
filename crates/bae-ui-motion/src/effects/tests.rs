@@ -4724,6 +4724,8 @@ fn lumetri_auto_waits_for_the_input_and_sets_six_sliders_together() {
         .expect("Auto button")
         .3
         .center();
+    for (role, label, _, place) in &all { eprintln!("DEBUG {role:?} {label:?} {place:?}"); }
+    eprintln!("DEBUG at {at:?} {:?}", bae_ui::theme::system_ui_fonts().iter().map(|f| f.family.clone()).collect::<Vec<_>>());
     for events in click(at) {
         let r = seen(&fx, &mut panel, events).0;
         assert!(!r.invocations.iter().any(|i| i.id == "attr.set_many"));
