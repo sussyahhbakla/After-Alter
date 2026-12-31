@@ -1,6 +1,6 @@
 //! In-process optional decoder. Resolve only the pinned ABI in BAE's data
-//! directory (on Linux also among the system's libraries). No external
-//! executable or temporary movie.
+//! directory (on Linux also beside the program and among the system's
+//! libraries). No external executable or temporary movie.
 use crate::mp4::Fragments;
 use crate::{
     AlphaMode, ColorInfo, CpuFrame, FrameRate, FrameRequest, GpuFrame, MediaError, MediaFormat,
@@ -62,6 +62,36 @@ pub fn directory() -> Option<PathBuf> {
         .ok()
         .map(|d| d.data.join("Decoders").join("ffmpeg"))
 }
+/// The folders that can hold an FFmpeg for BAE, with the libraries in `lib` and the program in
+/// `bin`, in the order they are looked at: the one `BAE_FFMPEG` names, what the user downloaded,
+/// what came with BAE. The system's own is what is left.
+#[cfg(target_os = "linux")]
+pub(crate) fn folders() -> Vec<PathBuf> {
+    let named = named().and_then(|named| {
+        // (The program is in `bin`, or alone in its folder.)
+        let folder = match named.is_dir() {
+            true => return Some(named),
+            false => named.parent()?,
+        };
+        let above = folder.parent().filter(|_| folder.ends_with("bin"));
+        Some(above.unwrap_or(folder).to_path_buf())
+    });
+    let dirs = bae_platform::dirs::AppDirs::resolve().ok();
+    let shipped = dirs.and_then(|d| d.shipped("ffmpeg"));
+    let folders = [named, directory(), shipped];
+    folders.into_iter().flatten().collect()
+}
+#[cfg(not(target_os = "linux"))]
+fn folders() -> Vec<PathBuf> {
+    directory().into_iter().collect()
+}
+/// What `BAE_FFMPEG` names, a folder or a program; not one that is only looked up in `PATH`.
+#[cfg(target_os = "linux")]
+pub(crate) fn named() -> Option<PathBuf> {
+    let named = PathBuf::from(std::env::var_os("BAE_FFMPEG").filter(|v| !v.is_empty())?);
+    let alone = named.components().count() == 1;
+    std::path::absolute(&named).ok().filter(|_| !alone)
+}
 /// Every required library and entry point must be available at the expected ABI.
 pub fn installed() -> bool {
     ffi::api().is_some()
@@ -90,23 +120,26 @@ fn metadata(reader: &Reader, fragments: Option<Fragments>) -> Result<MediaInfo, 
     let s = reader.stream();
     let p = reader.params();
     let (width, height) = dimensions(&reader.path, p.width, p.height)?;
-    let rate = if s.rate.valid() { s.rate } else { s.guessed };
-    if !rate.valid() {
-        return Err(MediaError::decode(&reader.path, "unknown frame rate"));
-    }
-    let rate = FrameRate::new(rate.num as u32, rate.den as u32);
+    let rates = [s.rate, s.guessed].into_iter().filter(|r| r.valid());
+    let mut rates = rates.map(|r| FrameRate::new(r.num as u32, r.den as u32));
+    // (Of a camera's tape the first is the unit of FFmpeg's times: 60000.)
+    let usual = rates.clone().find(|rate| rate.as_f64() < 1000.0);
+    let rate = (usual.or_else(|| rates.next()))
+        .ok_or_else(|| MediaError::decode(&reader.path, "unknown frame rate"))?;
     // (FFmpeg counts the pictures the header has and takes the wait on the first into the rate.)
     let rate = fragments
         .and_then(|f| crate::time::frame_rate_from_f64(f.rate()))
         .unwrap_or(rate);
+    let by_length = reader
+        .duration(s)
+        .map(|v| (v * rate.as_f64()).round().max(1.) as u64);
     let count = if let Some(fragments) = fragments {
         Some(fragments.samples)
     } else if s.frames > 0 {
-        Some(s.frames as u64)
+        // (Among them are those that the edits of the movie cut away.)
+        Some(by_length.unwrap_or(u64::MAX).min(s.frames as u64))
     } else {
-        reader
-            .duration(s)
-            .map(|v| (v * rate.as_f64()).round().max(1.) as u64)
+        by_length
     };
     let aspect = if p.aspect.valid() {
         PixelAspect::new(p.aspect.num as u32, p.aspect.den as u32)
@@ -158,8 +191,10 @@ impl MediaFormat for Movies {
     fn extensions(&self) -> &[&str] {
         MOVIES
     }
-    fn sniff(&self, _: &[u8]) -> bool {
-        false
+    /// On Linux, where nothing else reads them, MP4 and QuickTime movies whatever their name is.
+    /// (Photos have the same boxes, and a format of their own before this one.)
+    fn sniff(&self, header: &[u8]) -> bool {
+        cfg!(target_os = "linux") && crate::source::sniff_iso_bmff(header)
     }
     fn priority(&self) -> i32 {
         -1
@@ -243,16 +278,9 @@ impl MediaSource for Movie {
         let video = self.info.video.as_ref()?;
         let (rate, count) = (video.frame_rate?, video.frame_count? as i64);
         let moov = crate::mp4::read_moov(&self.info.path)?;
-        let scale = 10_000_000 * i128::from(rate.den);
-        let index = |time: i64| {
-            ((i128::from(time) * i128::from(rate.num) + scale / 2).div_euclid(scale)) as i64
-        };
-        let mut sync: Vec<i64> = crate::mp4::video_samples(&moov)?
-            .filter(|s| s.sync)
-            .map(|s| index(s.presentation))
-            .filter(|index| (0..count).contains(index))
-            .collect();
-        sync.sort_unstable();
+        let pictures = crate::mp4::pictures(&moov, rate)?;
+        let keys = pictures.iter().filter(|p| p.time.sync && p.frame < count);
+        let mut sync: Vec<i64> = keys.map(|p| p.frame).collect();
         sync.dedup();
         Some(sync)
     }
@@ -299,5 +327,78 @@ impl MediaSource for Movie {
             }
         }
         self.cpu_picture(&mut img)?.gpu(request, gpu)
+    }
+}
+
+#[cfg(all(test, target_os = "linux"))]
+mod tests {
+    use super::*;
+    use crate::MediaFormats;
+
+    /// The name says nothing: a movie is told by its first bytes, and a photo in the same kind of
+    /// boxes stays one.
+    #[test]
+    fn a_movie_is_known_under_any_name() {
+        let dir = tempfile::tempdir().unwrap();
+        let formats = MediaFormats::builtin();
+        for (brand, names, id) in [
+            (
+                b"isom",
+                ["clip", "clip.dat", "clip.mp4", "clip.png"],
+                "ffmpeg",
+            ),
+            (
+                b"qt  ",
+                ["clip", "clip.dat", "clip.mov", "clip.avi"],
+                "ffmpeg",
+            ),
+            (
+                b"heic",
+                ["photo", "photo.mp4", "photo.heic", "p.jpg"],
+                "heif",
+            ),
+            (
+                b"avif",
+                ["photo", "photo.mp4", "photo.avif", "p.mov"],
+                "avif",
+            ),
+        ] {
+            let boxes: [&[u8]; 5] = [b"\0\0\0\x18ftyp", brand, &[0; 4], brand, b"mif1"];
+            for name in names {
+                let path = dir.path().join(name);
+                std::fs::write(&path, boxes.concat()).unwrap();
+                assert_eq!(formats.find(&path).unwrap().id(), id, "{name}");
+            }
+        }
+        // Nor is the decoder offered for movies with the usual names only.
+        if !installed() {
+            let cache = Arc::new(crate::FrameCache::new(1 << 20));
+            let library = crate::MediaLibrary::new(formats, cache);
+            std::fs::write(dir.path().join("clip"), b"\0\0\0\x18ftypisom").unwrap();
+            assert!(library.needs_component(&dir.path().join("clip")));
+        }
+    }
+
+    #[test]
+    #[cfg(feature = "movie-tests")]
+    fn a_movie_opens_under_any_name() {
+        use std::os::unix::ffi::OsStrExt as _;
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        let dir = tempfile::tempdir().unwrap();
+        // (Old archives have names in other encodings than UTF-8.)
+        for name in [
+            &b"clip"[..],
+            b"clip.dat",
+            b"\x83\x8b\xff.mp4",
+            b"100% \"a\":b?.mp4",
+        ] {
+            let path = dir.path().join(std::ffi::OsStr::from_bytes(name));
+            std::fs::copy(fixtures.join("h264-422-10-rows.mp4"), &path).unwrap();
+            let mut movie = MediaFormats::builtin()
+                .open(&path, &crate::OpenOptions::default())
+                .unwrap();
+            let frame = movie.decode_cpu(&FrameRequest::new(0)).unwrap();
+            assert_eq!((frame.width, frame.height), (128, 64));
+        }
     }
 }

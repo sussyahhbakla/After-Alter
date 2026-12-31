@@ -1375,7 +1375,9 @@ impl MediaLibrary {
             return failure.component;
         }
         let open = |sources: &Sources| sources.slots.keys().any(|key| key.path == path);
-        if !crate::component::supports(path) || open(&self.sources.lock()) {
+        // (A movie can have any name.)
+        let by_content = || self.formats.find(path).is_ok_and(|f| f.id() == "ffmpeg");
+        if open(&self.sources.lock()) || !crate::component::supports(path) && !by_content() {
             return false;
         }
         let whole = OpenOptions::default();

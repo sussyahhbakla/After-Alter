@@ -54,7 +54,7 @@ pub const FORMATS: &[ExportFormat] = &[
     ExportFormat::Dpx,
     ExportFormat::Cineon,
     ExportFormat::Psd,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     ExportFormat::Avi,
     ExportFormat::Exr,
     ExportFormat::H264,
@@ -413,13 +413,14 @@ fn mf_codec(format: ExportFormat) -> Option<bae_media::VideoCodec> {
 /// Formats the host can encode.
 pub fn format_available(format: ExportFormat) -> bool {
     if format == ExportFormat::Avi {
-        return cfg!(windows);
+        return cfg!(any(windows, target_os = "linux"));
     }
     if matches!(format, ExportFormat::M4a | ExportFormat::Mp3) {
         #[cfg(windows)]
         return bae_media::media_foundation::audio_available(format == ExportFormat::Mp3, false);
         #[cfg(not(windows))]
-        return cfg!(target_os = "macos") && format == ExportFormat::M4a;
+        return cfg!(target_os = "linux")
+            || cfg!(target_os = "macos") && format == ExportFormat::M4a;
     }
     #[cfg(target_os = "macos")]
     if matches!(format, ExportFormat::Hevc | ExportFormat::QuickTimeHevc) {
@@ -440,13 +441,15 @@ pub fn format_available(format: ExportFormat) -> bool {
 }
 
 /// What this computer lacks to write `format`, though it is offered
-/// ([`format_available`]): English, for [`tr`]. Linux writes movies with the
-/// `ffmpeg` of its distribution, which not everybody has.
+/// ([`format_available`]): English, for [`tr`]. Linux writes movies and compressed
+/// sound with the `ffmpeg` of its distribution, which not everybody has.
 pub(crate) fn cannot_encode(format: ExportFormat) -> Option<&'static str> {
     use bae_media::VideoCodec;
     let codec = match format {
         ExportFormat::H264 | ExportFormat::QuickTimeH264 => VideoCodec::H264,
         ExportFormat::Hevc | ExportFormat::QuickTimeHevc => VideoCodec::Hevc,
+        ExportFormat::M4a => return bae_media::missing_sound_encoder("aac"),
+        ExportFormat::Mp3 => return bae_media::missing_sound_encoder("mp3"),
         // (ProRes is written by BAE itself.)
         _ => return None,
     };
@@ -4605,8 +4608,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "这台电脑没有 H.265（HEVC）的解码器。",
     ),
     (
-        "Exporting H.264 and HEVC needs FFmpeg, which is not installed. Install it and render again. Ubuntu, Debian: sudo apt install ffmpeg. Fedora: sudo dnf install ffmpeg. Arch: sudo pacman -S ffmpeg.",
-        "导出 H.264、HEVC 要用到 FFmpeg，这台电脑还没装。装好后再渲染。Ubuntu、Debian：sudo apt install ffmpeg；Fedora：sudo dnf install ffmpeg；Arch：sudo pacman -S ffmpeg。",
+        "Exporting this format needs FFmpeg, which is not installed. Install it and render again. CachyOS, Arch: sudo pacman -S ffmpeg. Ubuntu, Debian: sudo apt install ffmpeg. Fedora: sudo dnf install ffmpeg.",
+        "导出这种格式要用到 FFmpeg，这台电脑还没装。装好后再渲染。CachyOS、Arch：sudo pacman -S ffmpeg；Ubuntu、Debian：sudo apt install ffmpeg；Fedora：sudo dnf install ffmpeg。",
     ),
     (
         "The installed FFmpeg cannot write this format. Install a complete FFmpeg (on Fedora the one of RPM Fusion) and render again, or choose another format.",
@@ -6332,8 +6335,7 @@ mod tests {
         }
     }
 
-    /// The same queued jobs use the system encoders on both desktops.
-    #[cfg(any(target_os = "macos", windows))]
+    /// The same queued jobs use the system encoders on every desktop.
     #[test]
     fn renders_available_movies() {
         let Some(gpu) = gpu() else {
@@ -6344,6 +6346,13 @@ mod tests {
         let comp = scene
             .comp("main", 320, 240, FrameRate::FPS_30, Time::ONE_SECOND)
             .unwrap();
+        // (Not every encoder of the other systems writes this.)
+        let hdr = cfg!(target_os = "linux");
+        if hdr {
+            let project = scene.prim("/project", "Project").unwrap();
+            let space = bae_model::Value::String("Rec.2100 PQ".into());
+            scene.set(&project, "working_space", space).unwrap();
+        }
         let stage = Project::from_stage(scene.into_stage()).stage;
         let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
         let mut q = RenderQueue::default();
@@ -6351,9 +6360,7 @@ mod tests {
             ExportFormat::H264,
             ExportFormat::ProRes4444,
             ExportFormat::ProRes422,
-            #[cfg(any(windows, target_os = "macos"))]
             ExportFormat::QuickTimeH264,
-            #[cfg(any(windows, target_os = "macos"))]
             ExportFormat::QuickTimeHevc,
             ExportFormat::Hevc,
         ]
@@ -6368,6 +6375,9 @@ mod tests {
             let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
             let item = q.item_mut(id).unwrap();
             item.outputs[0].set_format(format);
+            if hdr && format == ExportFormat::Hevc {
+                (item.outputs[0].bits, item.outputs[0].embed_profile) = (10, true);
+            }
             item.outputs[0].output = dir
                 .path()
                 .join(format!("m_{}.{}", format.name(), format.extension()))
@@ -6400,8 +6410,13 @@ mod tests {
             let file = dir
                 .path()
                 .join(format!("m_{}.{}", format.name(), format.extension()));
-            let len = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
-            assert!(len > 0, "{} not written", file.display());
+            let bytes = std::fs::read(&file).unwrap_or_default();
+            assert!(!bytes.is_empty(), "{} not written", file.display());
+            // BT.2020, PQ, and the matrix of BT.2020.
+            let tag = b"colrnclx\0\x09\0\x10\0\x09";
+            if hdr && format == ExportFormat::Hevc {
+                assert!(bytes.windows(tag.len()).any(|part| part == tag));
+            }
         }
     }
 
