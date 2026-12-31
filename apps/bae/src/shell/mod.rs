@@ -256,6 +256,11 @@ impl AppModule for ShellModule {
                 }
             }
         });
+        // No command opens a page of Preferences that is not there.
+        let variants = app.registry::<bae_ui::CommandVariant>();
+        for page in crate::updates::PAGES_OUT {
+            variants.unregister(&format!("{}.{page}", bae_ui::settings::ACTION));
+        }
     }
 }
 
@@ -575,7 +580,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     // Whether this version is new, waits for a newer one, or has to make room for the old one
     // again: before there is a window. (Not another BAE beside the one that runs.)
     let updates = match (&dirs, &instance) {
-        (Some(dirs), Some(_)) => {
+        (Some(dirs), Some(_)) if bae_platform::SELF_UPDATE => {
             let proxy = std::sync::Mutex::new(proxy.clone());
             let changed = move || drop(proxy.lock().unwrap().send_event(UserEvent::Updates));
             match crate::updates::Updates::start(

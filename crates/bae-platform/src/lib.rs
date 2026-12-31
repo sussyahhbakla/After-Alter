@@ -58,6 +58,9 @@ pub const APP_NAME: &str = "BAE";
 pub const BINARY_NAME: &str = "bae";
 /// Application version (workspace version).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Whether BAE replaces itself by newer versions, and says where they are. On Linux the package
+/// manager does, and nobody else publishes a build for it.
+pub const SELF_UPDATE: bool = cfg!(not(target_os = "linux"));
 
 /// What BAE asked the system to open: a file or URL in its application, or
 /// a file shown in Finder / Explorer.
