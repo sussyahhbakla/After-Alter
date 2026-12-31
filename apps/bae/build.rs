@@ -16,7 +16,7 @@ use std::{env, fs};
 fn main() {
     let manifest = PathBuf::from(env::var_os("CARGO_MANIFEST_DIR").expect("set by cargo"));
     let res = manifest.join("../../assets/icons/app/bae.res");
-    println!("cargo:rerun-if-changed={}", res.display());
+    println!("cargo:rerun-if-changed=../../assets/icons/app/bae.res");
     let target_os = env::var("CARGO_CFG_TARGET_OS").unwrap_or_default();
     let target_env = env::var("CARGO_CFG_TARGET_ENV").unwrap_or_default();
     // (Only what Apple's linker links: others do not know the option.)

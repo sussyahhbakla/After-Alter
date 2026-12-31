@@ -28,7 +28,8 @@ fn main() {
     let out_dir = env::var_os("OUT_DIR").unwrap();
     let dest_path = Path::new(&out_dir).join("shaders.rs");
 
-    println!("cargo:rerun-if-changed={}", compile::shader_dir().display());
+    // BAE patch: from this folder, so that a build folder serves more than one checkout.
+    println!("cargo:rerun-if-changed=shader");
     println!("cargo:rerun-if-changed=../../crates/bae-gpu/src/wgsl_text.rs");
 
     let mut shaders = match ShaderInfo::from_default() {
