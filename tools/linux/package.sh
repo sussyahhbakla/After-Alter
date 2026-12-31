@@ -8,7 +8,8 @@
 #   --out FOLDER   where everything goes. Without it: <target folder>/package, where nothing of
 #                  earlier runs stays but their .debug files
 #   --fat-lto      optimizes the whole program in one piece as Cargo.toml says. Without it: in
-#                  pieces, which takes less time and memory (about 5 GB)
+#                  pieces, which takes less time and memory (about 5 GB of it, 5 GB on the disk
+#                  and up to half an hour on four cores)
 # There it puts the package, the archive for systems without pacman, SHA256SUMS and a file .debug that
 # names what a crash report lists (tools/crash/symbolize.py). That one is not installed. It fits this
 # build alone: keep it for as long as somebody uses the package.
