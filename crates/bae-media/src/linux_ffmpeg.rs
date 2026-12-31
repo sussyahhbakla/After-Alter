@@ -260,6 +260,7 @@ impl Running {
         }
         let kinds = [
             ("No space left on device", io::ErrorKind::StorageFull),
+            ("Disk quota exceeded", io::ErrorKind::QuotaExceeded),
             ("Permission denied", io::ErrorKind::PermissionDenied),
             ("Read-only file system", io::ErrorKind::ReadOnlyFilesystem),
         ];
@@ -1115,6 +1116,26 @@ mod tests {
         let status = format!("/proc/{}/status", program.child.id());
         let status = std::fs::read_to_string(status).unwrap();
         assert!(status.contains("SigBlk:\t0000000000000000\n"), "{status}");
+    }
+
+    #[test]
+    fn a_disk_that_takes_no_more_is_told_from_other_errors() {
+        let end = |said: &str| {
+            let mut command = Command::new("sh");
+            command.args(["-c", "echo \"$0\" >&2; exit 1", said]);
+            let mut program = Running::start(&mut command).unwrap();
+            program.end(Path::new("a.mp4")).unwrap_err()
+        };
+        for (said, kind) in [
+            ("a.mp4: No space left on device", io::ErrorKind::StorageFull),
+            ("a.mp4: Disk quota exceeded", io::ErrorKind::QuotaExceeded),
+        ] {
+            let error = end(said);
+            let known = matches!(&error, MediaError::Write { source, .. } if source.kind() == kind);
+            assert!(known, "{error}");
+        }
+        let other = end("Invalid argument").to_string();
+        assert!(other.contains("Invalid argument"), "{other}");
     }
 
     fn told(settings: &EncodeSettings) -> String {

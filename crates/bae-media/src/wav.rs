@@ -101,7 +101,7 @@ impl SoundWriter {
                 b.samples.extend_from_slice(samples);
                 if b.samples.len() >= 2 * *keep && !b.samples.is_empty() {
                     let tail = b.samples.split_off(b.samples.len() - *keep);
-                    w.append(b)?;
+                    w.append(b).map_err(|e| asked_for(&self.path, e))?;
                     b.samples.clear();
                     b.samples.extend(tail);
                 }
@@ -117,14 +117,23 @@ impl SoundWriter {
             File::Native(mut w, mut b, temp, _dir, keep) => {
                 if !b.samples.is_empty() {
                     b.samples.resize(keep.max(b.samples.len()), 0.);
-                    w.append(&b)?;
+                    w.append(&b).map_err(|e| asked_for(path, e))?;
                 }
-                w.finish(&temp)?;
+                w.finish(&temp).map_err(|e| asked_for(path, e))?;
                 let file = std::fs::metadata(&temp).map_err(|e| MediaError::write(path, e))?;
                 std::fs::rename(temp, path).map_err(|e| MediaError::write(path, e))?;
                 Ok(file.len())
             }
         }
+    }
+}
+
+/// What went wrong with the file the encoder writes, said of `path`, which it becomes.
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+fn asked_for(path: &Path, error: MediaError) -> MediaError {
+    match error {
+        MediaError::Write { source, .. } => MediaError::write(path, source),
+        error => error,
     }
 }
 
@@ -293,5 +302,42 @@ impl WavWriter {
         let temp = self.out.into_inner().map_err(|e| e.into_error())?;
         temp.persist(&self.path)?;
         Ok(u64::from(self.bytes) + u64::from(self.header))
+    }
+}
+
+#[cfg(all(test, target_os = "linux", feature = "movie-tests"))]
+mod tests {
+    use super::*;
+
+    /// The file the encoder writes has a name that nobody knows.
+    #[test]
+    fn a_full_disk_is_said_of_the_file_that_was_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mp3");
+        let temp = dir.path().join("audio.mp3");
+        std::os::unix::fs::symlink("/dev/full", &temp).unwrap();
+        let settings = crate::export::AudioEncodeSettings {
+            sample_rate: 48000,
+            channels: 2,
+            codec: "mp3".into(),
+        };
+        let buffer = AudioBuffer {
+            sample_rate: 48000,
+            channels: 2,
+            samples: Vec::new(),
+        };
+        let sink = AudioFile::new(&temp, &settings, 128_000).unwrap();
+        let mut writer = SoundWriter {
+            path: path.clone(),
+            file: File::Native(sink, buffer, temp, dir, 0),
+        };
+        let written = writer.write_interleaved(&vec![0.5; 960_000]);
+        match written.and_then(|()| writer.finish()).unwrap_err() {
+            MediaError::Write { path: said, source } => {
+                assert_eq!(said, path);
+                assert_eq!(source.kind(), io::ErrorKind::StorageFull);
+            }
+            error => panic!("{error}"),
+        }
     }
 }
