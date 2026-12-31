@@ -741,7 +741,8 @@ impl Workbench {
                 i.key_pressed(Key::Enter) && !i.modifiers.any(),
             )
         });
-        if escape {
+        // (An open list closes on it, not the dialog.)
+        if escape && !egui::Popup::is_any_open(ctx) {
             ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, Key::Escape));
             return Outcome::Cancel;
         }
