@@ -1,7 +1,7 @@
 //! Sound of low bit rates (#2555): HE-AAC, whose core alone would play at the
 //! wrong speed or without its high notes, and MP3 behind a large cover. The
-//! system's decoder reads the first; the files are of
-//! `fixtures/generate_sound.py`.
+//! system's decoder reads the first (on Linux the decoder component), and AAC with
+//! more than two channels; the files are of `fixtures/generate_sound.py`.
 
 use std::path::{Path, PathBuf};
 
@@ -121,6 +121,62 @@ fn a_jump_reads_the_same_sound() {
             audio.read(500_000, 100).unwrap().samples.is_empty(),
             "{name}"
         );
+    }
+}
+
+/// Which of the files need the decoder component, when it is not there: the core of HE-AAC alone
+/// would play twice as fast.
+#[test]
+#[cfg(target_os = "linux")]
+fn what_only_the_decoder_reads_whole_waits_for_it() {
+    if bae_media::component::installed() {
+        return;
+    }
+    let formats = bae_media::MediaFormats::builtin();
+    let cache = std::sync::Arc::new(bae_media::FrameCache::new(1 << 20));
+    let library = bae_media::MediaLibrary::new(formats, cache);
+    for (name, needs) in [
+        ("he-aac.m4a", true),
+        ("he-aac-said.m4a", true),
+        ("he-aac-v2-said.m4a", true),
+        ("surround.m4a", true),
+        // (Nothing in it says so: it plays, without its high notes.)
+        ("he-aac.aac", false),
+        ("sine-22050.m4a", false),
+    ] {
+        let path = fixture(name);
+        assert_eq!(FileAudio::open(&path).is_err(), needs, "{name}");
+        assert_eq!(library.needs_component(&path), needs, "{name}");
+    }
+    let stream = FileAudio::open(&fixture("he-aac.aac")).unwrap();
+    assert_eq!(stream.info().sample_rate, RATE / 2);
+}
+
+/// Six channels, each with a tone of its own.
+#[test]
+#[cfg(target_os = "linux")]
+#[cfg_attr(not(feature = "movie-tests"), ignore = "needs the decoder component")]
+fn surround_sound_has_all_its_channels() {
+    let mut audio = FileAudio::open(&fixture("surround.m4a")).unwrap();
+    assert_eq!(
+        (audio.info().sample_rate, audio.info().channels),
+        (48_000, 6)
+    );
+    let all = audio.read(4_000, 9_600).unwrap().samples;
+    assert_eq!(all.len(), 9_600 * 6);
+    // (`level` counts in 44.1 kHz.)
+    let tones = [400.0, 600.0, 800.0, 100.0, 1000.0, 1200.0].map(|f| f * RATE as f32 / 48_000.0);
+    for (channel, own) in tones.into_iter().enumerate() {
+        let heard: Vec<f32> = all.iter().skip(channel).step_by(6).copied().collect();
+        for other in tones {
+            let level = level(&heard, other);
+            let right = if other == own {
+                level > 0.2
+            } else {
+                level < 0.02
+            };
+            assert!(right, "channel {channel}: {other} Hz at {level}");
+        }
     }
 }
 
