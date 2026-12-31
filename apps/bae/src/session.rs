@@ -1,14 +1,20 @@
-//! Whether the last session ended normally. A marker is written when BAE
-//! starts and removed when it exits; found at the next start, the session
+//! Whether the last session ended normally. A marker is written when BAE's
+//! window comes and removed when it goes; found at the next start, the session
 //! before ended some other way (a crash, a kill). The system's crash
 //! reports of BAE and its plug-in runner written since are then kept in
 //! BAE's crash folder: macOS clears its own copies.
+//!
+//! Only the BAE that has the window counts: one without (`--headless`), or one
+//! that hands its files to it, would leave the marker, or take what a crash left
+//! and tell nobody.
 
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::SystemTime;
 
-use bae_platform::AppDirs;
+use bae_platform::{AppDirs, crash};
+
+use crate::emergency::PreviousCrash;
 
 /// The marker of the running session.
 static MARKER: OnceLock<PathBuf> = OnceLock::new();
@@ -21,8 +27,8 @@ pub(crate) fn ended_badly() -> Option<SystemTime> {
 }
 
 /// Marks this session as running; if the last one did not end normally,
-/// keeps the system's crash reports from it.
-pub(crate) fn begin(dirs: &AppDirs) {
+/// keeps the system's crash reports from it. What BAE itself reported of its end.
+pub(crate) fn begin(dirs: &AppDirs) -> Option<PreviousCrash> {
     let marker = dirs.state_file("session-running");
     if let Ok(started) = std::fs::metadata(&marker).and_then(|m| m.modified()) {
         let _ = ENDED_BADLY.set(started);
@@ -42,6 +48,9 @@ pub(crate) fn begin(dirs: &AppDirs) {
         tracing::warn!("cannot mark the session: {e}");
     }
     let _ = MARKER.set(marker);
+    let report = crash::take_previous_crash(&dirs.crash_reports)?;
+    tracing::warn!("the last session left a report: {}", report.display());
+    Some(PreviousCrash::read(&report))
 }
 
 /// This session ends normally.
