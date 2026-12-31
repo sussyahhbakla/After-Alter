@@ -1932,7 +1932,10 @@ impl Shell {
                     }
                 }
             }
-            ids::HELP => self.not_taken(&inv),
+            ids::HELP => {
+                let lang = bae_ui::i18n::lang().tag();
+                bae_platform::open(&bae_platform::links::help("index", "user/README.md", lang));
+            }
             ids::NOTICE => {
                 if let Some(text) = inv.params["text"].as_str() {
                     self.say(text.to_owned(), inv.params["log"].as_str());

@@ -200,6 +200,8 @@ image = { version = "0.25.10", default-features = false }
 ufbx = "0.11.8"
 exr = { version = "1.74.3", default-features = false }
 png = "0.18.1"
+# The pages of the manual (xtask alone).
+pulldown-cmark = { version = "0.13.6", default-features = false, features = ["html"] }
 # 08 reads TIFF directly (image's TIFF path drops AE's alpha, which is tagged
 # "unspecified"); same version image uses, no CCITT fax codec.
 tiff = { version = "0.11.3", default-features = false, features = ["deflate", "jpeg", "lzw"] }

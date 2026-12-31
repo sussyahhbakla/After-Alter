@@ -7471,17 +7471,22 @@ fn lottie_export_bakes_expressions_and_draws_text_as_shapes() {
     assert_eq!(query::comp_layers(&h.stage, &comp).len(), 3);
 }
 
-/// Help ▸ the docs pages and Provide Feedback… open their GitHub URL in the
-/// browser. Tests record the launch instead (no browser tabs from tests).
+/// Help ▸ the pages of the manual, which is not beside the program of the tests: those of the
+/// documentation, and Provide Feedback… open their GitHub URL in the browser. Tests record the
+/// launch instead (no browser tabs from tests).
 #[test]
 fn help_items_open_their_pages_without_launching_in_tests() {
     use bae_platform::Launch;
     let h = Harness::new();
     let mut viewer = CompositionViewer::new(None);
-    let mut items: Vec<(&str, String)> = crate::actions::HELP_DOC_PAGES
+    let mut items: Vec<(&str, String)> = crate::actions::HELP_PAGES
         .iter()
-        .map(|(id, page)| (*id, bae_platform::links::docs(page)))
+        .map(|(id, _, page)| (*id, bae_platform::links::docs(page)))
         .collect();
+    let manual = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/user/en");
+    for (_, page, _) in crate::actions::HELP_PAGES {
+        assert!(manual.join(format!("{page}.md")).is_file(), "{page}.md");
+    }
     items.push((
         crate::actions::ids::FEEDBACK,
         crate::actions::problem_report(&h.resources),

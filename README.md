@@ -22,7 +22,8 @@ After Effects is a trademark of Adobe.
 
 3. Start **BetterEffects** from the application menu, or double-click an `.aep` file.
 
-A newer version is installed the same way, over the old one. Your settings, plug-ins and projects are not touched.
+A newer version is installed the same way, over the old one. If older packages are still in `Downloads`, move or delete them first: the `*` matches all of them.
+Your settings, plug-ins and projects are not touched.
 To remove the program:
 
 ```bash
@@ -32,7 +33,7 @@ sudo pacman -R bettereffects-cachyos
 ## How to use it
 
 [The manual](docs/user/en/index.md): installing and graphics drivers, a first project, After Effects projects and presets, effects, expressions,
-keyboard shortcuts, exporting, and what to do when something goes wrong.
+keyboard shortcuts, exporting, and what to do when something goes wrong. In the program `F1` opens it, without the internet.
 
 ## What works and what does not
 

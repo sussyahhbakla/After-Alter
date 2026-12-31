@@ -13,7 +13,7 @@ You can read these pages without the internet: press `F1`, or choose `Help > BAE
 - The shortcut of a panel opens it. If the panel is already in front, the same shortcut closes it: press it once more.
 - Buttons, settings and choices are **bold**. What you type and the names of files look like `this`. What the program says is in "quotation marks".
 - All names are those of the English interface. If BetterEffects is in another language, change it in `Edit > Preferences > Appearance...` at **Language / 语言**.
-- To find a word on a page, press `Ctrl+F` in the browser.
+- To find a word on a page, press `Ctrl+F` in the browser. To find it in the whole manual, first click **All on one page, to search** at the top of the list of pages.
 
 ## Start here
 

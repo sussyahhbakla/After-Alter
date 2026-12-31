@@ -2540,21 +2540,18 @@ const PROBLEM_REPORT: &str = "**BAE**: {version}
 
 ";
 
-/// Help ▸ … items that open a `docs/` page in the system browser.
-pub(crate) const HELP_DOC_PAGES: &[(&str, &str)] = &[
-    (ids::IN_APP_TUTORIALS, "user/in-app-tutorials.md"),
-    (ids::ONLINE_TUTORIALS, "user/online-tutorials.md"),
-    (ids::SCRIPTING_HELP, "plugins/scripting.md"),
-    (ids::EXPRESSION_REFERENCE, "user/expression-reference.md"),
-    (ids::EFFECT_REFERENCE, "user/effect-reference.md"),
-    (ids::ANIMATION_PRESETS_HELP, "user/animation-presets.md"),
-    (ids::ONLINE_USER_FORUMS, "user/forums.md"),
+/// Help ▸ … items that open a page in the system browser: of the English manual, and of `docs/`
+/// ([`bae_platform::links::help`]).
+#[rustfmt::skip]
+pub(crate) const HELP_PAGES: &[(&str, &str, &str)] = &[
+    (ids::IN_APP_TUTORIALS, "first-project", "user/in-app-tutorials.md"),
+    (ids::ONLINE_TUTORIALS, "tutorial-logo", "user/online-tutorials.md"),
+    (ids::SCRIPTING_HELP, "scripting", "plugins/scripting.md"),
+    (ids::EXPRESSION_REFERENCE, "expression-reference", "user/expression-reference.md"),
+    (ids::EFFECT_REFERENCE, "effect-reference", "user/effect-reference.md"),
+    (ids::ANIMATION_PRESETS_HELP, "animation-presets", "user/animation-presets.md"),
+    (ids::ONLINE_USER_FORUMS, "trouble", "user/forums.md"),
 ];
-
-fn open_docs_page(path: &str) {
-    let url = bae_platform::links::docs(path);
-    bae_platform::open(std::path::Path::new(&url));
-}
 
 /// Replace Selected Layers with Selected Project Item (and AE's Alt-drag of
 /// project items onto a layer): the first comp, footage or solid of `items`
@@ -3542,8 +3539,9 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
         | ids::EFFECT_REFERENCE
         | ids::ANIMATION_PRESETS_HELP
         | ids::ONLINE_USER_FORUMS => {
-            if let Some((_, path)) = HELP_DOC_PAGES.iter().find(|(a, _)| *a == id) {
-                open_docs_page(path);
+            if let Some((_, manual, docs)) = HELP_PAGES.iter().find(|(a, ..)| *a == id) {
+                let lang = bae_ui::i18n::lang().tag();
+                bae_platform::open(&bae_platform::links::help(manual, docs, lang));
             }
             return true;
         }

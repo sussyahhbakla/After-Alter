@@ -14,6 +14,8 @@ bae-delta = { workspace = true, features = ["make"] }
 # App icon rendering (`cargo xtask icons`): the CPU rasterizer and PNG encoder the
 # workspace already uses (bae-vector / bae-text, bae-media).
 png.workspace = true
+# The pages of the manual (manual.rs).
+pulldown-cmark.workspace = true
 # What packages are signed with (sign.rs).
 ed25519-compact.workspace = true
 semver.workspace = true
