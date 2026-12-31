@@ -3059,9 +3059,11 @@ impl Dock {
         let Some(fl) = self.layout.floating.iter().find(|f| f.window == window) else {
             return;
         };
-        let title = first_tab(&fl.root)
+        let mut title = first_tab(&fl.root)
             .map(|p| tr(host.tab(&p).spoken()).to_owned())
             .unwrap_or_default();
+        // (A composition can have any name, and a zero in that of a window ends BAE on Linux.)
+        title.retain(|c| !c.is_control());
         // The window holds its title bar where the app draws it (macOS).
         let bar = vec2(0.0, crate::titlebar::height());
         let mut builder = ViewportBuilder::default()
@@ -3094,11 +3096,14 @@ impl Dock {
             }
             // Where the window is now (moved or resized by the user; while
             // it follows the pointer, the dock moves it).
-            let (inner, outer, focused) = ui.input(|i| {
+            let (inner, outer, focused, maximized) = ui.input(|i| {
                 let v = i.viewport();
-                (v.inner_rect, v.outer_rect, v.focused)
+                (v.inner_rect, v.outer_rect, v.focused, v.maximized)
             });
+            // (KWin has a button for that. The size it has again afterwards is the panel's.)
+            let maximized = cfg!(target_os = "linux") && maximized == Some(true);
             if class != ViewportClass::EmbeddedWindow
+                && !maximized
                 && let Some(f) = self.layout.floating.iter_mut().find(|f| f.window == window)
             {
                 if let Some(r) = inner {
@@ -3280,11 +3285,11 @@ fn screens_id() -> Id {
     Id::new("bae-dock-screens")
 }
 
-/// The screen at `place` ([`set_screens`]), or the first where none is.
+/// The screen at `place` ([`set_screens`]), or the nearest where none is.
 pub(crate) fn screen_at(ctx: &egui::Context, place: Pos2) -> Option<Rect> {
     let screens: Vec<Rect> = ctx.data(|d| d.get_temp(screens_id())).unwrap_or_default();
-    let there = screens.iter().find(|s| s.contains(place));
-    there.or(screens.first()).copied()
+    let away = |screen: &Rect| screen.distance_sq_to_pos(place);
+    (screens.into_iter()).min_by(|a, b| away(a).total_cmp(&away(b)))
 }
 
 /// Where a native floating window of `size` opens: at `corner` when its
@@ -5471,13 +5476,15 @@ mod drag_tests {
 mod native_tests {
     use super::*;
     use egui::{Event, Modifiers, PointerButton, RawInput, ViewportInfo};
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
 
     thread_local! {
         /// What each floating window reports (by viewport): its inner rect
         /// on the screen, and whether the user closed it.
         static WINDOWS: RefCell<HashMap<ViewportId, (Rect, bool)>> = RefCell::default();
+        /// The one that is maximized.
+        static MAXIMIZED: Cell<Option<ViewportId>> = const { Cell::new(None) };
         /// The builders the dock gave each window last.
         static BUILT: RefCell<HashMap<ViewportId, ViewportBuilder>> = RefCell::default();
         /// Pixels per point of the windows on a screen of another scale.
@@ -5550,6 +5557,7 @@ mod native_tests {
             });
             let events = EVENTS.with(|e| e.borrow_mut().remove(&ids.this).unwrap_or_default());
             let mut own = info(inner, close);
+            own.maximized = Some(MAXIMIZED.get() == Some(ids.this));
             if let Some(scale) = SCALE.with(|s| s.borrow().get(&ids.this).copied()) {
                 // Its place on the desktop in the main window's points.
                 own.native_pixels_per_point = Some(scale);
@@ -5651,6 +5659,62 @@ mod native_tests {
         let back = Layout::from_json(&dock.layout.to_json()).unwrap();
         assert_eq!(back.floating[0].pos, Some([1600.0, 672.0]));
         assert_eq!(back.floating[0].size, [300.0, 250.0]);
+    }
+
+    /// KDE's title bar has a button that maximizes a floating panel, too: the size and the place it
+    /// has then are not its own.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_maximized_floating_window_keeps_its_own_size() {
+        let ctx = context();
+        let mut host = Host(Vec::new());
+        let mut dock = Dock::new(layout());
+        dock.open_floating("info".into(), vec2(240.0, 160.0));
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let vid = dock.viewport_id(window_of(&dock, "info"));
+        let place = |dock: &Dock| (dock.layout.floating[0].pos, dock.layout.floating[0].size);
+        let own = place(&dock);
+        let before = WINDOWS.with(|w| w.borrow()[&vid]);
+        let shown = |rect: Rect, maximized: bool| {
+            MAXIMIZED.set(maximized.then_some(vid));
+            WINDOWS.with(|w| w.borrow_mut().insert(vid, (rect, false)));
+        };
+        shown(SCREEN.with_min_y(28.0), true);
+        for _ in 0..2 {
+            pass(&ctx, &mut dock, &mut host, Vec::new());
+            assert_eq!(place(&dock), own);
+        }
+        shown(before.0, false);
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        assert_eq!(place(&dock), own);
+    }
+
+    /// A script named a composition with a zero in it, and BAE ended as a floating panel had it
+    /// for a title.
+    #[test]
+    fn the_title_of_a_window_has_no_control_characters() {
+        let ctx = context();
+        let mut host = Host(Vec::new());
+        let mut dock = Dock::new(layout());
+        dock.open_floating("Comp\0 1\n of 2".into(), vec2(240.0, 160.0));
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let vid = dock.viewport_id(dock.layout.floating[0].window);
+        let built = BUILT.with(|b| b.borrow()[&vid].clone());
+        assert_eq!(built.title.as_deref(), Some("Comp 1 of 2"));
+    }
+
+    /// The list of a button at the lower edge of the second screen opened on the first one.
+    #[test]
+    fn a_place_beside_every_screen_belongs_to_the_nearest() {
+        let ctx = egui::Context::default();
+        let at = |x, y| screen_at(&ctx, pos2(x, y));
+        assert_eq!(at(0.0, 0.0), None);
+        let second = SCREEN.translate(vec2(SCREEN.width(), 0.0));
+        crate::dock::set_screens(&ctx, vec![SCREEN, second]);
+        assert_eq!(at(10.0, 1070.0), Some(SCREEN));
+        assert_eq!(at(-5.0, 500.0), Some(SCREEN));
+        assert_eq!(at(2000.0, 500.0), Some(second));
+        assert_eq!(at(2000.0, 1090.0), Some(second));
     }
 
     /// Zoom In and Resize grows a floating window by what its panel asks;
@@ -5976,6 +6040,60 @@ mod native_tests {
                 .frame_of(&"effect_controls".into())
                 .is_none()
         );
+    }
+
+    /// With Ctrl / Command as the button goes up the panel stays a window of its own over the main
+    /// one. The key is often let go right after the button, in the same frame: the panel docked.
+    #[test]
+    fn let_go_with_command_a_panel_floats_over_the_main_window() {
+        let stays = |last: &[&str]| {
+            WINDOWS.with(|w| w.borrow_mut().clear());
+            BUILT.with(|b| b.borrow_mut().clear());
+            let ctx = context();
+            let mut host = Host(Vec::new());
+            let mut dock = Dock::new(layout());
+            pass(&ctx, &mut dock, &mut host, Vec::new());
+            let from = tab_of(&ctx, &dock, "effect_controls");
+            let (comp, main) = zones_of(&dock, "composition");
+            let to = comp.center.center();
+            let point = |pos: Pos2, down| {
+                let pos = pos + main;
+                crate::dock::set_pointer(&ctx, Some(ScreenPointer { pos, down }));
+            };
+            let held = Event::ModifiersChanged(Modifiers::COMMAND);
+            let press = vec![Event::PointerMoved(from), button(from, true), held];
+            pass(&ctx, &mut dock, &mut host, press);
+            for t in [0.2, 0.6, 1.0, 1.0] {
+                let at = from + (to - from) * t;
+                point(at, true);
+                pass(&ctx, &mut dock, &mut host, vec![Event::PointerMoved(at)]);
+            }
+            point(to, false);
+            let mut modifiers = Modifiers::COMMAND;
+            let let_go = last.iter().map(|what| match *what {
+                "key" => {
+                    modifiers = Modifiers::NONE;
+                    Event::ModifiersChanged(modifiers)
+                }
+                _ => Event::PointerButton {
+                    pos: to,
+                    button: PointerButton::Primary,
+                    pressed: false,
+                    modifiers,
+                },
+            });
+            let let_go = let_go.collect();
+            pass(&ctx, &mut dock, &mut host, let_go);
+            crate::dock::set_pointer(&ctx, None);
+            pass(&ctx, &mut dock, &mut host, Vec::new());
+            assert!(!dragging(&ctx));
+            !dock.layout.floating.is_empty()
+        };
+        assert!(stays(&["button"]));
+        assert!(stays(&["button", "key"]));
+        assert!(!stays(&["key", "button"]));
+        // The window did not hear of the button, as where a window opened under the pointer.
+        assert!(stays(&[]));
     }
 
     /// Two screens: the main one, and one to its left and above it (negative

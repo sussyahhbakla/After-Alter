@@ -121,7 +121,7 @@ impl Open {
         let on_desktop = |r: Rect, window: Rect| (r * scale).translate(window.min.to_vec2());
         let popup_in = ctx.input_for(self.viewport, |i| i.viewport().inner_rect);
         let mut beside = on_desktop(self.beside, popup_in.unwrap_or(Rect::ZERO));
-        let screen = crate::dock::screen_at(ctx, beside.left_bottom()).unwrap_or(Rect::EVERYTHING);
+        let screen = crate::dock::screen_at(ctx, beside.center()).unwrap_or(Rect::EVERYTHING);
         let margin = Frame::menu(ui.style()).total_margin();
         let before = std::mem::take(&mut self.windows);
         let mut drawn = Drawn {
@@ -365,6 +365,7 @@ mod tests {
     struct Desktop {
         ctx: Context,
         menu: MenuWindows,
+        panel: Rect,
         items: Vec<Item>,
         popup: bool,
         outcome: Option<Outcome>,
@@ -413,6 +414,7 @@ mod tests {
             let mut desktop = Self {
                 ctx,
                 menu: MenuWindows::default(),
+                panel: PANEL,
                 items,
                 popup: true,
                 outcome: None,
@@ -433,11 +435,11 @@ mod tests {
                 ..Default::default()
             };
             let (menu, items, popup) = (&mut self.menu, &self.items, &mut self.popup);
-            let outcome = &mut self.outcome;
+            let (outcome, place) = (&mut self.outcome, self.panel);
             let mut out = self.ctx.run_ui(input, |ui| {
                 let builder = ViewportBuilder::default()
-                    .with_position(PANEL.min)
-                    .with_inner_size(PANEL.size());
+                    .with_position(place.min)
+                    .with_inner_size(place.size());
                 ui.ctx().show_viewport_immediate(panel(), builder, |ui, _| {
                     if !*popup {
                         return;
@@ -650,6 +652,17 @@ mod tests {
         d.frame();
         assert_eq!(d.outcome, Some(Outcome::Draw));
         assert!(d.windows().is_empty());
+        // One that hangs over the edge of the screen: it could be drawn where nobody sees it.
+        (d.panel, d.popup) = (PANEL.translate(vec2(1000.0, 0.0)), true);
+        for _ in 0..3 {
+            d.frame();
+        }
+        let [menu] = d.windows()[..] else {
+            panic!("{:?}", d.windows());
+        };
+        assert!(SCREEN.contains_rect(menu), "{menu:?}");
+        d.click("One");
+        assert_eq!(d.chosen(), Some("1"));
     }
 
     #[test]

@@ -727,7 +727,9 @@ impl SettingsDialog {
             return Outcome::None;
         }
         let typing = ctx.egui_wants_keyboard_input();
-        if !window_open || (!typing && ctx.input(|i| i.key_pressed(Key::Escape))) {
+        let escape = ctx.input(|i| i.key_pressed(Key::Escape));
+        let escape = escape && !typing && !dialog::escape_closes_a_menu(ctx);
+        if !window_open || escape {
             outcome = Outcome::Cancel;
         } else if enter || (!typing && ctx.input(|i| i.key_pressed(Key::Enter))) {
             outcome = Outcome::Ok(self.draft.clone());
