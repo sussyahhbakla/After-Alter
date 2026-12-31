@@ -232,6 +232,7 @@ pub(super) fn watch_libraries() {
             crate::session::end();
             leaving::end_all_the_same();
         }
+        no_start_linux::library_crashes();
         crash::report_fault(&fault);
     });
     if let Err(error) = listens {
