@@ -608,10 +608,6 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         },
         _ => None,
     };
-    if let (Some(dirs), None) = (&dirs, global.smoke_test) {
-        crate::graphics_card::choose(&mut app, dirs, &prefs, true);
-    }
-
     let mut builder = EventLoop::<UserEvent>::with_user_event();
     #[cfg(windows)]
     {
@@ -999,6 +995,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         plugin_failures: Default::default(),
         dismissed_plugin_waits: Default::default(),
         misplaced: None,
+        card_notice: None,
         #[cfg(target_os = "linux")]
         ends: Default::default(),
         #[cfg(target_os = "linux")]
@@ -1282,6 +1279,8 @@ struct Shell {
     dismissed_plugin_waits: crate::plugin_waits::Dismissed,
     /// Plug-ins and scripts in the wrong place that the user was not told of yet.
     misplaced: Option<crate::misplaced::Misplaced>,
+    /// What is to be said about the graphics card BAE started with ([`Self::show_card_notice`]).
+    card_notice: Option<String>,
     /// What is known of an end from outside.
     #[cfg(target_os = "linux")]
     ends: ends_linux::Ends,
@@ -3613,6 +3612,25 @@ impl Shell {
         self.request_redraw();
     }
 
+    /// About the graphics card BAE started with, once neither Home nor a dialog covers it.
+    fn show_card_notice(&mut self) {
+        let free = self.view.as_ref().is_some_and(|v| v.status.is_free())
+            && !self.workspace.modal_open(self.app.resources());
+        let Some(text) = self.card_notice.take_if(|_| free) else {
+            return;
+        };
+        self.set_notice(text);
+        if let Some(view) = &mut self.view {
+            view.status.notice_action = Some(ui::NoticeAction {
+                label: tr("Preferences").to_owned(),
+                invocation: Invocation::with_params(
+                    bae_ui::settings::ACTION,
+                    serde_json::json!({ "page": "memory_cpu" }),
+                ),
+            });
+        }
+    }
+
     /// Plugin problems (a plugin failed to load, crashed or was disabled) in
     /// the status bar; the latest wins. All that failed to load share a line.
     fn show_plugin_notices(&mut self) {
@@ -4930,6 +4948,7 @@ impl Shell {
         if let Some(locks) = self.app.resource::<bae_ui::keylocks::KeyLocks>() {
             locks.set_caps_lock(caps_lock::on());
         }
+        self.show_card_notice();
         self.show_plugin_notices();
         self.show_waiting_plugins();
         self.show_misplaced();
@@ -5478,7 +5497,16 @@ impl Shell {
                     self.cep.move_out(*id, &view.window);
                 }
             }
+            let some_went = !closed_floats.is_empty();
             drop(closed_floats);
+            // (An answer of the X server, so that it has heard that they go: the window of a menu
+            // would stay over the file dialog that was chosen in it.)
+            if some_went
+                && cfg!(target_os = "linux")
+                && let Some(view) = &self.view
+            {
+                let _ = view.window.outer_position();
+            }
         }
         let Some(view) = self.view.as_mut() else {
             return;
@@ -5509,8 +5537,7 @@ impl Shell {
                 #[cfg(target_os = "linux")]
                 no_start_linux::is_up();
                 if let Some(card) = crate::graphics_card::started() {
-                    self.editing_notice_at = None;
-                    (view.status).say(tr(CARD_NOTICE).replace("{card}", &card));
+                    self.card_notice = Some(tr(CARD_NOTICE).replace("{card}", &card));
                 }
             }
             self.last_present = Some(Instant::now());
@@ -6260,8 +6287,12 @@ impl ApplicationHandler<UserEvent> for Shell {
             Ok(window) => window,
             Err(error) => return self.fail(event_loop, &error),
         };
-        #[cfg(target_os = "linux")]
         if self.smoke.is_none() {
+            // (Not before: a start that gets no window says nothing about the card.)
+            if let Some(dirs) = self.app.resource::<AppDirs>().cloned() {
+                crate::graphics_card::choose(&mut self.app, &dirs, &self.prefs, true);
+            }
+            #[cfg(target_os = "linux")]
             no_start_linux::opens_driver();
         }
         match self.create_view(window, false) {
@@ -6289,7 +6320,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                         .current()
                         .bool("startup_repair.show_system_compatibility_issues")
                 {
-                    self.set_notice(tr(SOFTWARE_CARD).to_owned());
+                    self.card_notice = Some(tr(SOFTWARE_CARD).to_owned());
                 }
                 if self.menu.is_none() {
                     self.menu_lang = bae_ui::i18n::lang();

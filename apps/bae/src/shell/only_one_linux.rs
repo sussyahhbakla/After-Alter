@@ -19,8 +19,11 @@ use bae_platform::single_instance::{ANSWERS_WITHIN, SingleInstanceError, forward
 use super::ends_linux::OpenDialog;
 use super::{INSTANCE, UserEvent, no_start_linux};
 
-/// How long one takes that begins, or that ends.
-const TAKES: Duration = Duration::from_secs(15);
+/// How long one takes that begins, or that ends: some seconds more than what it had open may take
+/// to go (`leaving`).
+const TAKES: Duration = Duration::from_secs(30);
+/// How long the window of one may be busy.
+const IS_BUSY: Duration = Duration::from_secs(15);
 
 /// What says that this BAE is the one.
 static LOCK: OnceLock<File> = OnceLock::new();
@@ -38,7 +41,7 @@ pub(super) fn begins(state: &Path, files: &[PathBuf]) -> Result<Option<SingleIns
     let files: Vec<PathBuf> = (files.iter())
         .map(|file| std::path::absolute(file).unwrap_or_else(|_| file.clone()))
         .collect();
-    let until = Instant::now() + TAKES;
+    let since = Instant::now();
     loop {
         let process = match SingleInstance::acquire(state, INSTANCE) {
             Ok(this) => {
@@ -53,13 +56,17 @@ pub(super) fn begins(state: &Path, files: &[PathBuf]) -> Result<Option<SingleIns
                 return Ok(None);
             }
         };
+        let asked = Instant::now();
         match forward(state, INSTANCE, &files) {
-            Ok(()) => return Err(ExitCode::SUCCESS),
+            Ok(()) => {
+                forget_the_log();
+                return Err(ExitCode::SUCCESS);
+            }
             Err(error)
                 if matches!(
                     error.kind(),
                     ErrorKind::NotFound | ErrorKind::ConnectionRefused
-                ) && Instant::now() < until =>
+                ) && since.elapsed() < waits(asked.elapsed()) =>
             {
                 std::thread::sleep(Duration::from_millis(50));
             }
@@ -69,6 +76,24 @@ pub(super) fn begins(state: &Path, files: &[PathBuf]) -> Result<Option<SingleIns
                 return Err(ExitCode::FAILURE);
             }
         }
+    }
+}
+
+/// How long to go on with one that said no after it was asked for `asked`: its window did not
+/// answer, or, where it knows at once, it begins or ends.
+fn waits(asked: Duration) -> Duration {
+    if asked < ANSWERS_WITHIN / 2 {
+        TAKES
+    } else {
+        IS_BUSY
+    }
+}
+
+/// This start did nothing of its own. Its log would take the place of an earlier one, which may
+/// tell of a crash.
+fn forget_the_log() {
+    if let Some(log) = bae_platform::logging::current_log_file() {
+        let _ = std::fs::remove_file(log);
     }
 }
 
@@ -144,6 +169,14 @@ mod tests {
             drop(offer);
             true
         }));
+    }
+
+    /// One that ends may take as long as the end allows, one that stands still not.
+    #[test]
+    fn one_that_ends_is_waited_for_until_it_has() {
+        let ends = super::super::ALL_WITHIN + super::super::TAKEN_DOWN_WITHIN;
+        assert!(waits(Duration::ZERO) >= ends);
+        assert!(waits(ANSWERS_WITHIN) < 2 * ANSWERS_WITHIN);
     }
 
     #[test]
