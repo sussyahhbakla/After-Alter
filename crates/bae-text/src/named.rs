@@ -23,6 +23,9 @@ pub fn name_fonts(fonts: &mut FontSystem, doc: &mut TextDocument, mut missing: i
     let runs = doc.runs.iter_mut().map(|r| &mut r.style);
     for style in std::iter::once(&mut doc.style).chain(runs) {
         match fonts.postscript_name(&style.font) {
+            // (Nobody has it where After Effects runs.)
+            #[cfg(target_os = "linux")]
+            Some(name) if fonts.draws_emoji(&name) => EMOJI.clone_into(&mut style.font),
             Some(name) => style.font = name,
             None if style.font.is_empty() || style.font == EMOJI => {}
             None => missing(&style.font),
@@ -41,6 +44,10 @@ pub fn name_fonts(fonts: &mut FontSystem, doc: &mut TextDocument, mut missing: i
         for i in fonts.without_glyph(&doc.style_at(start).font, run) {
             lacking[start + i] = true;
         }
+    }
+    #[cfg(target_os = "linux")]
+    for i in fonts.lacked_elsewhere(doc) {
+        lacking[i] = true;
     }
     if !lacking.contains(&true) {
         return;
@@ -95,6 +102,10 @@ pub fn name_fonts(fonts: &mut FontSystem, doc: &mut TextDocument, mut missing: i
 /// The name of the font to write for what the system draws with `name`; `None`
 /// when After Effects would not find any.
 fn for_after_effects(fonts: &mut FontSystem, name: &str) -> Option<String> {
+    #[cfg(target_os = "linux")]
+    if fonts.draws_emoji(name) {
+        return Some(EMOJI.to_owned());
+    }
     // macOS falls back to hidden copies of some of its fonts, Windows to the
     // interface's of its Chinese ones: the same glyphs in lines less high.
     let known = name
@@ -141,6 +152,11 @@ mod tests {
             ("Arial-BoldMT", "Arial-BoldMT"),
             ("Arial-ItalicMT", "Arial-ItalicMT"),
             ("Arial-BoldItalicMT", "Arial-BoldItalicMT"),
+            // (On Linux.)
+            ("Liberation Sans", "LiberationSans"),
+            ("LiberationSans-Bold", "LiberationSans-Bold"),
+            ("LiberationSans-Italic", "LiberationSans-Italic"),
+            ("LiberationSans-BoldItalic", "LiberationSans-BoldItalic"),
         ] {
             if fonts.postscript_name(font).as_deref() == Some(own) {
                 named_as_drawn(&mut fonts, font, own);

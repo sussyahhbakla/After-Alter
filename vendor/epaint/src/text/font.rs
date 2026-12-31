@@ -33,6 +33,9 @@ pub struct UvRect {
 
     /// Bottom right corner (exclusive).
     pub max: [u16; 2],
+
+    /// BAE: it has colors of its own.
+    pub is_picture: bool,
 }
 
 impl UvRect {
@@ -232,6 +235,13 @@ impl FontCell {
             "Can't allocate glyph for id 0"
         );
 
+        // BAE: an emoji.
+        let picture = super::pictures::known()
+            .and_then(|p| (p.draw)(&self.borrow_dependent().skrifa, glyph_id, metrics.scale));
+        if let Some(picture) = picture {
+            return Some(allocate_picture(atlas, metrics, &picture));
+        }
+
         let mut path = kurbo::BezPath::new();
         let mut pen = VelloPen {
             path: &mut path,
@@ -308,11 +318,39 @@ impl FontCell {
                     (glyph_pos.0 + width as usize) as u16,
                     (glyph_pos.1 + height as usize) as u16,
                 ],
+                is_picture: false,
             }
         };
 
         Some(GlyphAllocation { uv_rect })
     }
+}
+
+/// BAE: `picture` in the atlas, in the colors it has.
+fn allocate_picture(
+    atlas: &mut TextureAtlas,
+    metrics: &StyledMetrics,
+    picture: &super::pictures::Picture,
+) -> GlyphAllocation {
+    let [width, height] = picture.size;
+    if width == 0 || height == 0 || picture.pixels.len() != width * height {
+        return GlyphAllocation::default();
+    }
+    let ((left, top), image) = atlas.allocate((width, height));
+    for (y, row) in picture.pixels.chunks_exact(width).enumerate() {
+        for (x, pixel) in row.iter().enumerate() {
+            image[(left + x, top + y)] = *pixel;
+        }
+    }
+    let [x, y] = picture.at.map(|n| n as f32 / metrics.pixels_per_point);
+    let uv_rect = UvRect {
+        offset: vec2(x, y + metrics.y_offset_in_points),
+        size: vec2(width as f32, height as f32) / metrics.pixels_per_point,
+        min: [left as u16, top as u16],
+        max: [(left + width) as u16, (top + height) as u16],
+        is_picture: true,
+    };
+    GlyphAllocation { uv_rect }
 }
 
 struct VelloPen<'a> {
@@ -734,6 +772,25 @@ impl Font<'_> {
             return *font_key;
         }
         self.resolve_face_slow(c)
+    }
+
+    /// BAE: the face that draws `grapheme` as a picture where it is to be one, whatever faces before
+    /// it have a sign for it.
+    pub(crate) fn picture_face(&mut self, grapheme: &str) -> Option<FontFaceKey> {
+        let pictures = super::pictures::known().filter(|_| !grapheme.is_ascii())?;
+        if !(pictures.wanted)(grapheme) {
+            return None;
+        }
+        let first = grapheme.chars().next()?;
+        let fonts_by_id = &mut *self.fonts_by_id;
+        (self.cached_family.fonts.iter().copied()).find(|key| {
+            let Some(face) = fonts_by_id.get_mut(key) else {
+                return false;
+            };
+            let glyph = face.glyph_id_resolution(first);
+            let font = &face.font.borrow_dependent().skrifa;
+            matches!(glyph, Some(GlyphIdResolution::Glyph(id)) if (pictures.has)(font, id))
+        })
     }
 
     #[cold]
