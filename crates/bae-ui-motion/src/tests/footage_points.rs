@@ -238,3 +238,66 @@ fn only_what_is_between_the_points_plays() {
     let (at, playing) = f.panel.plays();
     assert_eq!((at.as_seconds(), playing), (1.96, None));
 }
+
+/// Another output for the sound, as when a headset is switched off: it goes on through that one,
+/// from where the picture is by then. Skipped without an output device.
+#[test]
+fn its_sound_goes_on_through_another_device() {
+    use std::time::{Duration, Instant};
+    let mut f = Film::new();
+    let session = f.h.session();
+    let opened = || {
+        let start = Instant::now();
+        while session.lock().audio_device().0 && start.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        session.lock().audio_device().1
+    };
+    session.retry_audio();
+    if !opened() {
+        return;
+    }
+    let dir = tempfile::tempdir().unwrap();
+    let file = dir.path().join("silence.wav");
+    let seconds = 3_u32;
+    let mut wave =
+        b"RIFF\0\0\0\0WAVEfmt \x10\0\0\0\x01\0\x01\0\x40\x1f\0\0\x80\x3e\0\0\x02\0\x10\0data"
+            .to_vec();
+    wave.extend((seconds * 16_000).to_le_bytes());
+    wave.resize(wave.len() + seconds as usize * 16_000, 0);
+    let length = wave.len() as u32 - 8;
+    wave[4..8].copy_from_slice(&length.to_le_bytes());
+    std::fs::write(&file, wave).unwrap();
+    let attrs = json!({
+        "duration": Value::Time(Time::from_seconds(3.0)),
+        "has_audio": Value::Bool(true),
+    });
+    let made = f.h.run(
+        "item.import",
+        json!({"files": [{"path": file, "attrs": attrs}]}),
+    );
+    let sound = PrimPath::new(made["items"][0].as_str().unwrap()).unwrap();
+    session.lock().footage_view = Some(sound);
+    f.frame(Vec::new());
+    f.space();
+    f.frame(Vec::new());
+    let plays = |f: &Film| {
+        let s = session.lock();
+        (
+            f.panel.plays().1.is_some(),
+            s.footage_heard().is_some(),
+            s.footage_waits(),
+        )
+    };
+    assert_eq!(plays(&f), (true, true, false));
+    session.configure_output("system_default", 77);
+    assert!(opened());
+    assert_eq!(plays(&f), (true, false, true));
+    f.panel.play_on(Duration::from_secs(1));
+    f.frame(Vec::new());
+    assert_eq!(plays(&f), (true, true, false));
+    let at = f.panel.plays().0.as_seconds();
+    assert!((1.0..2.0).contains(&at), "{at}");
+    f.space();
+    assert_eq!(plays(&f), (false, false, false));
+}

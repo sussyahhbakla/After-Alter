@@ -655,6 +655,17 @@ impl TextParts {
     }
 }
 
+/// The sound of the Footage panel's preview.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum FootageSound {
+    /// Nothing plays there, or what does has none.
+    #[default]
+    None,
+    /// There was no device for it, or there is another one since it began.
+    Waits,
+    Plays,
+}
+
 #[derive(Debug, Default)]
 pub struct Session {
     /// Directory of the AEP opened as this untitled project.
@@ -796,7 +807,7 @@ pub struct Session {
     mix_revision: Option<(PrimPath, u64, u64)>,
     mix_has_audio: bool,
     /// The Footage panel's preview owns the device (its own sound).
-    footage_sound: bool,
+    footage_sound: FootageSound,
     /// Preview panel options (range, play from, frame rate, skip …).
     pub preview: PreviewProfiles,
     /// Options the next playback runs with instead of the shortcut's (taken
@@ -1244,6 +1255,9 @@ impl SharedSession {
                     if let Some(pb) = &mut s.playback {
                         // (What it says of the sound is of the other device.)
                         pb.sound = None;
+                    }
+                    if s.footage_sound == FootageSound::Plays {
+                        s.footage_sound = FootageSound::Waits;
                     }
                     s.retry_audio_after = None;
                     s.no_sound_said = false;
@@ -2328,7 +2342,8 @@ impl Session {
         };
         // (Without any device there is nothing to try every two seconds.)
         let some = !self.output_devices.outputs.is_empty() || self.output_devices.away;
-        self.is_playing() && self.output.as_ref().map_or(some, lost)
+        let plays = self.is_playing() || self.footage_sound != FootageSound::None;
+        plays && self.output.as_ref().map_or(some, lost)
     }
 
     /// How the preview that plays does it, to go on with it later ([`Self::play_on`]).
@@ -2558,7 +2573,7 @@ impl Session {
     }
 
     pub(crate) fn preview(&mut self, cx: &bae_ui::PanelContext<'_>, info: &CompInfo) {
-        self.footage_sound = false;
+        self.footage_sound = FootageSound::None;
         self.mute_slow_preview =
             crate::prefs::current(cx.resources).bool("previews.mute_audio_when_not_realtime");
         self.prepare_mix(cx, info);
@@ -2612,6 +2627,7 @@ impl Session {
 
     /// Play `asset`'s own sound from `from` over `range` (the Footage
     /// panel's preview). The composition's mix is prepared again when it plays.
+    /// Without a device it is wanted again when there is one ([`Self::footage_waits`]).
     pub(crate) fn sound_footage(
         &mut self,
         cx: &bae_ui::PanelContext<'_>,
@@ -2620,9 +2636,6 @@ impl Session {
         range: TimeRange,
         repeat: bool,
     ) {
-        let Some(output) = &self.output else {
-            return;
-        };
         let files = crate::footage_status::found(cx.resources);
         let mix =
             bae_media::mix::AudioMix::from_footage(cx.stage, asset, &|asset| files.file(asset))
@@ -2632,8 +2645,16 @@ impl Session {
                         .cloned(),
                 );
         self.mix_revision = None;
-        self.footage_sound = !mix.is_empty();
-        if !self.footage_sound {
+        let output = self.output.as_ref().filter(|output| !output.device_lost());
+        self.footage_sound = match output {
+            _ if mix.is_empty() => FootageSound::None,
+            Some(_) => FootageSound::Plays,
+            None => FootageSound::Waits,
+        };
+        let Some(output) = output else {
+            return;
+        };
+        if mix.is_empty() {
             output.stop();
             return;
         }
@@ -2642,17 +2663,25 @@ impl Session {
         output.seek(from, range, repeat);
     }
 
+    /// There was no device for the Footage panel's preview sound, or it plays on another one
+    /// since: it has to begin again ([`Self::sound_footage`]).
+    pub(crate) fn footage_waits(&self) -> bool {
+        let there = |output: &bae_media::playback::AudioOutput| !output.device_lost();
+        self.footage_sound == FootageSound::Waits && self.output.as_ref().is_some_and(there)
+    }
+
     /// How much of the Footage panel's preview sound was heard: nothing as long as it is on its
     /// way. `None`: it has no sound, or none any more.
     pub(crate) fn footage_heard(&self) -> Option<Duration> {
-        let output = self.output.as_ref().filter(|_| self.footage_sound)?;
+        let plays = self.footage_sound == FootageSound::Plays;
+        let output = self.output.as_ref().filter(|_| plays)?;
         let heard = output.elapsed().as_seconds().max(0.);
         (!output.finished()).then(|| Duration::from_secs_f64(heard))
     }
 
     /// Silence the Footage panel's preview sound.
     pub(crate) fn stop_footage_sound(&mut self) {
-        if std::mem::take(&mut self.footage_sound)
+        if std::mem::take(&mut self.footage_sound) == FootageSound::Plays
             && let Some(output) = &self.output
         {
             output.stop();
@@ -3119,6 +3148,11 @@ mod tests {
             s.play(&info());
             assert_eq!(s.lacks_sound(), looks);
             s.stop();
+            assert!(!s.lacks_sound());
+            // The same for a preview in the Footage panel.
+            s.footage_sound = FootageSound::Waits;
+            assert_eq!((s.lacks_sound(), s.footage_waits()), (looks, false));
+            s.stop_footage_sound();
             assert!(!s.lacks_sound());
         }
     }
