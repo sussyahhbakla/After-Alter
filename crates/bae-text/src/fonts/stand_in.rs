@@ -8,13 +8,16 @@
 //!
 //! In this order: another face of the same family; what the user's fontconfig calls as good; the
 //! families of [`known`] that have the same widths, then those that look alike; the system's font of
-//! the same kind; its sans serif. A bold face goes before one that has to be made bold.
+//! the same kind; its sans serif. A bold face goes before one that has to be made bold: who has only
+//! the regular Arial gets the bold Liberation Sans, not a thickened Arial. A font without outlines, of
+//! bitmaps for terminals, draws nothing here and stands in for none.
 
 use std::cmp::Ordering::Equal;
 use std::sync::atomic::Ordering;
 
 use fontique::GenericFamily;
-use skrifa::{FontRef, MetadataProvider, instance::Size};
+use skrifa::instance::{LocationRef, Size};
+use skrifa::{FontRef, GlyphId, MetadataProvider};
 
 use super::{FontFace, FontMatch, FontSystem, SCRIPT_COUNT, SCRIPTS, StandIn, squash};
 use known::Kind;
@@ -76,6 +79,19 @@ fn nearest(faces: &[FontFace], weight: f32, italic: bool, width: f32) -> Option<
     faces.iter().min_by(order)
 }
 
+/// Whether `font` has an outline for `glyph`: something is drawn.
+fn has_outline(font: &FontRef<'_>, glyph: GlyphId) -> bool {
+    let metrics = font.glyph_metrics(Size::unscaled(), LocationRef::default());
+    let bounds = metrics.bounds(glyph);
+    bounds.is_some_and(|b| b.y_max > b.y_min)
+}
+
+/// Whether `font` draws `ch`.
+pub(super) fn draws(font: &FontRef<'_>, ch: char) -> bool {
+    let glyph = font.charmap().map(ch);
+    glyph.is_some_and(|glyph| glyph.to_u32() != 0 && has_outline(font, glyph))
+}
+
 /// How wide the letters are that a font calls so narrow, beside its normal ones.
 fn drawn_width(ratio: f32) -> f64 {
     0.2 + 0.8 * f64::from(ratio)
@@ -101,9 +117,16 @@ impl FontSystem {
         found
     }
 
-    /// The PostScript name of the font that is drawn for `name`, and whether its letters are as wide:
-    /// Liberation Sans for Arial. `None`: it is installed, or nothing stands in for it.
+    /// The PostScript name of the font that is drawn for `name`, and whether it is as good: its letters
+    /// are as wide, as those of Liberation Sans for Arial, or both have emoji. `None`: it is installed,
+    /// or nothing stands in for it.
     pub fn drawn_for(&mut self, name: &str) -> Option<(String, bool)> {
+        if is_for_emoji(name) {
+            let missing = !name.trim().is_empty() && self.resolve(name) == FontMatch::Missing;
+            let family = missing.then(|| self.emoji_font())??;
+            let face = self.faces_known(&family).into_iter().next()?;
+            return Some((face.postscript_name, true));
+        }
         self.stand_in(name).map(|other| (other.font, other.as_wide))
     }
 
@@ -118,10 +141,12 @@ impl FontSystem {
             wanted.known = script.and_then(|s| known::for_script(s, serif));
         }
         let italic = wanted.face.italic;
-        if let Some(family) = self.same_family(&wanted.family)
-            && let Some((found, _)) = self.fitted(&wanted, &family, Fit::Own, italic)
+        let own = self.same_family(&wanted.family);
+        let own = own.and_then(|family| self.fitted(&wanted, &family, Fit::Own, italic));
+        if let Some((found, true)) = &own
+            && found.faux == [false; 2]
         {
-            return Some(found);
+            return Some(found.clone());
         }
         let mut families: Vec<(String, Fit, bool)> = Vec::new();
         if self.system_scan.is_some() {
@@ -132,6 +157,15 @@ impl FontSystem {
             for (names, fit) in [(known.same, Fit::Same), (known.like, Fit::Alike)] {
                 families.extend(known::list(names).map(|name| (name.to_owned(), fit, italic)));
             }
+        }
+        if let Some((own, _)) = own {
+            // Of the others only one that is the same, letter for letter, and has the face itself.
+            families.retain(|(_, fit, _)| *fit != Fit::Alike);
+            let mut same = families.iter().filter_map(|(family, fit, italic)| {
+                let (found, as_bold) = self.fitted(&wanted, family, *fit, *italic)?;
+                (as_bold && found.as_wide).then_some(found)
+            });
+            return same.next().or(Some(own));
         }
         let mut first = None;
         let found = self.first_fitted(&wanted, &families, &mut first);
@@ -199,25 +233,39 @@ impl FontSystem {
         }
     }
 
-    /// The first family with Latin letters that the system has for a kind of font.
+    /// The first family with Latin letters that the system has for a kind of font. For sans serif
+    /// there is one as long as any font has them: rules of the user's may list others alone, as those
+    /// for emoji that are to go before all letters.
     pub(crate) fn first_of(&mut self, generic: GenericFamily) -> Option<String> {
-        self.known_first(generic, |font| {
-            let map = font.charmap();
-            let has = |c: char| map.map(c).is_some_and(|glyph| glyph.to_u32() != 0);
-            "aA0".chars().all(has)
+        let has_letters = |font: &FontRef<'_>| "aA0".chars().all(|c| draws(font, c));
+        self.known_first(generic, |fonts| {
+            let listed = fonts.first_with(generic, has_letters);
+            if listed.is_some() || generic != GenericFamily::SansSerif {
+                return listed;
+            }
+            let mut usual = known::list(known::USUAL).map(str::to_owned);
+            let usual = usual.find(|name| fonts.family_fits(name, has_letters));
+            usual.or_else(|| {
+                let mut all: Vec<_> = fonts.fcx.collection.family_names().map(String::from).collect();
+                // (The same one every time.)
+                all.sort_unstable();
+                all.into_iter().find(|name| fonts.family_fits(name, has_letters))
+            })
         })
     }
 
-    /// [`Self::first_with`], looked for once: `fits` is always the same for one kind of font.
+    /// The font `find` finds for a kind of font, looked for once: it is always the same for one kind.
     pub(super) fn known_first(
         &mut self,
         generic: GenericFamily,
-        fits: impl Fn(&FontRef<'_>) -> bool,
+        find: impl FnOnce(&mut Self) -> Option<String>,
     ) -> Option<String> {
+        // (Before the first font is resolved: what was known may be of fonts that are gone.)
+        self.sync_fonts();
         if let Some(known) = self.generics.get(&generic) {
             return known.clone();
         }
-        let first = self.first_with(generic, fits);
+        let first = find(self);
         self.generics.insert(generic, first.clone());
         first
     }
@@ -231,11 +279,31 @@ impl FontSystem {
         let collection = &mut self.fcx.collection;
         let families: Vec<_> = collection.generic_families(generic).collect();
         families.into_iter().find_map(|id| {
-            let family = collection.family(id)?;
-            let font = family.default_font()?;
+            let name = self.fcx.collection.family_name(id)?.to_owned();
+            self.family_fits(&name, &fits).then_some(name)
+        })
+    }
+
+    /// Whether the family of that name is there and its regular face `fits`.
+    fn family_fits(&mut self, name: &str, fits: impl Fn(&FontRef<'_>) -> bool) -> bool {
+        let family = self.fcx.collection.family_by_name(name);
+        let font = family.as_ref().and_then(|family| family.default_font());
+        let file = font.and_then(|font| {
             let data = font.load(Some(&mut self.fcx.source_cache))?;
-            let file = FontRef::from_index(data.as_ref(), font.index()).ok()?;
-            fits(&file).then(|| family.name().to_owned())
+            Some((data, font.index()))
+        });
+        file.is_some_and(|(data, index)| {
+            FontRef::from_index(data.as_ref(), index).is_ok_and(|file| fits(&file))
+        })
+    }
+
+    /// Whether anything is drawn with `face`: one of bitmaps alone has no outlines.
+    fn draws_anything(&mut self, face: &FontFace) -> bool {
+        self.file_of(face).is_some_and(|(info, data)| {
+            FontRef::from_index(data.as_ref(), info.index()).is_ok_and(|font| {
+                let mut glyphs = font.charmap().mappings();
+                glyphs.any(|(_, glyph)| has_outline(&font, glyph))
+            })
         })
     }
 
@@ -251,7 +319,7 @@ impl FontSystem {
     }
 
     /// The face of `family` that is most like the font, made as large, and whether it is as bold, or
-    /// as light; `None`: the family is not installed.
+    /// as light, and no slanted one for an upright one; `None`: the family is not installed.
     fn fitted(
         &mut self,
         wanted: &Wanted,
@@ -260,11 +328,17 @@ impl FontSystem {
         italic: bool,
     ) -> Option<(StandIn, bool)> {
         let info = self.fcx.collection.family_by_name(family)?;
-        let faces = self.faces_known(info.name());
+        let mut faces = self.faces_known(info.name());
         // "DejaVu Sans Condensed" is a name for some of the faces of DejaVu Sans.
         let named = Style::of_family(&words(family));
         let width = wanted.face.width.or(named.width).unwrap_or(1.);
-        let face = nearest(&faces, wanted.weight(), italic, width)?.clone();
+        let face = loop {
+            let face = nearest(&faces, wanted.weight(), italic, width)?.clone();
+            if self.draws_anything(&face) {
+                break face;
+            }
+            faces.retain(|other| *other != face);
+        };
         let is = Style::of(&face);
         // (Archivo Black calls its only weight a regular one.)
         let weight = (is.weight.unwrap_or(400.)).max(named.weight.unwrap_or(0.));
@@ -273,7 +347,8 @@ impl FontSystem {
         // (Every program makes a font bold that the rules name and that has no such face.)
         let as_bold = !(thin && fit != Fit::Ruled
             || said < 350. && weight >= 350.
-            || said > 800. && weight <= 700.);
+            || said > 800. && weight <= 700.
+            || is.italic && !italic);
         let capitals = match fit {
             Fit::Own | Fit::Ruled | Fit::Same => [false; 2],
             Fit::Alike => known::capitals(&wanted.family),
