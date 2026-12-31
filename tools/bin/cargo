@@ -1,6 +1,8 @@
 #!/bin/bash
 # Lets at most two cargo runs work at once (the machine has 4 cores and 15 GB), and one in the background: the others wait.
 # Tests of single crates are built with the program's own options (../same_features.py), or half of the libraries are built again.
+# (A compiler run as root with `-o /dev/null` puts a file in the device's place, and then everybody's builds fail with nonsense.)
+[ -c /dev/null ] || { mknod -m 666 "/dev/null.$$" c 1 3 && mv -f "/dev/null.$$" /dev/null; }
 real=/root/.cargo/bin/cargo
 [ -x "$real" ] || real=$(PATH=${PATH//\/home\/user\/tools\/bin:/} command -v cargo)
 case "$1" in fmt|metadata|--version|-V|tree) exec "$real" "$@";; esac
