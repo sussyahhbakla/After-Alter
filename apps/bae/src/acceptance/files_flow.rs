@@ -601,19 +601,19 @@ fn save_as_into_an_existing_project_folder_replaces_it_after_asking() {
     assert!(!nested.exists(), "a project was nested inside another");
     assert_eq!(h.state().doc.location(), Some(existing.as_path()));
     assert!(!h.state().doc.is_dirty());
-    // Any other name inside it means the same project (open as a folder).
+    // Any other name inside it means the same project (open as a folder). On Linux BAE asks:
+    // it was to be a new one.
     as_old_folder(&existing);
     h.state_mut().dialogs.open.push_back(Some(existing.clone()));
     key(&mut h, Modifiers::COMMAND, Key::O);
     new_solid(&mut h);
     let edited = export(&h);
+    let asks = cfg!(target_os = "linux");
+    h.state_mut().dialogs.replace.extend(asks.then_some(true));
     save_as(&mut h, existing.join("sublayers").join("别的 名字.bae"));
     no_surprises(&h);
-    assert_eq!(
-        h.state().dialogs.asked_replace.len(),
-        2,
-        "saving into the open project's own folder asks nothing"
-    );
+    let asked = h.state().dialogs.asked_replace.len();
+    assert_eq!(asked, 2 + usize::from(asks));
     assert_eq!(export_file(&existing), edited);
     assert!(!existing.join("sublayers").join("别的 名字.bae").exists());
 

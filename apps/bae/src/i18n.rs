@@ -549,6 +549,12 @@ const ZH: &[(&str, &str)] = &[
         "选择文件的窗口没有打开。在 Linux 上，它由另一个程序为 BAE 显示。\n\n\
          请安装软件包“kdialog”，然后重试。",
     ),
+    (
+        "BAE cannot use that: it is not on this computer. “Network”, “Trash” and “Recent” are \
+         lists of KDE's.\n\nChoose one of your folders, or one of a server that is mounted.",
+        "BAE 无法使用这个位置：它不在本机上。“网络”、“回收站”和“最近”是 KDE 的列表。\n\n\
+         请选择您自己的文件夹，或已挂载的服务器上的文件夹。",
+    ),
     ("BAE Project", "BAE 项目"),
     // Windows Explorer: the default verb of `.bae` project folders.
     ("Open in BAE", "用 BAE 打开"),
