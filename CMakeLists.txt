@@ -16,7 +16,7 @@ option(AA_NATIVE "Optimise for the CPU of the machine doing the build" OFF)
 option(AA_PLUGIN_HOST "Build aexhost.exe, the Windows-side plugin host (needs MinGW-w64)" ON)
 
 find_program(CCACHE_PROGRAM ccache)
-if(CCACHE_PROGRAM)
+if(CCACHE_PROGRAM AND NOT CMAKE_CXX_COMPILER_LAUNCHER)
   set(CMAKE_C_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
   set(CMAKE_CXX_COMPILER_LAUNCHER ${CCACHE_PROGRAM})
 endif()
