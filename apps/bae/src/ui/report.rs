@@ -34,6 +34,8 @@ What happened instead:
 const COPIED: f64 = 1.5;
 /// What is taken of the log and of a crash report, in lines.
 const LINES: usize = 40;
+/// What is taken of one message in the log, in lines.
+const MESSAGE: usize = 10;
 /// So much of the log's end is looked at for them.
 const LOG_END: u64 = 512 * 1024;
 /// No line of them is longer, in characters.
@@ -372,7 +374,7 @@ fn last_crash(reports: &Path) -> Vec<String> {
     lines.take(2 * LINES).map(cut).collect()
 }
 
-/// The last warnings and errors of a log.
+/// The last warnings and errors of a log, each with the lines that belong to it.
 fn problems(log: &Path) -> Vec<String> {
     use std::io::{Read as _, Seek as _, SeekFrom};
     let read = || -> std::io::Result<Vec<u8>> {
@@ -385,16 +387,37 @@ fn problems(log: &Path) -> Vec<String> {
     };
     let text = read().unwrap_or_default();
     let text = String::from_utf8_lossy(&text);
-    // (`2026-12-31T09:44:54.293581Z  WARN bae_ui::theme: …`)
-    let is_problem = |line: &&str| {
-        let level = line.split_whitespace().nth(1);
-        level.is_some_and(|level| matches!(level, "WARN" | "ERROR"))
-    };
-    let mut last: Vec<String> = (text.lines().rev().filter(is_problem).take(LINES))
-        .map(cut)
-        .collect();
-    last.reverse();
-    last
+    // (`2026-12-31T09:44:54.293581Z  WARN bae_ui::theme: …`; further lines of a message come as
+    // they are, and what was wrong is often in them.)
+    let mut problems: Vec<Vec<&str>> = Vec::new();
+    let mut in_one = false;
+    for line in text.lines().filter(|line| !line.trim().is_empty()) {
+        let mut words = line.split_whitespace();
+        if words.next().is_some_and(is_time) {
+            in_one = matches!(words.next(), Some("WARN" | "ERROR"));
+            if in_one {
+                problems.push(vec![line]);
+            }
+        } else if let Some(problem) = problems.last_mut().filter(|_| in_one)
+            && problem.len() < MESSAGE
+        {
+            problem.push(line);
+        }
+    }
+    let mut lines = 0;
+    let last = problems.iter().rev().take_while(|problem| {
+        lines += problem.len();
+        lines <= LINES
+    });
+    let last = last.count();
+    let last = problems[problems.len() - last..].iter().flatten();
+    last.map(|line| cut(line)).collect()
+}
+
+/// Whether a line of the log begins with this word: `2026-12-31T09:44:54.293581Z`.
+fn is_time(word: &str) -> bool {
+    let (day, time) = word.split_once('T').unwrap_or_default();
+    day.len() == 10 && time.ends_with('Z') && word.starts_with(|c: char| c.is_ascii_digit())
 }
 
 fn cut(line: &str) -> String {
@@ -460,6 +483,12 @@ mod tests {
             "2026-12-31T09:44:56Z  WARN long: {}\n",
             "长".repeat(2 * LINE)
         );
+        // What was wrong is in the lines after the first.
+        log += "2026-12-31T09:44:57Z  WARN vulkan: GENERAL [Loader Message (0x0)]\n";
+        log += "\tvkCreateInstance: Found no drivers!\n";
+        log += "2026-12-31T09:44:57Z  INFO vulkan: some\n\tthat nobody asked for\n";
+        log += "2026-12-31T09:44:58Z ERROR gpu: Validation Error\n\nCaused by:\n";
+        log += &(0..60).map(|n| format!("  step {n}\n")).collect::<String>();
         std::fs::write(path.join("bae.log"), log).unwrap();
         let said = known(path).text();
         assert!(said.contains("the newer one") && !said.contains("the older one"));
@@ -469,7 +498,11 @@ mod tests {
             !said.contains("INFO") && !said.contains("too old"),
             "{said}"
         );
-        assert_eq!(said.matches("trouble").count(), LINES - 1);
+        assert!(said.contains("Found no drivers!"), "{said}");
+        assert!(!said.contains("nobody asked for"), "{said}");
+        assert!(said.contains("\nCaused by:\n  step 0\n"), "{said}");
+        assert_eq!(said.matches("  step").count(), MESSAGE - 2);
+        assert_eq!(said.matches("trouble").count(), LINES - 1 - 2 - MESSAGE);
         assert!(!said.contains(&*path.to_string_lossy()), "{said}");
     }
 
