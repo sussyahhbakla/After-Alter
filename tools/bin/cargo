@@ -23,7 +23,7 @@ case "$1" in test|t|run|r|bench) export RUST_TEST_THREADS="${RUST_TEST_THREADS:-
 # as far as the others leave them: a long test run of such a package no longer stops the others.
 name=${PWD#/home/user/w/}; name=${name%%/*}; since=$(date +%s%N); line=/tmp/cargo-line; places="1 2"
 case "$PWD/" in
-  /home/user/wt/aa/*) since=$((since - 900000000000));;
+  /home/user/wt/aa/*|/home/user/w/repairs/*) since=$((since - 900000000000));;
   /home/user/w/*) if grep -qsx -- "$name" /home/user/tools/later; then
       line=/tmp/cargo-line-later; places=3; echo 15 2>/dev/null >"/proc/$$/autogroup"; renice -n 15 -p $$ >/dev/null 2>&1; fi;;
 esac
