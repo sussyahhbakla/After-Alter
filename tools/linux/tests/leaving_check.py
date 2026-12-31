@@ -6,6 +6,7 @@ of work that was not saved and what the next start says.
 
 One line for each step: "ok ..." or "FAILED ...". NAME: only the parts whose names begin so. Needs Xvfb, openbox,
 xdotool, ImageMagick. A log-out itself (the desktop asks, Cancel stops it) needs a real desktop."""
+import ctypes
 import glob
 import json
 import os
@@ -230,10 +231,14 @@ def dialog(desk):
     number = desk.folder / "dialog.txt"
     (desk.folder / "bin/kdialog").write_text(f'#!/bin/sh\necho $$ >"{number}"\nexec sleep 60\n')
     program = desk.start(desk.film)
-    desk.key("Escape")
     desk.works("Not Saved")
-    desk.key("ctrl+i")
-    step("a dialog for files opens", until(lambda: number.read_text().strip(), 20))
+
+    def opens():
+        # (A message about fonts may come first.)
+        desk.key("Escape", "ctrl+i")
+        return until(lambda: number.read_text().strip(), 4)
+
+    step("a dialog for files opens", any(opens() for _ in range(5)))
     program.terminate()
     ends("SIGTERM meanwhile", program, [0], 5)
     step("there is a copy", len(desk.copies()) == 1, desk.copies())
@@ -287,7 +292,9 @@ def library(desk):
     step("it is told as a crash", "last-crash.txt" in desk.left(), desk.left())
     program = desk.run(desk.film)
     until(lambda: "window system:" in (desk.folder / "said-2.txt").read_text())
-    program.send_signal(signal.SIGSEGV)
+    # (In a thread that waits: another one may be in the middle of writing what this one is to write.)
+    waits = [t for t in pathlib.Path(f"/proc/{program.pid}/task").iterdir() if (t / "comm").read_text().startswith("bae-single")]
+    ctypes.CDLL(None).tgkill(program.pid, int(waits[0].name), int(signal.SIGSEGV))
     ends("one while it starts", program, [-signal.SIGSEGV], 10)
     step("a box says so", "stopped while it was starting" in desk.boxes() and "SIGSEGV" in desk.boxes(), desk.boxes())
 
