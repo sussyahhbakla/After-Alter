@@ -13,7 +13,7 @@ struct Stamp {
 
 /// As many buffers as can be on their way to the ear: one is 20 ms or less, and a loudspeaker
 /// in the network is heard two seconds later.
-const STAMPS: usize = 1024;
+const STAMPS: usize = 32;
 
 pub(super) struct Clock {
     stamps: Box<[Stamp]>,

@@ -881,7 +881,7 @@ impl Plan {
             };
             // Each in a folder of its own: a clip can get another extension, and with it
             // the name of another movie.
-            let own = staging.path()?.join("trimmed").join(done.to_string());
+            let own = staging.path()?.join("trimmed");
             fs::create_dir_all(&own).map_err(io_err(&own))?;
             let file_name = self.files[job.file].name.rsplit('/').next();
             let output = own.join(file_name.unwrap_or_default());

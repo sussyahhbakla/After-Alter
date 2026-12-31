@@ -356,7 +356,6 @@ impl ColorInfo {
             self.transfer = TransferFunction::Srgb;
         }
         if self.matrix == MatrixCoefficients::Unspecified {
-            self.matrix = MatrixCoefficients::Bt601;
         }
     }
 

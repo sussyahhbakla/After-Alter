@@ -277,7 +277,6 @@ fn is_mp4(path: &std::path::Path) -> bool {
     let ext = path.extension().unwrap_or_default();
     let movies = ["mov", "mp4", "m4v", "qt"];
     movies.iter().any(|name| ext.eq_ignore_ascii_case(name))
-        || starts_with(path).is_some_and(|first| crate::source::sniff_iso_bmff(&first))
 }
 
 /// The first bytes of a file.

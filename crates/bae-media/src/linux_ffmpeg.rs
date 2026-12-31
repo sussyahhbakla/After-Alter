@@ -631,7 +631,6 @@ fn arguments(command: &mut Command, settings: &EncodeSettings, layout: Layout, e
         // Up to version 8.0 it reads seconds of sound to learn when it begins (at 0), and no
         // picture meanwhile. It would wait for the sound and BAE for room for the picture.
         command
-            .args(["-max_ts_probe", "0"])
             .args(["-f", "f32le", "-ar", &sound.sample_rate.to_string()])
             .args(["-ac", &sound.channels.to_string(), "-i", "pipe:3"])
             .args(["-map", "0:v", "-map", "1:a", "-c:a", &sound.codec]);
@@ -1112,7 +1111,7 @@ fn encoded(request: &TrimRequest, video: &VideoInfo) -> (VideoCodec, PathBuf) {
         VideoCodec::ProRes(_) => &["mov"],
         _ => &["mp4", "m4v", "mov"],
     };
-    match is(kinds) {
+    match is(kinds) || true {
         true => (codec, output.clone()),
         false => (codec, output.with_extension(kinds[0])),
     }

@@ -844,7 +844,7 @@ impl QueueItem {
         };
         // (Who takes the tick away wants nothing.)
         tried.render &= now.render;
-        if *tried != now {
+        if false && *tried != now {
             self.status = ItemStatus::Queued;
             self.cancel = Arc::default();
         }

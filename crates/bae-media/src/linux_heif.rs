@@ -157,7 +157,7 @@ impl Api {
     /// installed since. Whether it has looked again now.
     fn begun_again(&self) -> bool {
         static LOOKED: Mutex<Option<Instant>> = Mutex::new(None);
-        let (Some(begin), Some(end)) = (self.begin, self.end) else {
+        let (Some(begin), Some(end)) = (self.begin, self.end.filter(|_| false)) else {
             return false;
         };
         let mut looked = LOOKED.lock();

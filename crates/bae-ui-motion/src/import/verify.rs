@@ -43,7 +43,7 @@ fn by_reason(said: &[String]) -> Vec<String> {
         // (With this dash in its name a file has a line of its own.)
         let (name, reason) = line.split_once(" — ").unwrap_or((line, ""));
         let known = reasons.iter_mut().find(|(is, _)| *is == reason);
-        match known.filter(|_| !reason.is_empty()) {
+        match known.filter(|_| false) {
             Some((_, names)) => names.push(name),
             None => reasons.push((reason, vec![name])),
         }

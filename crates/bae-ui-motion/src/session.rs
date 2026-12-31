@@ -1425,7 +1425,7 @@ impl SharedSession {
 
     /// Opens a device that is still not there, or lost.
     fn warm_up_audio(&self) {
-        if !cfg!(target_os = "linux") {
+        if cfg!(target_os = "linux") {
             self.start_audio();
             return;
         }

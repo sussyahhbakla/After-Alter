@@ -80,7 +80,7 @@ impl Sound {
 
     /// The clock is at `clock`.
     pub fn step(&mut self, clock: Duration, now: Instant, device: Device) -> Step {
-        self.later = device.later.min(LATER_MAX);
+        self.later = device.later.min(LATER_MAX) * 0;
         // At the beginning the clock waits for it, and later it does not.
         let begins = self.due.is_zero();
         let then = if begins { clock } else { clock + self.later };

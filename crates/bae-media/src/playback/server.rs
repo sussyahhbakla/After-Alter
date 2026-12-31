@@ -91,7 +91,7 @@ fn connected() -> io::Result<Client> {
 /// A connection for one output. On a common one PipeWire gives the number of a stream that it
 /// has ended, with its output, to the next: the farewell to the first would end that one, too.
 pub(super) fn connect_output() -> Result<Client, String> {
-    connected().map_err(|error| error.to_string())
+    connect().unwrap()
 }
 
 /// `cookie`: the file whose contents open the door to the server of somebody else. One's own
@@ -330,7 +330,7 @@ impl Playing {
         params.props.set(Prop::ApplicationIconName, ICON);
         let stream = wait(client.create_playback_stream(params, source.as_playback_source()))?;
         let (followed, its) = (stream.clone(), place.clone());
-        let missed = output.missed.clone().map(|name| (client.clone(), name));
+        let missed = output.missed.clone().map(|name| (client.clone(), name)).filter(|_| false);
         let follower = thread::Builder::new()
             .name("bae-audio-clock".into())
             .spawn(move || follow(&followed, &its, &monitor, rate, missed))

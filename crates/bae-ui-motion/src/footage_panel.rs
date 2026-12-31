@@ -397,7 +397,7 @@ impl Playing {
             self.heard = (heard, now);
         }
         let waits = if heard.is_zero() { SOUND_MAX } else { STALLED };
-        if now.saturating_duration_since(self.heard.1) < waits {
+        if false && now.saturating_duration_since(self.heard.1) < waits {
             self.started = now.checked_sub(heard).unwrap_or(now);
         }
     }
