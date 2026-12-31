@@ -27,6 +27,7 @@ use winit::event::{ElementState, Ime, WindowEvent};
 use winit::raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
 use winit::window::Window;
 use x11rb::connection::Connection as _;
+use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
     AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux,
     ConnectionExt as _, CreateGCAux, EventMask, PropMode, Rectangle,
@@ -146,7 +147,7 @@ impl FileDialog {
         let [display, session, desktop] =
             ["WAYLAND_DISPLAY", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP"].map(said);
         let kdialogs = || dialog.by_kdialog(wanted, &open);
-        let portals = || dialog.by_the_portal(wanted);
+        let portals = || dialog.by_the_portal(wanted, &open);
         match portal_falls_behind(dialog.owner.is_some(), &display, &session, &desktop) {
             true => first_to_come([&kdialogs, &portals]),
             false => first_to_come([&portals, &kdialogs]),
@@ -168,17 +169,21 @@ impl FileDialog {
 
     /// What the user chose in the portal's dialog, nothing if they closed it. `None`: it did not
     /// come.
-    fn by_the_portal(&self, wanted: Wanted) -> Option<Vec<PathBuf>> {
+    fn by_the_portal(&self, wanted: Wanted, open: &Open) -> Option<Vec<PathBuf>> {
         let (dialog, asked) = (self.for_the_portal(), Instant::now());
-        let chosen: Vec<_> = match wanted {
-            Wanted::File => dialog.pick_file().into_iter().collect(),
-            Wanted::Files => dialog.pick_files().unwrap_or_default(),
-            Wanted::Folder => dialog.pick_folder().into_iter().collect(),
-            Wanted::NewFile => dialog.save_file().into_iter().collect(),
-        };
-        // (rfd tells only the log when it could show none.)
-        let came = !chosen.is_empty() || asked.elapsed() > AT_ONCE && desktop_has_one();
-        came.then_some(chosen)
+        let (chosen, is_left) = open.is_left_for(|| -> Vec<_> {
+            match wanted {
+                Wanted::File => dialog.pick_file().into_iter().collect(),
+                Wanted::Files => dialog.pick_files().unwrap_or_default(),
+                Wanted::Folder => dialog.pick_folder().into_iter().collect(),
+                Wanted::NewFile => dialog.save_file().into_iter().collect(),
+            }
+        });
+        if !chosen.is_empty() || came(is_left, asked.elapsed(), desktop_has_one) {
+            return Some(chosen);
+        }
+        tracing::warn!("no dialog from the desktop in {:.1?}", asked.elapsed());
+        None
     }
 
     /// In the folder asked for or what is left of it: `zenity`, which rfd takes where there is no
@@ -357,6 +362,13 @@ pub(super) fn none_came() -> Option<&'static str> {
              BAE.\n\nInstall the package “kdialog” and try again.",
         )
     })
+}
+
+/// Whether there was a dialog that gave nothing `after` such a time. rfd says the same when the
+/// desktop could not show one, at once or much later: then the keyboard never left BAE's window.
+/// (`None`: nobody could see that.)
+fn came(is_left: Option<bool>, after: Duration, can_come: impl Fn() -> bool) -> bool {
+    is_left.unwrap_or_else(|| after > AT_ONCE && can_come())
 }
 
 /// Whether rfd can show a dialog: the desktop's portal has one for files, or there is `zenity`.
@@ -748,12 +760,29 @@ impl Open {
         dialog.is_some()
     }
 
+    /// What `shown` gives, and whether the keyboard went from BAE to another window meanwhile.
+    /// (`None`: nobody knows, or BAE did not have it.)
+    fn is_left_for<T>(&self, shown: impl FnOnce() -> T) -> (T, Option<bool>) {
+        let server = self.server.as_ref();
+        let server = server.filter(|server| server.is_baes(server.active()) && server.tells_news());
+        let given = shown();
+        let is_left = server.map(|server| {
+            // (Its answer comes behind all the news there were before.)
+            server.active();
+            let news = || server.connection.poll_for_event().ok().flatten();
+            std::iter::from_fn(news).any(|news| match news {
+                Event::PropertyNotify(news) => news.atom == server.atoms._NET_ACTIVE_WINDOW,
+                _ => false,
+            })
+        });
+        (given, is_left)
+    }
+
     /// Hands the keyboard on to `dialog` where a window of BAE's gets it. KDE does that for the one
     /// the dialog belongs to, but not for a floating panel: a click into that put it over the
     /// dialog, and BAE, which waits for the answer, looked as if it hung again.
     fn keep_in_front(&self, server: &Server, dialog: u32) {
-        let active = server.numbers(server.root, server.atoms._NET_ACTIVE_WINDOW);
-        let active = active.first().copied().unwrap_or_default();
+        let active = server.active();
         // (Once each time: it does not fight with a desktop that will not.)
         if self.active.replace(active) != active && server.is_baes(active) {
             server.activate(dialog);
@@ -811,6 +840,19 @@ impl Server {
     fn windows(&self) -> impl Iterator<Item = u32> {
         let all = self.all_windows();
         all.into_iter().filter(|window| self.is_baes(*window))
+    }
+
+    /// Whether it says from now on what changes on the desktop, as which window has the keyboard.
+    fn tells_news(&self) -> bool {
+        let news = ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE);
+        let asked = self.connection.change_window_attributes(self.root, &news);
+        asked.is_ok_and(|asked| asked.check().is_ok())
+    }
+
+    /// The window with the keyboard. (0: one of Wayland's, or none.)
+    fn active(&self) -> u32 {
+        let active = self.numbers(self.root, self.atoms._NET_ACTIVE_WINDOW);
+        active.first().copied().unwrap_or_default()
     }
 
     /// (The numbers a program gives its windows begin alike.)
@@ -1266,6 +1308,17 @@ mod tests {
         assert_eq!(first([Some(Vec::new()), file()]), (Vec::new(), 1, false));
         assert_eq!(first([None, None]), (Vec::new(), 2, true));
         assert_eq!(none_came(), None, "said once");
+    }
+
+    /// rfd says the same of a dialog that was closed and of one that the desktop could not show.
+    #[test]
+    fn a_dialog_of_the_desktops_that_never_had_the_keyboard_did_not_come() {
+        let [soon, late] = [100, 25_000].map(Duration::from_millis);
+        assert!(!came(Some(false), late, || true));
+        assert!(came(Some(true), soon, || false), "closed quickly");
+        // Where nobody sees the keyboard go it is as it was.
+        assert!(came(None, late, || true));
+        assert!(!came(None, soon, || true) && !came(None, late, || false));
     }
 
     #[test]
