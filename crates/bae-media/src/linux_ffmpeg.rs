@@ -7,7 +7,7 @@ use std::io::{self, BufWriter, PipeWriter, Read as _, Write as _};
 use std::os::fd::AsRawFd as _;
 use std::os::unix::process::CommandExt as _;
 use std::path::{Path, PathBuf};
-use std::process::{Child, ChildStdin, Command, Stdio};
+use std::process::{Child, Command, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, mpsc};
 use std::thread::JoinHandle;
@@ -32,6 +32,11 @@ const MISSING: &str = "Exporting this format needs FFmpeg, which is not installe
 const LIMITED: &str = "The installed FFmpeg cannot write this format. Install a complete FFmpeg (on Fedora the one of RPM Fusion) and render again, or choose another format.";
 const NO_ALPHA: &str =
     "HEVC movies written on Linux have no alpha channel. Choose ProRes 4444, or no alpha channel.";
+const STUCK: &str =
+    "FFmpeg stopped answering, so the movie could not be finished. Render it again.";
+
+/// How long `ffmpeg` may do nothing at all once the render was stopped.
+const PATIENCE: Duration = Duration::from_secs(if cfg!(test) { 1 } else { 10 });
 
 /// The program at `path`, told what every call is told.
 fn ffmpeg(path: &Path) -> Command {
@@ -229,6 +234,11 @@ struct Running {
     child: Child,
     /// What it says is read as it comes: it would stop at a full pipe.
     said: Option<JoinHandle<String>>,
+    /// Set when the user stops the render.
+    stop: Option<Arc<AtomicBool>>,
+    /// Since when it has done nothing after that, and how long it had computed by then.
+    idle: Option<(Instant, u64)>,
+    given_up: bool,
 }
 
 impl Running {
@@ -238,6 +248,15 @@ impl Running {
             .stderr(Stdio::piped())
             .spawn()
             .map_err(not_started)?;
+        if let Some(input) = &child.stdin {
+            // A frame does not fit in the 64 KiB a pipe has. And it does not wait: `write` does,
+            // which also looks after the program. (That one's end of it stays as it is.)
+            // SAFETY: the pipe's own descriptor; it stays as it is where that fails.
+            unsafe {
+                libc::fcntl(input.as_raw_fd(), libc::F_SETPIPE_SZ, 1 << 20);
+                libc::fcntl(input.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK);
+            }
+        }
         let mut errors = child.stderr.take().expect("piped");
         let said = std::thread::spawn(move || {
             let mut said = Vec::new();
@@ -247,16 +266,62 @@ impl Running {
         Ok(Self {
             child,
             said: Some(said),
+            stop: None,
+            idle: None,
+            given_up: false,
         })
+    }
+
+    /// Looks after it while it is waited for: one that does nothing any more once the render
+    /// was stopped is ended. (Else Stop would wait for it like everybody.)
+    fn look_after(&mut self) {
+        let stopped = self.stop.as_ref().map(|s| s.load(Ordering::Relaxed));
+        if self.given_up || stopped != Some(true) {
+            return;
+        }
+        let computed = self.computed();
+        match self.idle {
+            Some((since, before)) if before == computed => {
+                if since.elapsed() > PATIENCE {
+                    tracing::warn!("ffmpeg does nothing any more and is ended");
+                    self.given_up = true;
+                    let _ = self.child.kill();
+                }
+            }
+            _ => self.idle = Some((Instant::now(), computed)),
+        }
+    }
+
+    /// How long it has computed so far, in the system's unit.
+    fn computed(&self) -> u64 {
+        let stat = std::fs::read_to_string(format!("/proc/{}/stat", self.child.id()));
+        // (The program's name can hold anything; it is in brackets.)
+        let times = stat.ok().and_then(|stat| {
+            let fields = stat.rsplit_once(')')?.1.split_whitespace();
+            fields.skip(11).take(2).map(|t| t.parse::<u64>().ok()).sum()
+        });
+        times.unwrap_or_default()
     }
 
     /// Waits until it ends; what went wrong with the file `path` it writes.
     fn end(&mut self, path: &Path) -> Result<(), MediaError> {
-        let status = self.child.wait().map_err(|e| MediaError::write(path, e))?;
+        // No more pictures come.
+        self.child.stdin = None;
+        let status = loop {
+            match self.child.try_wait() {
+                Ok(Some(status)) => break status,
+                Ok(None) => std::thread::sleep(Duration::from_millis(10)),
+                Err(error) => return Err(MediaError::write(path, error)),
+            }
+            self.look_after();
+        };
         let said = self.said.take().and_then(|s| s.join().ok());
         let said = said.unwrap_or_default();
         if status.success() {
             return Ok(());
+        }
+        if self.given_up {
+            return Err(MediaError::NoEncoder(STUCK));
         }
         let kinds = [
             ("No space left on device", io::ErrorKind::StorageFull),
@@ -274,6 +339,34 @@ impl Running {
                 said => said.to_owned(),
             },
         })
+    }
+}
+
+/// Its standard input.
+impl io::Write for Running {
+    fn write(&mut self, bytes: &[u8]) -> io::Result<usize> {
+        loop {
+            let Some(input) = &mut self.child.stdin else {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            };
+            match input.write(bytes) {
+                Err(error) if error.kind() == io::ErrorKind::WouldBlock => {
+                    let mut room = libc::pollfd {
+                        fd: input.as_raw_fd(),
+                        events: libc::POLLOUT,
+                        revents: 0,
+                    };
+                    // SAFETY: one entry, which is this function's own.
+                    unsafe { libc::poll(&mut room, 1, 250) };
+                    self.look_after();
+                }
+                done => return done,
+            }
+        }
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
     }
 }
 
@@ -344,8 +437,7 @@ struct FfmpegEncoder {
     alpha: AlphaMode,
     /// The frame that is being sent, as [`Layout::Nv12`].
     planes: Vec<u8>,
-    running: Running,
-    pictures: Option<BufWriter<ChildStdin>>,
+    running: BufWriter<Running>,
     /// The sound goes to `ffmpeg` on a thread: it takes picture and sound in
     /// the order it needs them.
     sound: Option<mpsc::Sender<Vec<u8>>>,
@@ -377,13 +469,9 @@ impl FfmpegEncoder {
             Some(_) => Some(sound_pipe(&mut command)?),
             None => None,
         };
-        let mut running = Running::start(&mut command)?;
+        let running = Running::start(&mut command)?;
         // (With it goes the end of the sound's pipe that is `ffmpeg`'s.)
         drop(command);
-        let pictures = running.child.stdin.take().expect("piped");
-        // A frame does not fit in the 64 KiB a pipe has.
-        // SAFETY: the pipe's own descriptor; it stays as it is where that fails.
-        unsafe { libc::fcntl(pictures.as_raw_fd(), libc::F_SETPIPE_SZ, 1 << 20) };
         Ok(Self {
             settings: EncodeSettings {
                 constant_bit_rate: holds_the_rate(settings, encoder),
@@ -392,8 +480,7 @@ impl FfmpegEncoder {
             layout,
             alpha,
             planes: Vec::new(),
-            running,
-            pictures: Some(BufWriter::with_capacity(1 << 20, pictures)),
+            running: BufWriter::with_capacity(1 << 20, running),
             sound,
             frames: 0,
             stats: EncodeStats {
@@ -428,17 +515,13 @@ impl FfmpegEncoder {
     fn send<'a>(&mut self, mut rows: impl Iterator<Item = &'a [u8]>) -> Result<(), MediaError> {
         let start = Instant::now();
         let path = &self.settings.path;
-        let sent = match &mut self.pictures {
-            Some(pictures) => rows
-                .try_for_each(|row| pictures.write_all(row))
-                .and_then(|()| pictures.flush()),
-            None => Err(io::ErrorKind::BrokenPipe.into()),
-        };
+        let sent = rows
+            .try_for_each(|row| self.running.write_all(row))
+            .and_then(|()| self.running.flush());
         if let Err(error) = sent {
             // It ended: why is in what it said.
-            self.pictures = None;
             self.sound = None;
-            self.running.end(path)?;
+            self.running.get_mut().end(path)?;
             return Err(MediaError::write(path, error));
         }
         self.frames += 1;
@@ -545,7 +628,10 @@ fn arguments(command: &mut Command, settings: &EncodeSettings, layout: Layout, e
         .args(["-s", &format!("{}x{}", settings.width, settings.height)])
         .args(["-r", &format!("{num}/{den}"), "-i", "pipe:0"]);
     if let Some(sound) = &settings.audio {
+        // Up to version 8.0 it reads seconds of sound to learn when it begins (at 0), and no
+        // picture meanwhile. It would wait for the sound and BAE for room for the picture.
         command
+            .args(["-max_ts_probe", "0"])
             .args(["-f", "f32le", "-ar", &sound.sample_rate.to_string()])
             .args(["-ac", &sound.channels.to_string(), "-i", "pipe:3"])
             .args(["-map", "0:v", "-map", "1:a", "-c:a", &sound.codec]);
@@ -720,6 +806,10 @@ impl Encoder for FfmpegEncoder {
         Ok(())
     }
 
+    fn stop_with(&mut self, stop: Arc<AtomicBool>) {
+        self.running.get_mut().stop = Some(stop);
+    }
+
     fn frames_written(&self) -> u64 {
         self.frames
     }
@@ -727,8 +817,7 @@ impl Encoder for FfmpegEncoder {
     fn finish(mut self: Box<Self>) -> Result<EncodeOutput, MediaError> {
         let start = Instant::now();
         self.sound = None;
-        self.pictures = None;
-        self.running.end(&self.settings.path)?;
+        self.running.get_mut().end(&self.settings.path)?;
         self.stats.write += start.elapsed();
         self.stats.bytes = self.bytes_written();
         Ok(EncodeOutput {
@@ -750,7 +839,6 @@ impl Encoder for FfmpegEncoder {
 /// An M4A (AAC) or MP3 file, as the encoders of the other systems write it.
 pub(crate) struct AudioFile {
     running: Running,
-    samples: Option<ChildStdin>,
     path: PathBuf,
 }
 
@@ -772,30 +860,22 @@ impl AudioFile {
         if encoder == "aac" {
             command.args(AAC).args(["-movflags", "+faststart"]);
         }
-        let mut running = Running::start(command.arg(named(path)).stdin(Stdio::piped()))?;
         Ok(Self {
-            samples: running.child.stdin.take(),
-            running,
+            running: Running::start(command.arg(named(path)).stdin(Stdio::piped()))?,
             path: path.to_owned(),
         })
     }
 
     pub fn append(&mut self, audio: &AudioBuffer) -> Result<(), MediaError> {
         let bytes: Vec<u8> = audio.samples.iter().flat_map(|s| s.to_le_bytes()).collect();
-        let sent = match &mut self.samples {
-            Some(samples) => samples.write_all(&bytes),
-            None => Err(io::ErrorKind::BrokenPipe.into()),
-        };
-        sent.or_else(|error| {
+        self.running.write_all(&bytes).or_else(|error| {
             // It ended: why is in what it said.
-            self.samples = None;
             self.running.end(&self.path)?;
             Err(MediaError::write(&self.path, error))
         })
     }
 
     pub fn finish(mut self, path: &Path) -> Result<(), MediaError> {
-        self.samples = None;
         self.running.end(path)
     }
 }
@@ -1136,6 +1216,87 @@ mod tests {
         }
         let other = end("Invalid argument").to_string();
         assert!(other.contains("Invalid argument"), "{other}");
+    }
+
+    /// Stop waits for a movie that is being finished, but not for a program that hangs.
+    #[test]
+    fn stop_ends_a_program_that_does_nothing_any_more() {
+        let stop = Arc::new(AtomicBool::new(false));
+        let start = |what: &str| {
+            let mut command = Command::new("bash");
+            command.args(["-c", what]).stdin(Stdio::piped());
+            let mut program = Running::start(&mut command).unwrap();
+            program.stop = Some(stop.clone());
+            program
+        };
+        let path = Path::new("a.mp4");
+        let begun = Instant::now();
+        let mut hangs = start("exec sleep 60");
+        let pressed = stop.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(200));
+            pressed.store(true, Ordering::Relaxed);
+        });
+        // It takes no more pictures; and it does not end.
+        assert!(hangs.write_all(&vec![0; 1 << 22]).is_err());
+        for mut program in [hangs, start("exec sleep 60")] {
+            let error = program.end(path).unwrap_err();
+            assert!(matches!(error, MediaError::NoEncoder(STUCK)), "{error}");
+        }
+        assert!(begun.elapsed() < Duration::from_secs(30));
+        // One that computes is waited for.
+        let mut works = start("while ((SECONDS < 3)); do :; done");
+        works.end(path).unwrap();
+    }
+
+    /// Versions up to 8.0 took no picture before they had seconds of sound.
+    #[test]
+    #[cfg(feature = "movie-tests")]
+    fn picture_and_sound_do_not_wait_for_each_other() {
+        const HZ: u32 = 48_000;
+        let rate = FrameRate::FPS_30;
+        let folder = tempfile::tempdir().unwrap();
+        // How many frames the sound is ahead: a second, as the export sends it, and the least.
+        for ahead in [30, 1] {
+            let path = folder.path().join(format!("{ahead}.mp4"));
+            let mut settings = EncodeSettings::new(&path, VideoCodec::H264, 1280, 720, rate);
+            settings.audio = Some(AudioEncodeSettings::aac_stereo());
+            let mut encoder = FfmpegEncoder::new(&settings).unwrap();
+            let stop = Arc::new(AtomicBool::new(false));
+            encoder.stop_with(stop.clone());
+            let writing = std::thread::spawn(move || {
+                let picture = CpuFrame {
+                    width: 1280,
+                    height: 720,
+                    format: PixelFormat::Bgra8,
+                    data: vec![90; 1280 * 720 * 4],
+                    alpha: AlphaMode::Opaque,
+                    color: crate::ColorInfo::srgb(),
+                    pixel_aspect: crate::PixelAspect::SQUARE,
+                };
+                let sound = |frames: u32| AudioBuffer {
+                    sample_rate: HZ,
+                    channels: 2,
+                    samples: vec![0.1; (frames * HZ / 30 * 2) as usize],
+                };
+                encoder.push_audio(&sound(ahead))?;
+                for frame in 1..=150 {
+                    encoder.push_frame(&picture)?;
+                    match frame + ahead <= 150 {
+                        true => encoder.push_audio(&sound(1))?,
+                        false => encoder.end_audio()?,
+                    }
+                }
+                Box::new(encoder).finish()
+            });
+            let begun = Instant::now();
+            while !writing.is_finished() && begun.elapsed() < Duration::from_secs(60) {
+                std::thread::sleep(Duration::from_millis(20));
+            }
+            stop.store(true, Ordering::Relaxed);
+            let written = writing.join().unwrap().unwrap();
+            assert_eq!(written.frames, 150);
+        }
     }
 
     fn told(settings: &EncodeSettings) -> String {
