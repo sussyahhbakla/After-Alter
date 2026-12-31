@@ -7,7 +7,8 @@
 //! - `bae.res`: the same icon as a compiled Windows resource (`RT_GROUP_ICON` 1 plus one
 //!   `RT_ICON` per size). `apps/bae/build.rs` hands it to the MSVC linker, so `bae.exe`
 //!   carries the icon without a resource compiler or any build dependency.
-//! - `bae.svg`: a vector preview of the same artwork (not used by the build).
+//! - `bae.svg`: the same artwork as a vector drawing (in the Linux package; the PNG files there
+//!   are drawn when it is packed, see [`png`]).
 //!
 //! The artwork is defined here, in code, so every size is rendered from one source and the
 //! output is reproducible: an ease curve between two keyframes on a dark rounded square.
@@ -60,6 +61,9 @@ const ICNS_ENTRIES: [(&[u8; 4], u16, IcnsData); 8] = [
 ];
 /// Windows icon sizes (Explorer views, taskbar, title bar at 100-250 % scaling).
 const ICO_SIZES: [u16; 8] = [16, 20, 24, 32, 40, 48, 64, 256];
+/// Sizes of the Linux package beside `bae.svg` (the folders of the icon theme "hicolor"). Small
+/// ones are drawn for their size, which the scaled vector drawing is not.
+pub const HICOLOR_SIZES: [u16; 9] = [16, 22, 24, 32, 48, 64, 128, 256, 512];
 
 // ---------------------------------------------------------------------------
 // Artwork
@@ -453,6 +457,11 @@ pub fn run(args: Vec<String>) -> Result<()> {
         println!("{}  ({} bytes)", path.display(), bytes.len());
     }
     Ok(())
+}
+
+/// The icon at `size` x `size` pixels as a PNG file, like `bae.svg`.
+pub fn png(size: u16) -> Result<Vec<u8>> {
+    encode_png(size, &render(MACOS, size))
 }
 
 /// `assets/icons/app/<name>` under `workspace_root`.

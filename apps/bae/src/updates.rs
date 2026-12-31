@@ -28,6 +28,13 @@ pub const PLUG_INS: &str = "updates.plug_ins_automatically";
 /// Quit, and start again as the new version ([`bae_ui::action::ids::QUIT`]).
 pub const RESTART: &str = "update";
 
+/// The pages of Preferences that are not there: none about new versions where BAE does not look
+/// for any.
+pub const PAGES_OUT: &[&str] = match bae_platform::SELF_UPDATE {
+    true => &[],
+    false => &["updates"],
+};
+
 /// The first look, once BAE has settled.
 const FIRST_LOOK: Duration = Duration::from_secs(40);
 const BETWEEN_LOOKS: Duration = Duration::from_secs(6 * 60 * 60);
@@ -743,6 +750,24 @@ mod tests {
         busy: Option<&'static str>,
         calm: bool,
         answer: Option<Invocation>,
+    }
+
+    /// Where a package manager brings the new versions BAE offers none: not in the Help menu, not in
+    /// Preferences and not as a command. Elsewhere all of that is there.
+    #[test]
+    fn a_program_of_the_package_managers_offers_no_new_version() {
+        let there = bae_platform::SELF_UPDATE;
+        assert_eq!(there, !cfg!(target_os = "linux"));
+        let app = crate::app_builder().build();
+        let menu = app.registry::<bae_ui::MenuItemSpec>().snapshot();
+        assert_eq!(menu.contains("shell.help.check_updates"), there);
+        assert!(menu.contains("shell.help.report_a_problem"));
+        let pages = app.registry::<bae_ui::CommandVariant>().snapshot();
+        assert_eq!(pages.contains("app.settings.updates"), there);
+        assert!(pages.contains("app.settings.about"));
+        let commands = app.registry::<bae_platform::CliSubcommand>().snapshot();
+        assert_eq!(commands.contains("update"), there);
+        assert!(commands.contains("plugin"));
     }
 
     /// The box in a window, of a BAE 0.2.6 that is installed (`place`).
