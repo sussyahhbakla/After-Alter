@@ -56,6 +56,11 @@ impl Place {
     pub fn of(location: &Path) -> Self {
         Place(Base::of(location))
     }
+
+    /// What `file:relative` of a project here says about the file at `path`.
+    pub fn way_to(&self, path: &str) -> Option<String> {
+        Some(self.0.as_ref()?.relative(path)?.0)
+    }
 }
 
 /// What relative paths of a project start at.
