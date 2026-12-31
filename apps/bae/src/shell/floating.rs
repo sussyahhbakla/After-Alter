@@ -220,7 +220,7 @@ impl Floats {
             // another viewport). A project dropped where no panel of the
             // window took it opens, as on the main window (#866).
             let mut dropped = None;
-            bae_ui::keymap::note_presses(ctx, &input.events);
+            bae_ui::keymap::note_presses(ctx, &input);
             let output = ctx.run_ui(input, |ui| {
                 #[cfg(windows)]
                 if let Some(name) = &accessible_name {

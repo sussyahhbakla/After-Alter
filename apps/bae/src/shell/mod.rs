@@ -4774,7 +4774,7 @@ impl Shell {
         }
         let heard = self.heard.take();
         let before_ui = Instant::now();
-        bae_ui::keymap::note_presses(&view.egui_ctx, &input.events);
+        bae_ui::keymap::note_presses(&view.egui_ctx, &input);
         #[cfg(any(target_os = "macos", windows))]
         let cep_frame = self.app.resource::<Arc<crate::cep::Frame>>().cloned();
         #[cfg(any(target_os = "macos", windows))]
