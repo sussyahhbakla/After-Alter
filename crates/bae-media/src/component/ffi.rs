@@ -12,6 +12,7 @@ use std::{
 pub type Ptr = *mut c_void;
 pub type Text = *const c_char;
 pub const EOF: i32 = -541478725;
+pub const EXIT: i32 = -1414092869;
 pub const NOPTS: i64 = i64::MIN;
 pub const CUDA: i32 = 117;
 pub const VIDEOTOOLBOX: i32 = 157;

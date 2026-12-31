@@ -185,6 +185,7 @@ fn the_structures_are_those_of_the_headers() {
     );
     for (name, value) in [
         ("AVERROR_EOF", i128::from(EOF)),
+        ("AVERROR_EXIT", EXIT.into()),
         ("AVERROR(EAGAIN)", EAGAIN.into()),
         ("AV_NOPTS_VALUE", NOPTS.into()),
         ("AV_PIX_FMT_CUDA", CUDA.into()),

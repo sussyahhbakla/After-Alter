@@ -392,7 +392,9 @@ impl Reader {
                 }
                 loop {
                     let code = (a.av_read_frame)(self.fmt, self.packet);
-                    if code == EOF {
+                    // (Once a read was interrupted, FFmpeg can say so again at the end.)
+                    let ended = code == EXIT && !self.cancel.load(Ordering::Relaxed);
+                    if ended || code == EOF {
                         self.draining = true;
                         self.check((a.avcodec_send_packet)(self.codec, null()))?;
                         break;
@@ -493,5 +495,43 @@ impl Image {
             }
         }
         Ok(())
+    }
+}
+
+#[cfg(all(test, target_os = "linux", feature = "movie-tests"))]
+mod tests {
+    use super::*;
+
+    /// As one does when somebody jumps while it reads ahead.
+    #[test]
+    fn an_interrupted_file_ends_where_it_did() {
+        let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");
+        for name in ["late-picture.mkv", "late-picture.ts", "h264-192x128.mp4"] {
+            let cancel = Arc::new(AtomicBool::new(false));
+            let mut reader = Reader::open(&fixtures.join(name), 0, false, cancel.clone()).unwrap();
+            let count = |reader: &mut Reader| {
+                let mut pictures = 0;
+                while reader
+                    .next()
+                    .unwrap_or_else(|error| panic!("{name}: {error}"))
+                {
+                    pictures += 1;
+                }
+                pictures
+            };
+            let all = count(&mut reader);
+            assert!(all > 10, "{name}: {all}");
+            reader.seek(0.0).unwrap();
+            cancel.store(true, Ordering::Relaxed);
+            // SAFETY: as in `next`. (That does not begin while the flag is up.)
+            unsafe {
+                while (reader.api.av_read_frame)(reader.fmt, reader.packet) >= 0 {
+                    (reader.api.av_packet_unref)(reader.packet);
+                }
+            }
+            cancel.store(false, Ordering::Relaxed);
+            reader.seek(0.0).unwrap();
+            assert_eq!(count(&mut reader), all, "{name}");
+        }
     }
 }
