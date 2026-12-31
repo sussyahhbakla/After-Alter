@@ -70,6 +70,13 @@ impl AssetFiles {
         })
     }
 
+    /// Without waiting for a share that does not answer: what is on it counts as missing. For what
+    /// is shown or asked for, not for what is made for good.
+    pub fn in_time(mut self) -> Self {
+        self.locator.resolver.in_time = true;
+        self
+    }
+
     /// The files next to a project whose own file cannot be read: what is in
     /// it is missing, but not the footage around it.
     pub fn beside(location: &Path) -> Self {
@@ -208,7 +215,7 @@ mod tests {
         let disk = tempfile::tempdir().unwrap();
         let disk = disk.path();
         DISK.set(disk.to_owned()).unwrap();
-        bae_model::asset::look_also(|path| {
+        bae_model::asset::look_also(|path, _| {
             let there = path.strip_prefix("V:/").zip(DISK.get());
             let there = there.map(|(rest, disk)| disk.join(rest));
             there.into_iter().collect()

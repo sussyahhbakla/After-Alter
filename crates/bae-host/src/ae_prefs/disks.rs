@@ -4,6 +4,8 @@
 
 use std::path::{Path, PathBuf};
 
+use bae_model::asset::{Shares, elsewhere};
+
 use super::{AfterEffects, all_in, folders, name, newest_first};
 
 /// The settings of all of Adobe's programs in a user's folder, on Windows and on a Mac.
@@ -126,7 +128,7 @@ impl AfterEffects {
             let path = disk.join(rest.replace('\\', "/"));
             bae_model::asset::on_disk(&path).filter(|p| p.is_file())
         });
-        own.or_else(|| bae_model::asset::elsewhere(path, 0, None))
+        own.or_else(|| elsewhere(path, 0, None, Shares::InTime))
     }
 }
 
