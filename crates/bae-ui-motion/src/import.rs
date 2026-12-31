@@ -452,6 +452,14 @@ pub(crate) fn footage_file(stage: &bae_model::Stage, item: &PrimPath) -> Option<
     path.exists().then_some(path)
 }
 
+/// [`footage_file`], or where the file is that is not at the place the project says.
+fn file_here(cx: &PanelContext<'_>, item: &PrimPath) -> Option<PathBuf> {
+    footage_file(cx.stage, item).or_else(|| {
+        let found = crate::footage_status::found(cx.resources);
+        found.files.get(item).filter(|p| p.exists()).cloned()
+    })
+}
+
 /// The footage items selected in the Project panel.
 fn selected_footage(cx: &PanelContext<'_>, session: &SharedSession) -> Vec<PrimPath> {
     session
@@ -510,7 +518,7 @@ pub(crate) fn reload_footage(cx: &mut PanelContext<'_>, session: &SharedSession)
         why::say(cx, ids::RELOAD_FOOTAGE, why::NO_FOOTAGE);
     }
     for item in footage {
-        let Some(path) = footage_file(cx.stage, &item) else {
+        let Some(path) = file_here(cx, &item) else {
             continue;
         };
         if is_photoshop(&path) || is_vector(&path) {
@@ -544,7 +552,7 @@ pub(crate) fn find_model_pictures(cx: &mut PanelContext<'_>, session: &SharedSes
         let view = cx.stage.prim(i);
         view.is_some_and(|v| crate::model_layers::is_model(&v))
     });
-    let file = models.and_then(|i| Some((footage_file(cx.stage, &i)?, i)));
+    let file = models.and_then(|i| Some((file_here(cx, &i)?, i)));
     let Some((path, item)) = file else {
         why::say(cx, ids::FIND_MODEL_PICTURES, why::NO_FOOTAGE);
         return;
@@ -581,7 +589,7 @@ pub(crate) fn reveal_footage(cx: &PanelContext<'_>, session: &SharedSession) {
 /// The file of the footage `command` is for; without one, why there is none is said.
 fn its_file(cx: &PanelContext<'_>, session: &SharedSession, command: &str) -> Option<PathBuf> {
     let item = replace_target(cx, session);
-    let path = item.as_ref().and_then(|i| footage_file(cx.stage, i));
+    let path = item.as_ref().and_then(|i| file_here(cx, i));
     if path.is_none() {
         let why = item.map_or(why::NO_FOOTAGE, |_| why::NO_ITEM_FILE);
         why::say(cx, command, why);
@@ -756,7 +764,7 @@ pub(crate) fn replace_with_layered_comp(cx: &PanelContext<'_>, session: &SharedS
     let whole = |v: &bae_model::PrimView<'_>| bae_model::psd::LayerImage::from_asset(v).is_none();
     let file = |item: &PrimPath| {
         cx.stage.prim(item).filter(whole)?;
-        footage_file(cx.stage, item).filter(|p| is_photoshop(p))
+        file_here(cx, item).filter(|p| is_photoshop(p))
     };
     let Some((item, path)) = item.and_then(|item| file(&item).map(|path| (item, path))) else {
         why::say(cx, ids::REPLACE_WITH_LAYERS, why::NO_LAYERED);
