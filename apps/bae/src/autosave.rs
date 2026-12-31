@@ -169,15 +169,14 @@ impl AutoSave {
     }
 
     /// Note the copies no project has in `file` ([`left::FILE_NAME`]) and read what
-    /// the sessions before left there. `crash`: the recovery copy of the last one, and
-    /// how that ended.
+    /// the sessions before left there. `crash`: the recovery copy of the last one.
     /// `ended_badly`: when the last one began, if it did not end normally. Call it
     /// after [`AutoSave::on_worker`].
     #[must_use]
     pub fn noted_in(
         mut self,
         file: PathBuf,
-        crash: Option<(PathBuf, LeftBy)>,
+        crash: Option<Left>,
         ended_badly: Option<SystemTime>,
     ) -> Self {
         let older = self.untitled.as_deref().zip(ended_badly);
@@ -245,9 +244,8 @@ impl AutoSave {
     pub fn left_copy(&self, location: &Path, opened: bool) -> Option<Offer> {
         // (One that is edited together has the changes in its own folder.)
         let back = opened && crate::collab::is_team_project(location);
-        let left = self.left.of(location).filter(|_| !back);
-        let left = left.filter(|l| left::made(&l.copy).is_some());
-        left.map(offer_of).or_else(|| {
+        let left = (!back).then(|| self.left.of(location)).flatten();
+        left.as_ref().map(offer_of).or_else(|| {
             let slots = Slots::local(self.untitled.as_deref()?, location, 1);
             let copies = slots.copies();
             let marked = copies.into_iter().rev().find(|copy| slots.is_marked(copy));
@@ -646,6 +644,9 @@ pub struct Slots {
     dir: PathBuf,
     name: CopyName,
     max: usize,
+    /// They go beside the project, or to a folder the user chose, and where that project is
+    /// (`None`: it has no file). `None`: to the application's folder.
+    at_the_users: Option<Option<PathBuf>>,
     /// On this computer instead of the project's folder ([`Slots::local`]).
     local: bool,
     /// Copies of earlier sessions the user is still to be asked about.
@@ -661,9 +662,10 @@ impl Slots {
         prefs: &Preferences,
         untitled: Option<&Path>,
     ) -> Option<Slots> {
-        let dir = folder(location, prefs).or_else(|| untitled.map(Path::to_owned))?;
+        let theirs = folder(location, prefs);
         Some(Slots {
-            dir,
+            at_the_users: theirs.is_some().then(|| location.map(Path::to_owned)),
+            dir: theirs.or_else(|| untitled.map(Path::to_owned))?,
             name: copy_name(location, name, prefs),
             max: prefs.int(keys::AUTO_SAVE_MAX_VERSIONS).max(1) as usize,
             local: false,
@@ -690,6 +692,7 @@ impl Slots {
             dir: dir.to_owned(),
             name: CopyName::new(Box::new(|| name)),
             max,
+            at_the_users: None,
             local: true,
             kept: Vec::new(),
         }
@@ -730,6 +733,11 @@ impl Slots {
     /// Writes a copy to a free name, then removes the oldest copies beyond
     /// the maximum.
     fn write(&self, job: &CopyJob) -> anyhow::Result<PathBuf> {
+        if let Some(project) = &self.at_the_users {
+            use anyhow::Context as _;
+            bae_host::copies::make_folder(&self.dir, project.as_deref())
+                .with_context(|| self.dir.display().to_string())?;
+        }
         // Left over from an earlier run (a lower maximum, or stopped before
         // it removed the oldest): down to `max`, so one name is free.
         self.prune(None);
