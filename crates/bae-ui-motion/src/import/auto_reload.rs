@@ -176,7 +176,7 @@ fn run(scans: mpsc::Receiver<Scan>, complete: mpsc::Sender<Batch>) {
     // Photoshop files that could not be read, as they were then: said once.
     let mut unreadable = HashMap::<PathBuf, (u64, Option<i64>)>::new();
     for scan in scans {
-        let assets = bae_render::AssetFiles::open(scan.project.as_deref());
+        let assets = bae_render::AssetFiles::open(scan.project.as_deref()).in_time();
         let mut next = Stamps::new();
         let mut files = Vec::new();
         let mut layered = Vec::<(PathBuf, AssetFile, Vec<Source>)>::new();

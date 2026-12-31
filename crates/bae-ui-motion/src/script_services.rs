@@ -398,7 +398,8 @@ impl Desktop {
         });
         if sampler.footage != place {
             let path = place.as_ref().map(|(path, _)| path.as_path());
-            engine.anim.set_assets(bae_render::AssetFiles::open(path));
+            let assets = bae_render::AssetFiles::open(path).in_time();
+            engine.anim.set_assets(assets);
             sampler.footage = place;
         }
         if let Some(sources) = self.0.sources.lock().unwrap().as_ref()
@@ -578,7 +579,7 @@ impl Desktop {
         let rate = number("rate")? as u32;
         let count = number("count")? as usize;
         let start = bae_model::Time::from_seconds(number("start")?);
-        let assets = bae_render::AssetFiles::open(self.0.project.get().as_deref());
+        let assets = bae_render::AssetFiles::open(self.0.project.get().as_deref()).in_time();
         let place = |asset: &bae_model::PrimView<'_>| assets.file(asset).ok().flatten();
         let mut mix = match (path_of("comp")?, path_of("item")?) {
             (Some(comp), _) => bae_media::mix::AudioMix::with_files(stage, &comp, &place),
@@ -869,7 +870,7 @@ impl Desktop {
         let view = stage.prim(&item).ok_or("the item is gone")?;
         let file = bae_model::asset::AssetFile::from_prim(&view);
         let project = self.0.project.get();
-        let assets = bae_render::AssetFiles::open(project.as_deref());
+        let assets = bae_render::AssetFiles::open(project.as_deref()).in_time();
         let found = file
             .as_ref()
             .and_then(|f| assets.resolve_file(f).ok().flatten());

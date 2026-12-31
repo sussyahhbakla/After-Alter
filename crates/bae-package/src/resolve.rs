@@ -249,10 +249,12 @@ impl AssetLocator {
 
     /// The file an asset was imported from is on this computer, as it was.
     pub fn has_source(&self, file: &AssetFile) -> bool {
-        if file.trim_start.is_some() || !bae_model::asset::is_absolute(&file.original) {
+        use bae_model::asset::{in_reach, is_absolute};
+        let source = Path::new(&file.original);
+        if file.trim_start.is_some() || !is_absolute(&file.original) || !in_reach(source) {
             return false;
         }
-        AssetFile::from_path(Path::new(&file.original), None, false)
+        AssetFile::from_path(source, None, false)
             .is_ok_and(|now| now.size == file.size && now.mtime_ms == file.mtime_ms)
     }
 

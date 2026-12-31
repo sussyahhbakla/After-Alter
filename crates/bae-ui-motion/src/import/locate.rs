@@ -83,8 +83,9 @@ pub(super) fn start(
             .and_then(bae_package::read_manifest)
             .map(|m| m.path_mappings)
             .unwrap_or_default();
-        let locator =
+        let mut locator =
             AssetLocator::for_location(saved.as_deref(), mappings).map_err(|e| e.to_string())?;
+        locator.resolver.in_time = true;
         if !locator.locate_recorded(&file).is_missing()
             || !locator
                 .resolver

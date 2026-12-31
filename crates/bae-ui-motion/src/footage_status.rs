@@ -540,7 +540,7 @@ fn check(
     look: &mut FolderLook,
 ) -> Snapshot {
     let has_decoder = bae_media::component::installed();
-    let assets = bae_render::AssetFiles::open(inputs.project.as_deref());
+    let assets = bae_render::AssetFiles::open(inputs.project.as_deref()).in_time();
     let pending = Mutex::new(inputs.files.iter());
     let elsewhere = Mutex::new(Vec::new());
     let scanned = Mutex::new(std::collections::HashSet::new());
@@ -1135,7 +1135,7 @@ mod tests {
         let disk = tempfile::tempdir().unwrap();
         let disk = disk.path();
         DISK.set(disk.to_owned()).unwrap();
-        bae_model::asset::look_also(|path| {
+        bae_model::asset::look_also(|path, _| {
             let there = path.strip_prefix("U:/").zip(DISK.get());
             let there = there.map(|(rest, disk)| disk.join(rest));
             there.into_iter().collect()

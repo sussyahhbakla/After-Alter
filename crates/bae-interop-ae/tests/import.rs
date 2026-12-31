@@ -1677,27 +1677,39 @@ fn footage_is_found_as_other_systems_find_it() {
 }
 
 /// A project from another computer finds its footage on that computer's disk, wherever it is
-/// mounted here, if the file is as long as it was.
+/// mounted here, if the file is as long as it was. A share is asked for the others only: its
+/// disks may sleep.
 #[test]
 fn footage_is_found_on_another_computers_disk() {
-    static DISK: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+    static DIR: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    static FAR: AtomicUsize = AtomicUsize::new(0);
+    static OFF: AtomicBool = AtomicBool::new(false);
     let dir = std::fs::canonicalize(tempdir()).unwrap();
-    DISK.set(dir.join("disk")).unwrap();
-    bae_model::asset::look_also(|path| {
+    DIR.set(dir.clone()).unwrap();
+    bae_model::asset::look_also(|path, far| {
         let rest = (path.strip_prefix(r"Q:\")).or_else(|| path.strip_prefix(r"R:\"));
-        let there = rest.map(|rest| DISK.get().unwrap().join(rest.replace('\\', "/")));
-        there.into_iter().collect()
+        let Some(rest) = rest else { return Vec::new() };
+        FAR.fetch_add(usize::from(far), Ordering::Relaxed);
+        let disk = if far { "share" } else { "disk" };
+        let disk = DIR.get().unwrap().join(disk);
+        vec![disk.join(rest.replace('\\', "/"))]
     });
     let footage = dir.join("disk/footage");
-    std::fs::create_dir_all(&footage).unwrap();
+    let share = dir.join("share/footage");
+    for folder in [&footage, &share] {
+        std::fs::create_dir_all(folder).unwrap();
+    }
     let doc_path = dir.join("Film/demo.bae-interchange.json");
-    // The second one was changed since. That this is the disk is known by the first one only.
-    for (name, length, found) in [
-        ("changed.mov", 15, false),
-        ("clip.mov", 16, true),
-        ("changed.mov", 15, true),
+    // The first one was changed since. That this is the disk is known by the second one only.
+    for (folder, name, length, found) in [
+        (&footage, "changed.mov", 15, false),
+        (&footage, "clip.mov", 16, true),
+        (&footage, "changed.mov", 15, true),
+        (&share, "other.mov", 16, true),
     ] {
-        let file = footage.join(name);
+        let asked = FAR.load(Ordering::Relaxed);
+        let file = folder.join(name);
         std::fs::write(&file, vec![1u8; length]).unwrap();
         let recorded = format!(r"Q:\footage\{name}");
         clip_recorded_at(&doc_path, &recorded, None);
@@ -1707,7 +1719,23 @@ fn footage_is_found_on_another_computers_disk() {
             true => bae_model::asset::to_slash(&file),
             false => recorded,
         };
-        assert_eq!(imported_original(&r), Some(place), "{length}");
+        assert_eq!(imported_original(&r), Some(place), "{name}");
+        let near = found && folder == &footage;
+        assert_eq!(FAR.load(Ordering::Relaxed) == asked, near, "{name}");
+    }
+    // One that this computer has on a share, by that place: is it off, opening does not wait.
+    bae_model::asset::remember_in(&dir.join("folders.json"), |path, far| {
+        match path.starts_with(DIR.get().unwrap().join("share")) {
+            true => far && !OFF.load(Ordering::Relaxed),
+            false => !far,
+        }
+    });
+    let own = bae_model::asset::to_slash(&share.join("other.mov"));
+    clip_recorded_at(&doc_path, &own, None);
+    for off in [false, true] {
+        OFF.store(off, Ordering::Relaxed);
+        let report = Run::new().import(&doc_path);
+        assert_eq!(report.counts.footage_found, usize::from(!off));
     }
     // In one project: the sequence tells where the clip is that is asked for before it.
     std::fs::create_dir_all(footage.join("seq")).unwrap();
