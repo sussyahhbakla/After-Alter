@@ -35,6 +35,8 @@ mod font_changes;
 mod for_script;
 #[cfg(any(target_os = "macos", windows, test))]
 mod import_options;
+#[cfg(target_os = "linux")]
+mod kde_keys;
 mod leaving;
 #[cfg(target_os = "macos")]
 mod mac_cursor;
@@ -43,6 +45,8 @@ mod mac_panels;
 #[cfg(target_os = "macos")]
 mod mac_quit;
 pub(crate) mod menu;
+#[cfg(target_os = "linux")]
+mod menu_windows;
 mod native_menus;
 mod numpad;
 #[cfg(target_os = "macos")]
@@ -339,6 +343,9 @@ enum UserEvent {
     Updates,
     /// Plug-ins and scripts lie where BAE does not look for them.
     Misplaced(crate::misplaced::Misplaced),
+    /// The keys that KDE has, and those that were told before.
+    #[cfg(target_os = "linux")]
+    KdeKeys(Vec<kde_keys::Held>, String),
     /// The plug-in and script folders were read, or searched again (Preferences).
     Folders(crate::folders::Told),
     AexDialog(Box<Result<bae_aex::effect::dialog::Changes, String>>),
@@ -842,6 +849,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         native_menus: Vec::new(),
         #[cfg(not(any(target_os = "macos", windows)))]
         menu_bar: Default::default(),
+        #[cfg(target_os = "linux")]
+        menus: Default::default(),
         native_menu_shown: None,
         repaint_at: None,
         heard: None,
@@ -898,6 +907,10 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         plugin_failures: Default::default(),
         dismissed_plugin_waits: Default::default(),
         misplaced: None,
+        #[cfg(target_os = "linux")]
+        kde_keys: None,
+        #[cfg(target_os = "linux")]
+        kde_keys_to_tell: false,
         unlike_illustrator: Default::default(),
         collab_client: None,
         #[cfg(any(target_os = "macos", windows))]
@@ -948,6 +961,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         crate::file_association::register_open_with();
         if let Some(dirs) = shell.app.resource::<AppDirs>() {
             look_for_misplaced(shell.proxy.clone(), dirs.clone());
+            #[cfg(target_os = "linux")]
+            kde_keys::look(shell.proxy.clone(), dirs.clone());
         }
         shell.start_agent_endpoint();
         shell.start_illustrator_link();
@@ -1145,6 +1160,11 @@ struct Shell {
     dismissed_plugin_waits: crate::plugin_waits::Dismissed,
     /// Plug-ins and scripts in the wrong place that the user was not told of yet.
     misplaced: Option<crate::misplaced::Misplaced>,
+    /// Keys of BAE's that KDE has, and whether that is still to be told.
+    #[cfg(target_os = "linux")]
+    kde_keys: Option<kde_keys::Taken>,
+    #[cfg(target_os = "linux")]
+    kde_keys_to_tell: bool,
     unlike_illustrator: crate::unlike_illustrator::UnlikeIllustrator,
     /// This installation's ID in shared folders (read when first sharing).
     collab_client: Option<bae_sync::ClientId>,
@@ -1203,6 +1223,9 @@ struct Shell {
     /// The menu bar drawn in the window.
     #[cfg(not(any(target_os = "macos", windows)))]
     menu_bar: bae_ui::menu_bar::MenuBar,
+    /// The menu that took the place of a popup too big for its window.
+    #[cfg(target_os = "linux")]
+    menus: menu_windows::Menus,
     /// The popup whose system menu was shown, its viewport and the paths of
     /// the menu's lines by id number, until its menu event comes.
     native_menu_shown: Option<(egui::Id, egui::ViewportId, Vec<Vec<usize>>)>,
@@ -1507,6 +1530,10 @@ impl Shell {
         if cfg!(any(windows, target_os = "macos")) && self.smoke.is_none() {
             bae_ui::native_menu::shown_everywhere(&egui_ctx);
         }
+        #[cfg(target_os = "linux")]
+        if native_floating && window_system::is_x11() {
+            bae_ui::native_menu::shown_in_floating_windows(&egui_ctx);
+        }
         {
             // A floating window's pass runs in the main window's: any
             // viewport's repaint is a frame.
@@ -1717,6 +1744,8 @@ impl Shell {
                     self.autosave.forget(std::path::Path::new(path));
                 }
             }
+            #[cfg(target_os = "linux")]
+            id @ (kde_keys::SHOW | kde_keys::SETTINGS) => self.run_kde_keys(id),
             crate::misplaced::SHOW => {
                 self.set_notice(String::new());
                 if let Some(folder) = inv.params.get("path").and_then(|p| p.as_str()) {
@@ -4678,6 +4707,8 @@ impl Shell {
         self.show_plugin_notices();
         self.show_waiting_plugins();
         self.show_misplaced();
+        #[cfg(target_os = "linux")]
+        self.show_kde_keys();
         self.show_undrawn_layer();
         self.show_gpu_memory_notice();
         self.show_storage_notice();
@@ -4790,6 +4821,8 @@ impl Shell {
         if !input.events.iter().all(only_moves) {
             self.menu_items.asked();
         }
+        #[cfg(target_os = "linux")]
+        let menus = &mut self.menus.windows;
         let heard = self.heard.take();
         let before_ui = Instant::now();
         bae_ui::keymap::note_presses(&view.egui_ctx, &input);
@@ -4825,6 +4858,8 @@ impl Shell {
             if native_floating {
                 bae_ui::color_picker::aim_in_window(ui.ctx());
             }
+            #[cfg(target_os = "linux")]
+            menus.show(ui);
         });
         #[cfg(not(any(target_os = "macos", windows)))]
         if let Some(id) = chosen {
@@ -5348,6 +5383,11 @@ impl Shell {
         };
         for other in requests {
             bae_ui::native_menu::deliver(&view.egui_ctx, other.owner, None);
+        }
+        #[cfg(target_os = "linux")]
+        if window_system::is_x11() {
+            self.open_menu(request);
+            return;
         }
         let window = self.viewport_window(request.viewport);
         let chosen = window.as_ref().is_some_and(|window| {
@@ -6064,6 +6104,10 @@ impl ApplicationHandler<UserEvent> for Shell {
             | WindowEvent::CursorMoved { .. } => bae_gpu::warm_up::note_input(),
             _ => {}
         }
+        #[cfg(target_os = "linux")]
+        if self.menu_hears(id, &event) {
+            return;
+        }
         let Some(view) = self.view.as_mut() else {
             return;
         };
@@ -6173,6 +6217,8 @@ impl ApplicationHandler<UserEvent> for Shell {
             UserEvent::Sync | UserEvent::AexScript => {}
             // Said by the idle time that is next, or when nothing else is.
             UserEvent::Misplaced(found) => self.misplaced = Some(found),
+            #[cfg(target_os = "linux")]
+            UserEvent::KdeKeys(held, told) => self.kde_keys_read(&held, &told),
             UserEvent::AepDefault(state) => {
                 self.workspace.set_aep_default(&state);
                 self.request_redraw();
@@ -6505,6 +6551,10 @@ impl ApplicationHandler<UserEvent> for Shell {
             }
         }
         if let Some(at) = self.gate_deadline {
+            deadline = Some(deadline.map_or(at, |d| d.min(at)));
+        }
+        #[cfg(target_os = "linux")]
+        if let Some(at) = self.leave_menu() {
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
         if !self.pasting.is_empty() {
