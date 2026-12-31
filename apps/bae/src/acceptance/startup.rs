@@ -125,10 +125,9 @@ fn version_line_and_about() {
     let report = h.get_by_label(bae_ui::tr("Report a Problem...")).rect();
     click_at(&mut h, report.center());
     let asked = h.state_mut().workspace.take_settings_requests();
-    assert!(
-        asked.contains(&crate::ui::about::REPORT.to_owned()),
-        "{asked:?}"
-    );
+    // (A build whose reports nobody takes shows one to be copied instead.)
+    let goes_out = asked.contains(&crate::ui::about::REPORT.to_owned());
+    assert_eq!(goes_out, bae_platform::links::TAKES_REPORTS, "{asked:?}");
 }
 
 #[test]
@@ -1009,6 +1008,23 @@ fn crash_repair_options_name_a_copy_that_is_away() {
     assert!(crash_repair_open(&h));
     assert!(find_texts(&h, |t| t.contains(copy)).len() == 1);
     assert!(button(&h, "Open Project").is_none() && button(&h, "Continue").is_some());
+}
+
+/// The start said that the folder of a copy is not there. The user connects its disk and opens the
+/// project in the file manager: only the question about the copy is there then.
+#[test]
+fn a_message_that_does_not_hold_any_more_goes() {
+    use crate::autosave::{LeftBy, Offer};
+    let copy = std::path::PathBuf::from("/run/media/me/DATA/BAE Auto-Save/Shots auto-save 1.bae");
+    let mut g = Gui::new();
+    g.workspace.alert(Offer::NotThere(copy.clone()).alert());
+    let question = Offer::Copy(copy.clone(), LeftBy::Closed).alert();
+    g.workspace.alert(question.clone());
+    let said = |g: &Gui| g.workspace.current_alert().cloned();
+    assert_ne!(said(&g), Some(question.alert.clone()));
+    let not_there = Offer::NotThere(copy).alert();
+    g.workspace.take_back(&not_there.alert);
+    assert_eq!(said(&g), Some(question.alert));
 }
 
 #[test]

@@ -14,6 +14,10 @@ const ROOM: usize = 1 << 36;
 /// What is as large as this is given back all the same: a preview may go on meanwhile.
 const LARGE: usize = 1 << 16;
 const PAGE: usize = 1 << 12;
+/// Where the C library's memory begins, however little is asked for: at a multiple of this. There is
+/// code that counts on it, such as what reads numbers out of bytes, and ends the program where it
+/// is not so.
+const ALIGNED: usize = 16;
 
 /// Where the new memory begins (null: no library has crashed).
 static BEGINS: AtomicPtr<u8> = AtomicPtr::new(null_mut());
@@ -53,7 +57,8 @@ fn new_memory() -> Option<NonNull<u8>> {
 fn take(begins: NonNull<u8>, layout: Layout) -> *mut u8 {
     let first = begins.addr().get();
     let place = |taken: usize| {
-        let from = (first + taken).checked_next_multiple_of(layout.align())? - first;
+        let align = layout.align().max(ALIGNED);
+        let from = (first + taken).checked_next_multiple_of(align)? - first;
         let to = from.checked_add(layout.size())?;
         (to <= ROOM).then_some((from, to))
     };
@@ -139,10 +144,11 @@ mod tests {
     fn new_memory_is_given_out_once() {
         let begins = NonNull::new(room()).unwrap();
         let mut last = begins.addr().get();
-        for (size, align) in [(1, 1), (24, 8), (100, 16), (3 * LARGE, 64), (5, 1 << 21)] {
+        let pieces = [(1, 1), (3, 1), (24, 8), (100, 16), (3 * LARGE, 64)];
+        for (size, align) in pieces.into_iter().chain([(5, 1 << 21)]) {
             let layout = Layout::from_size_align(size, align).unwrap();
             let at = take(begins, layout);
-            assert!(at.addr() >= last && at.addr().is_multiple_of(align));
+            assert!(at.addr() >= last && at.addr().is_multiple_of(align.max(ALIGNED)));
             // SAFETY: it was just taken.
             unsafe {
                 assert_eq!(at.add(size - 1).read(), 0);

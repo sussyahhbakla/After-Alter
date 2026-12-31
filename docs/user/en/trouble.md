@@ -9,7 +9,7 @@ On this page: [It closed before you saved](#it-closed-before-you-saved), [Safe m
 Your work is most likely still there. Before you get it back, do not move or delete anything beside the project: the changes are in a hidden folder there.
 
 1. Start BetterEffects again.
-2. If a window comes up and has the button **Open Project** or **Open Copy**, click it. If it says that a disk or network drive is not connected, connect that first and open the project then.
+2. If a window comes up and has the button **Open Project** or **Open Copy**, click it. If it says that the folder of the copy is not there, connect the disk or network drive that it is on, and open the project then.
 3. If there is no such button, or no window at all, open the project you worked on. The changes come back by themselves, and the message at the lower left says "Changes that were not saved last time are back."
 4. Check that everything is there, and save.
 

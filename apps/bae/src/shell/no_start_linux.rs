@@ -44,6 +44,11 @@ pub(super) fn opens_driver() {
         Ok(watch) => *WATCH.lock().unwrap_or_else(PoisonError::into_inner) = Some(watch),
         Err(error) => tracing::warn!("nobody tells of a graphics driver that crashes: {error}"),
     }
+    // (Another thread has crashed meanwhile and shows its box: BAE ends in a moment, and this would
+    // be a second one.)
+    if crash::last_report().is_some() {
+        drop((WATCH.lock().unwrap_or_else(PoisonError::into_inner)).take());
+    }
 }
 
 /// The window shows a picture, or BAE ends as it should.
