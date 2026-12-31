@@ -21,7 +21,7 @@ PRETEND_VRAM_MB=2048 tools/linux/pretend_card/with.sh nvidia tools/linux/window.
 | `twins` | two cards of the same name |
 
 The variables that change them (`PRETEND_VRAM_MB`, `PRETEND_VRAM_OTHERS_MB`, `PRETEND_BAR_MB`, `PRETEND_NO_BUDGET`,
-`PRETEND_FULL`, `PRETEND_LOSE`, `PRETEND_LOG` ...) are explained at the top of `card.c`. Worth trying after a change to
+`PRETEND_FULL`, `PRETEND_LOSE`, `PRETEND_PROGRAMS`, `PRETEND_LOG` ...) are explained at the top of `card.c`. Worth trying after a change to
 `vendor/wgpu-hal/src/vulkan/memory.rs`, `crates/bae-gpu/src/memory*.rs` or `crates/bae-media/src/memory*.rs`:
 
 - `PRETEND_BAR_OTHERS_MB=240` or `256` with `nvidia` and `amd`: it starts and draws.

@@ -203,7 +203,9 @@ impl UiRenderer {
             let Some(texture) = entry.texture else {
                 continue;
             };
-            let texture_id = match self.viewports.get_mut(&entry.id) {
+            // (One a thread made with a device that was lost meanwhile, or had no memory for,
+            // is no picture: drawn, it would take the frame of the whole window with it.)
+            let texture_id = gpu.if_valid(|| match self.viewports.get_mut(&entry.id) {
                 Some((texture_id, synced)) => {
                     if *synced != texture.generation {
                         renderer.update_egui_texture_from_wgpu_texture(
@@ -226,6 +228,13 @@ impl UiRenderer {
                         .insert(entry.id, (texture_id, texture.generation));
                     texture_id
                 }
+            });
+            let Some(texture_id) = texture_id else {
+                if let Some((texture_id, _)) = self.viewports.remove(&entry.id) {
+                    renderer.free_texture(&texture_id);
+                }
+                registry.set_display_handle(entry.id, None);
+                continue;
             };
             if let egui::TextureId::User(handle) = texture_id
                 && entry.display_handle != Some(handle)
@@ -1037,6 +1046,57 @@ mod tests {
             }
             _ => [px[2], px[1], px[0], px[3]].map(|v| f32::from(v) / 255.0),
         }
+    }
+
+    /// A picture there was no memory for, or of a device that is gone, is not one to show; the
+    /// others stay, and so does the frame.
+    #[test]
+    fn a_picture_that_is_none_is_not_shown() {
+        let Some(gpu) = bae_gpu::testing::shared_context() else {
+            return;
+        };
+        let texture = |usage| {
+            gpu.device().create_texture(&wgpu::TextureDescriptor {
+                label: Some("test"),
+                size: wgpu::Extent3d {
+                    width: 4,
+                    height: 4,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage,
+                view_formats: &[],
+            })
+        };
+        let registry = ViewportTextureRegistry::new();
+        let [good, bad] = ["good", "bad"].map(|label| registry.create(label));
+        let show = |id, texture: &wgpu::Texture| {
+            let shown = registry.publish(id, texture, wgpu::FilterMode::Linear);
+            shown.unwrap();
+        };
+        let picture = texture(wgpu::TextureUsages::TEXTURE_BINDING);
+        let mut renderer = UiRenderer::new(&gpu, wgpu::TextureFormat::Bgra8Unorm);
+        let mut shown = || {
+            renderer.sync_viewports(&gpu, &registry);
+            [good, bad].map(|id| registry.display_handle(id).is_some())
+        };
+        show(good, &picture);
+        show(bad, &picture);
+        assert_eq!(shown(), [true, true]);
+        // (No device has a texture that is a picture only while it is drawn, and is bound.)
+        let none = wgpu::TextureUsages::TRANSIENT | wgpu::TextureUsages::TEXTURE_BINDING;
+        let made = gpu.if_valid(|| {
+            let none = texture(none);
+            show(bad, &none);
+        });
+        assert!(made.is_none());
+        assert_eq!(shown(), [true, false]);
+        show(bad, &picture);
+        assert_eq!(shown(), [true, true]);
+        assert_eq!(gpu.uncaptured_error_count(), 0);
     }
 
     /// HDR output drawing windows of two sizes in turn (the main window and

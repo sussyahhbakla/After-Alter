@@ -130,8 +130,7 @@ use crate::{
     pipeline::{ComputePipeline, PipelineCache, RenderPipeline, ShaderModule},
     registry::{Registry, RegistryReport},
     resource::{
-        Blas, Buffer, ExternalTexture, Fallible, QuerySet, Sampler, StagingBuffer, Texture,
-        TextureView, Tlas,
+        Blas, Buffer, ExternalTexture, Fallible, QuerySet, Sampler, Texture, TextureView, Tlas,
     },
 };
 
@@ -206,7 +205,8 @@ pub struct Hub {
     pub(crate) pipeline_caches: Registry<Fallible<PipelineCache>>,
     pub(crate) query_sets: Registry<Fallible<QuerySet>>,
     pub(crate) buffers: Registry<Fallible<Buffer>>,
-    pub(crate) staging_buffers: Registry<StagingBuffer>,
+    // BAE: or what stands in for one.
+    pub(crate) staging_buffers: Registry<crate::resource::WrittenThrough>,
     pub(crate) textures: Registry<Arc<Texture>>,
     pub(crate) texture_views: Registry<Fallible<TextureView>>,
     pub(crate) external_textures: Registry<Fallible<ExternalTexture>>,
