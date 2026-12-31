@@ -541,7 +541,7 @@ fn package_linux(
     for program in [APP_BIN, "install.sh"] {
         make_executable(&stage.join(program))?;
     }
-    fs::create_dir_all(stage.join("plugins"))?;
+    fs::create_dir_all(stage.join("Plug-ins"))?;
     fs::create_dir_all(stage.join("Scripts/ScriptUI Panels"))?;
 
     let archive = dist.join(format!("{name}.tar.gz"));
@@ -1627,12 +1627,12 @@ mod tests {
         }
 
         // Removed with the script that stayed with it: only what the user put in is left.
-        let own = prefix.join("lib/bae/plugins/mine.txt");
+        let own = prefix.join("lib/bae/Plug-ins/mine.txt");
         fs::write(&own, "mine").unwrap();
         assert!(!run("prefix/lib/bae/install.sh", &[], None));
         assert!(program.exists(), "it installed itself over itself");
         assert!(run("prefix/lib/bae/install.sh", &["--remove"], None));
-        let left = ["lib/bae", "lib/bae/plugins", "lib/bae/plugins/mine.txt"];
+        let left = ["lib/bae", "lib/bae/Plug-ins", "lib/bae/Plug-ins/mine.txt"];
         assert_eq!(named_bae(&prefix), left.map(|name| prefix.join(name)));
         fs::remove_dir_all(&tmp).unwrap();
     }
