@@ -9,8 +9,8 @@ use bae_model::{FrameRate, PrimPath, Time, Value};
 use bae_render::graph::CompFrames;
 use bae_render::testing::read_pixels;
 use bae_render::{
-    BitDepth, FootageRef, IRect, LayerContent, RenderComp, RenderEffect, RenderError, RenderLayer,
-    RenderPurpose, RenderRequest, Renderer, RendererConfig, Resolution,
+    BitDepth, FootageRef, IRect, LayerCache, LayerContent, RenderComp, RenderEffect, RenderError,
+    RenderLayer, RenderPurpose, RenderRequest, Renderer, RendererConfig, Resolution,
 };
 use common::{Pixels, context, instance};
 use glam::{DAffine2, DVec2};
@@ -181,13 +181,14 @@ fn renderer() -> Option<Renderer> {
     keeping(0)
 }
 
-/// One that keeps up to `bytes` of what was drawn.
+/// One that keeps up to `bytes` of what it drew, and has nothing from the others.
 fn keeping(bytes: u64) -> Option<Renderer> {
     let config = RendererConfig {
         frame_cache_bytes: bytes,
         ..RendererConfig::default()
     };
     let mut renderer = Renderer::with_config(context()?, config);
+    renderer.set_layer_cache((bytes > 0).then(|| LayerCache::private(bytes)));
     bae_effects::register(
         &mut bae_model::EffectRegistry::new(),
         renderer.effects_mut(),
