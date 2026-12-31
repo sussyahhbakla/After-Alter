@@ -18,7 +18,8 @@ from point 2.
    Drag its tab back into the main window. If you have a second screen, try it there as well.
 7. **Save over an older copy:** choose `File > Save As > Save As...` twice with the same name. The second time it asks once whether to replace the
    file.
-8. **Copy a picture** in another program, a browser for example, and press `Ctrl+V` in the timeline. It becomes a layer.
+8. **Copy a layer:** make a picture of the screen with `Print` first, so that the clipboard holds a picture. Then click a layer in the timeline and press
+   `Ctrl+C` and `Ctrl+V`. The layer is there twice.
 9. **Render:** press `Ctrl+M` and click **Render** (without changing anything it makes an H.264 movie in your Videos folder). When the message comes, click
    **Show in Folder** and watch the movie in your player.
 10. **Let the computer sleep** and wake it up. The window is there again with everything in it.

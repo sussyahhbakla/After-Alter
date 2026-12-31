@@ -291,6 +291,8 @@ impl Window {
         workbench: &Workbench,
         store: &PrefsStore,
     ) -> Option<Answer> {
+        // (After a graphics card that was lost the window draws in another one.)
+        self.repaint = ctx.clone();
         self.take_read();
         let mine = store.current();
         if let Some(found) = &mut self.found {

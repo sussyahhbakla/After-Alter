@@ -697,6 +697,11 @@ fn shortcuts_that_open_something_close_home() {
     settle(&mut h);
     key(&mut h, Modifiers::COMMAND, Key::D);
     assert!(find_text(&h, "Welcome to BAE").is_some(), "Cmd+D");
+    // The manual opens in the browser.
+    key(&mut h, Modifiers::NONE, Key::F1);
+    let ran = |h: &Ui, id: &str| h.state().dispatched.iter().any(|inv| inv.id == id);
+    assert!(ran(&h, bae_ui::action::ids::HELP));
+    assert!(find_text(&h, "Welcome to BAE").is_some(), "F1");
     key(&mut h, Modifiers::COMMAND, Key::N);
     assert!(find_text(&h, "Welcome to BAE").is_none(), "Cmd+N");
     assert!(dialog_open(&h));

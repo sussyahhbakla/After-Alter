@@ -432,6 +432,7 @@ mod tests {
     }
 
     /// A process whose end takes long makes room for the next one.
+    #[cfg(unix)]
     #[test]
     fn one_that_only_has_to_end_is_not_in_the_way() {
         let dir = tempfile::tempdir().unwrap();
@@ -445,9 +446,10 @@ mod tests {
         next.serve(move |paths| tx.send(paths).is_ok()).unwrap();
         let film = [dir.path().join("Film.bae")];
         forward(dir.path(), "bae-test", &film).unwrap();
-        assert_eq!(rx.recv().unwrap(), film);
+        let within = std::time::Duration::from_secs(5);
+        assert_eq!(rx.recv_timeout(within).unwrap(), film);
         // (Its process never comes to that.)
-        std::mem::forget(ends);
+        let _ends = std::mem::ManuallyDrop::new(ends);
         // Whoever has the lock's file does not keep it.
         let lock = next.lock().unwrap();
         drop(next);

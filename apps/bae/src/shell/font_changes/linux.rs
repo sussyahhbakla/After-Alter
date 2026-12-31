@@ -24,7 +24,7 @@ pub(in crate::shell) fn watch() {
                 tracing::info!("the installed fonts changed");
                 bae_ui_motion::installed_fonts_changed();
             };
-            let waits = bae_ui_motion::render_queue::draws_stand_ins;
+            let waits = bae_ui_motion::render_queue::keeps_fonts;
             if let Err(error) = follow(&folders, QUIET, waits, changed) {
                 tracing::warn!(%error, "fonts installed from now on are seen after a restart");
             }
@@ -34,12 +34,12 @@ pub(in crate::shell) fn watch() {
     }
 }
 
-/// Calls `changed` whenever there are other fonts in `folders`, but not while `waits` says so; comes
-/// back only with an error.
+/// Calls `changed` whenever there are other fonts in `folders`, but not while `waits` says so, which is
+/// told whether some are gone or others than before; comes back only with an error.
 fn follow(
     folders: &[PathBuf],
     quiet: Duration,
-    waits: impl Fn() -> bool,
+    waits: impl Fn(bool) -> bool,
     changed: impl Fn(),
 ) -> notify::Result<()> {
     let (tell, told) = channel();
@@ -56,10 +56,10 @@ fn follow(
         while first.elapsed() < quiet * MOST_QUIETS && told.recv_timeout(quiet).is_ok() {}
         // Before they are looked at: whoever copies into a new folder may still be at it.
         watch_all(&mut watcher, folders);
-        let now = fonts_in(folders);
-        if std::mem::replace(&mut known, now) != now {
-            // (A movie may end in the fonts it began with.)
-            while waits() {
+        let before = std::mem::replace(&mut known, fonts_in(folders));
+        if before != known {
+            let gone = !before.is_subset(&known);
+            while waits(gone) {
                 std::thread::sleep(quiet);
             }
             changed();
@@ -105,14 +105,14 @@ mod tests {
         let quiet = Duration::from_millis(100);
         let (tell, told) = channel();
         let folders = [all.clone(), own.clone()];
-        // (It ends with the tests.)
         let exports = Arc::new(AtomicBool::new(false));
         let waits = {
             let exports = exports.clone();
-            move || exports.load(Ordering::Relaxed)
+            move |gone| gone && exports.load(Ordering::Relaxed)
         };
+        // (It ends with the tests.)
         std::thread::spawn(move || {
-            follow(&folders, quiet, waits, move || tell.send(()).unwrap());
+            let _ = follow(&folders, quiet, waits, move || tell.send(()).unwrap());
         });
         std::thread::sleep(quiet * 2);
         let times = |what: &str, wanted: usize| {
@@ -145,8 +145,10 @@ mod tests {
         std::fs::write(own.join("mine.ttf"), "mine").unwrap();
         times("the folder is back", 1);
         exports.store(true, Ordering::Relaxed);
+        std::fs::write(own.join("new.ttf"), "new").unwrap();
+        times("one more while a movie is made", 1);
         std::fs::remove_file(own.join("mine.ttf")).unwrap();
-        times("while a movie is made", 0);
+        times("one less while a movie is made", 0);
         exports.store(false, Ordering::Relaxed);
         times("then", 1);
         std::fs::remove_dir_all(root).unwrap();

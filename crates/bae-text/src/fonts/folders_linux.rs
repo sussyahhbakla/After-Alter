@@ -1,5 +1,6 @@
 //! The folders fonts are installed in, and what is in them.
 
+use std::collections::HashSet;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
@@ -16,14 +17,15 @@ pub fn font_folders() -> Vec<PathBuf> {
     folders.extend(data.map(|data| data.join("fonts")));
     let more = std::env::var_os(FOLDERS).unwrap_or_default();
     folders.extend(std::env::split_paths(&more).filter(|f| !f.as_os_str().is_empty()));
-    let mut seen = std::collections::HashSet::new();
+    let mut seen = HashSet::new();
     folders.retain(|f| seen.insert(f.clone()));
     folders
 }
 
-/// A number that is another one when the fonts in `folders` are: by their places, sizes and dates.
-pub fn fonts_in(folders: &[PathBuf]) -> u64 {
-    fn add(folder: &Path, deeper: u32, sum: &mut u64) {
+/// A number for each font in `folders`, another one when it is another font: by its place, its size
+/// and its date.
+pub fn fonts_in(folders: &[PathBuf]) -> HashSet<u64> {
+    fn add(folder: &Path, deeper: u32, fonts: &mut HashSet<u64>) {
         let Ok(entries) = std::fs::read_dir(folder) else {
             return;
         };
@@ -37,20 +39,20 @@ pub fn fonts_in(folders: &[PathBuf]) -> u64 {
             };
             if data.is_dir() {
                 if deeper > 0 {
-                    add(&path, deeper - 1, sum);
+                    add(&path, deeper - 1, fonts);
                 }
             } else if is_font {
                 let mut hasher = DefaultHasher::new();
                 (&path, data.len(), data.modified().ok()).hash(&mut hasher);
-                *sum = sum.wrapping_add(hasher.finish());
+                fonts.insert(hasher.finish());
             }
         }
     }
-    let mut sum = 0;
+    let mut fonts = HashSet::new();
     for folder in folders {
-        add(folder, 8, &mut sum);
+        add(folder, 8, &mut fonts);
     }
-    sum
+    fonts
 }
 
 /// [`fonts_in`] all folders, as they were when the fonts in use were first asked for this: also the next
@@ -63,7 +65,8 @@ pub fn fonts_stamp() -> u64 {
     match *known {
         Some((of, stamp)) if of == scan => stamp,
         _ => {
-            let stamp = fonts_in(&font_folders());
+            let fonts = fonts_in(&font_folders());
+            let stamp = fonts.into_iter().fold(0, u64::wrapping_add);
             *known = Some((scan, stamp));
             stamp
         }

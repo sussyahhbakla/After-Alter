@@ -52,7 +52,8 @@ Tasks:
             cargo xtask bench [<cargo bench options>] [-- <criterion args>]
   icons   Render the application icon into assets/icons/app/ (icns, ico, res, svg)
   manual  Make the pages that Help opens of docs/user/en, in <target-dir>/manual (dist does it, too)
-            --out <folder>      there instead (<target-dir>/debug/manual: for a debug build)
+            --out <folder>      there instead (<target-dir>/debug/manual: for a debug build);
+                                the folder is for the pages alone
   schemas Write the commands' parameters into crates/bae-model/command-schemas.txt
             (after a command was added or its parameters changed)
   update-key  Make the key that signs packages, print the public half
