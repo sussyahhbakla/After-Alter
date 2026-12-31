@@ -3656,9 +3656,10 @@ impl Shell {
             f.typing,
         );
         // The app's shortcuts work with a floating panel window in front
-        // (AE): its keys reach the main pass too, unless a text field in it
-        // has the keyboard.
+        // (AE): its keys reach the main pass too, unless a text field or a
+        // dialog in it has the keyboard.
         if !f.typing
+            && !bae_ui::dialog::open_in(&view.egui_ctx).contains(&viewport)
             && matches!(
                 event,
                 WindowEvent::KeyboardInput { .. } | WindowEvent::ModifiersChanged(_)
