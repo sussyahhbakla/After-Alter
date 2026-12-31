@@ -9,7 +9,7 @@ On this page: [It closed before you saved](#it-closed-before-you-saved), [Safe m
 Your work is most likely still there. Before you get it back, do not move or delete anything beside the project: the changes are in a hidden folder there.
 
 1. Start BetterEffects again.
-2. If a window comes up and has the button **Open Project** or **Open Copy**, click it.
+2. If a window comes up and has the button **Open Project** or **Open Copy**, click it. If it says that a disk or network drive is not connected, connect that first and open the project then.
 3. If there is no such button, or no window at all, open the project you worked on. The changes come back by themselves, and the message at the lower left says "Changes that were not saved last time are back."
 4. Check that everything is there, and save.
 
@@ -23,7 +23,7 @@ Your work is most likely still there. Before you get it back, do not move or del
 
 For an `.aep`, and for a project that you never saved, you may get the last automatic copy. Then the last few minutes are missing.
 
-If BetterEffects does not ask, and the project is as it was at your last save, look for the copies yourself. The folder `BAE Auto-Save` beside the project holds `Film crash recovery.bae` and `Film auto-save 1.bae`. More about them: see [Automatic copies](project-files.md#automatic-copies).
+If BetterEffects does not ask, and the project is as it was at your last save, look for the copies yourself. The folder `BAE Auto-Save` beside the project holds `Film crash recovery.bae` and `Film auto-save 1.bae`. If the disk or network drive of the project could not be reached when the program closed, look in `Crash Recovery` and `Auto-Save`, two folders of the program: see [Where things are](linux.md#where-things-are). More about the copies: see [Automatic copies](project-files.md#automatic-copies).
 
 ## Safe mode
 
