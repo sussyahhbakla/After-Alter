@@ -866,6 +866,11 @@ impl Workspace {
             .retain(|alert| !alert.then.iter().flatten().any(&asked_by));
     }
 
+    /// What `alert` says does not hold any more.
+    pub fn take_back(&mut self, alert: &bae_ui::dialog::Alert) {
+        self.alerts.retain(|a| a.alert != *alert);
+    }
+
     /// The alert showing, if any (the acceptance tests).
     #[cfg(test)]
     pub fn current_alert(&self) -> Option<&bae_ui::dialog::Alert> {
