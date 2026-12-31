@@ -1,0 +1,11 @@
+import sys; sys.path.insert(0, "/home/user/tmp/deblur/lab/src")
+from p4 import *
+data = [d for d in twelve() if d[0] in ('big', 'roll', 'soft', 'huge', 'move', 'noisy', 'tight')]; print('%-14s' % '', ' '.join('%-14s' % d[0] for d in data))
+def l(a='sssnnn', b='nnn', **k): return lab(a, b, 8., **k)
+full(l(), 'as it is', data)
+for f in (1e-5, 1e-4): full(l(FLOOR=f), 'floor %g' % f, data)
+for h in (.05, .1): full(l(HOLD=h), 'hold %g' % h, data)
+for f in (1e-4, 1e-3): full(l(FLOORS=f), 'floors %g' % f, data)
+full(l(HOLDS=.1), 'holds .1', data)
+full(l('sss', ''), 'only s', data)
+full(l('sssnnn', 's'), 'n in one only', data)

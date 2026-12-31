@@ -1,12 +1,22 @@
 #!/bin/bash
 # window-slot COMMAND...: runs COMMAND while holding one of two places, so that no more than two copies of the
 # program with a window (3 GB each as a debug build) are up at a time on this machine.
-export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"      # a third less memory with the software graphics driver
-for try in $(seq 1 900); do
-  for n in 1 2; do
-    exec 9>/tmp/window-slot-$n
-    if flock -n 9; then "$@"; exit $?; fi
+export MALLOC_ARENA_MAX="${MALLOC_ARENA_MAX:-2}"      # 2.8 GB instead of 3.2 with the software graphics driver
+# Whoever has waited longest is next.
+line=/tmp/window-line; mkdir -p "$line"; ticket="$line/$(date +%s%N).$$"; : >"$ticket"
+trap 'rm -f "$ticket"' EXIT
+for try in $(seq 1 1800); do
+  for first in "$line"/*; do
+    [ -d "/proc/${first##*.}" ] && break
+    rm -f "$first"
   done
-  sleep 2
+  if [ "$first" = "$ticket" ] || [ ! -e "$ticket" ]; then
+    for n in 1 2; do
+      exec 9>/tmp/window-slot-$n
+      if flock -n 9; then rm -f "$ticket"; "$@"; exit $?; fi
+      exec 9>&-
+    done
+  fi
+  sleep 1
 done
 echo "window-slot: no free place in half an hour" >&2; exit 75
