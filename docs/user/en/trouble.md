@@ -38,10 +38,10 @@ You can start it yourself, too: `Edit > Preferences > Startup & Repair...`, **St
 | What you see | What to do |
 | --- | --- |
 | A message about the graphics card or its driver | See [Graphics drivers](linux.md#graphics-drivers) |
-| It closes again at once | Start it in [safe mode](#safe-mode) |
+| `BAE stopped while it was starting:`, or it closes again at once | Start it in [safe mode](#safe-mode) |
 | `BAE is running already … and does not answer.` | An earlier BetterEffects has not ended. Wait a minute and try again. If that does not help, restart the computer |
 | Nothing happens | Start it in a terminal and read what it writes there: see [Start from a terminal](linux.md#start-from-a-terminal) |
-| The window looks broken | See [Window system](linux.md#window-system) |
+| `BAE cannot open a window:`, or the window looks broken | See [Window system](linux.md#window-system) |
 | Another program opens when you double-click a project | See [Open files with a double-click](linux.md#open-files-with-a-double-click) |
 
 ## The picture is not right

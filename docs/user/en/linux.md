@@ -149,6 +149,14 @@ sudo pacman -S noto-fonts-emoji noto-fonts-cjk
 
 **When you give a project away.** A `.baez` file takes fonts along, but none that pacman installed: they count as part of the system. It takes those from `~/.local/share/fonts`, if their license allows it.
 
+## Import files
+
+The windows in which you choose files are those of KDE. So the check boxes and the button **Import Folder**, which After Effects has in that window, are in other places here.
+
+- **Numbered pictures:** choose one of them with `File > Import > File...`, for example `shot_0001.png`. A second window then asks how it comes in. With `PNG Sequence`, the whole row comes in as one movie. Without it, you get only this picture.
+- In the same window, `Force alphabetical order` takes all pictures of this kind in the folder, sorted by name, whatever their numbers are. `Create Composition` also makes a composition from what comes in.
+- **A whole folder:** choose `File > Import > Folder...`, or drag the folder from the file manager onto the Project panel.
+
 ## Movies
 
 BetterEffects reads most movies with the help of FFmpeg, and it writes H.264, H.265 and ProRes with it. The package brings what is needed.
