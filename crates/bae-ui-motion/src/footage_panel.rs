@@ -8,6 +8,7 @@
 
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use bae_gpu::GpuContext;
 use bae_gpu::viewport::{ViewportTextureId, ViewportTextureRegistry};
@@ -361,10 +362,35 @@ impl RulerAxis {
 }
 
 struct Playing {
-    started: std::time::Instant,
+    /// When it was at `from`, by its clock.
+    started: Instant,
+    /// How much of its sound was heard, and when that was new.
+    heard: (Duration, Instant),
     from: Time,
     range: TimeRange,
     repeat: bool,
+}
+
+/// Longest that the picture waits for its sound: at the beginning, and when that stops.
+const SOUND_MAX: Duration = Duration::from_secs(3);
+const STALLED: Duration = Duration::from_millis(300);
+
+impl Playing {
+    /// The picture is where its sound is, of which `heard` was heard: what is played now is heard
+    /// later, through a wireless headset by a fraction of a second. Without any, and when that
+    /// ends or stops, it goes on by the clock.
+    fn follow(&mut self, now: Instant, heard: Option<Duration>) {
+        let Some(heard) = heard else {
+            return;
+        };
+        if heard != self.heard.0 {
+            self.heard = (heard, now);
+        }
+        let waits = if heard.is_zero() { SOUND_MAX } else { STALLED };
+        if now.saturating_duration_since(self.heard.1) < waits {
+            self.started = now.checked_sub(heard).unwrap_or(now);
+        }
+    }
 }
 
 impl FootagePanel {
@@ -406,8 +432,10 @@ impl FootagePanel {
         let repeat = options.repeat;
         s.sound_footage(cx, &f.asset, from, range, repeat);
         self.time = from;
+        let now = Instant::now();
         self.playing = Some(Playing {
-            started: std::time::Instant::now(),
+            started: now,
+            heard: (Duration::ZERO, now),
             from,
             range,
             repeat,
@@ -423,14 +451,19 @@ impl FootagePanel {
     /// Advance the playing time; stops at the end unless the preview loops,
     /// and when the composition starts playing.
     fn advance(&mut self, ui: &Ui, session: &SharedSession, f: &Footage) {
-        let Some(play) = &self.playing else {
+        let Some(play) = &mut self.playing else {
             return;
         };
         let duration = f.duration.unwrap_or(Time::ZERO);
-        if session.lock().is_playing() || duration <= Time::ZERO {
+        let (stopped, heard) = {
+            let s = session.lock();
+            (s.is_playing(), s.footage_heard())
+        };
+        if stopped || duration <= Time::ZERO {
             self.stop(session);
             return;
         }
+        play.follow(Instant::now(), heard);
         let mut t = play.from + Time::from_seconds(play.started.elapsed().as_secs_f64());
         let range = play.range;
         if t >= range.end {
@@ -466,7 +499,7 @@ impl FootagePanel {
     }
 
     /// It began to play `by` earlier.
-    pub(crate) fn play_on(&mut self, by: std::time::Duration) {
+    pub(crate) fn play_on(&mut self, by: Duration) {
         let playing = self.playing.as_mut().unwrap();
         playing.started = playing.started.checked_sub(by).unwrap();
     }
@@ -1065,4 +1098,51 @@ fn data_view(ui: &mut Ui, rect: Rect, stage: &Stage, asset: &PrimPath) {
                 }
             }
         });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_picture_goes_with_its_sound() {
+        const MS: Duration = Duration::from_millis(1);
+        let start = Instant::now();
+        // Where it is after so many milliseconds, when so much was heard.
+        let run = |steps: &[(u32, Option<u32>)]| -> Vec<u128> {
+            let mut play = Playing {
+                started: start,
+                heard: (Duration::ZERO, start),
+                from: Time::ZERO,
+                range: TimeRange::new(Time::ZERO, Time::from_seconds(5.0)),
+                repeat: false,
+            };
+            let step = |&(now, heard): &(u32, Option<u32>)| {
+                let now = start + MS * now;
+                play.follow(now, heard.map(|heard| MS * heard));
+                (now - play.started).as_millis()
+            };
+            steps.iter().map(step).collect()
+        };
+        // Through a wireless headset; at the end the clock goes on.
+        let late = [
+            (100, Some(0)),
+            (400, Some(0)),
+            (500, Some(80)),
+            (5000, Some(4580)),
+            (5100, None),
+        ];
+        assert_eq!(run(&late), [0, 0, 80, 4580, 4680]);
+        // One that comes very late, one that stops for a while, and a movie without sound.
+        let slow = [(2900, Some(0)), (3100, Some(0)), (4000, Some(500))];
+        assert_eq!(run(&slow), [0, 200, 500]);
+        let stops = [
+            (1000, Some(900)),
+            (1200, Some(900)),
+            (1400, Some(900)),
+            (1500, Some(950)),
+        ];
+        assert_eq!(run(&stops), [900, 900, 1100, 950]);
+        assert_eq!(run(&[(100, None), (4000, None)]), [100, 4000]);
+    }
 }

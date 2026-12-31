@@ -347,6 +347,19 @@ impl ColorInfo {
         }
     }
 
+    /// What is not said is as in a photo (MIAF): sRGB, coded with the matrix of BT.601.
+    pub(crate) fn as_a_photo(&mut self) {
+        if self.primaries == ColorPrimaries::Unspecified {
+            self.primaries = ColorPrimaries::Bt709;
+        }
+        if self.transfer == TransferFunction::Unspecified {
+            self.transfer = TransferFunction::Srgb;
+        }
+        if self.matrix == MatrixCoefficients::Unspecified {
+            self.matrix = MatrixCoefficients::Bt601;
+        }
+    }
+
     /// Scene-linear BT.709 primaries (EXR without a `chromaticities` attribute).
     pub fn linear_bt709() -> Self {
         ColorInfo {
