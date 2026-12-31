@@ -4510,6 +4510,7 @@ impl Shell {
         let mut view = view;
         let accesskit = view.egui_state.accesskit.take();
         let software = view.gpu.capabilities().software;
+        let card = view.gpu.adapter_info().clone();
         drop(view); // Release every resource of the dead device first.
         let gone = self.debug_lose_card.as_ref().is_some_and(|file| {
             std::fs::read_to_string(file).is_ok_and(|text| text.contains("gone"))
@@ -4537,12 +4538,14 @@ impl Shell {
                     view.egui_ctx.enable_accesskit();
                 }
                 view.window.request_redraw();
+                let (now, all) = (view.gpu.adapter_info(), view.gpu.available_adapters());
+                let other = crate::graphics_card::went_over(&card, now, all);
                 self.view = Some(view);
-                // Said once per run; later losses recover silently.
-                if self.recoveries == 1 {
+                // Said once per run; later losses recover silently, unless another card draws.
+                if self.recoveries == 1 || other.is_some() {
                     self.workspace.alert(PendingAlert::new(Alert::ok(
                         AlertKind::Warning,
-                        tr(GPU_LOST_NOTICE),
+                        other.unwrap_or_else(|| tr(GPU_LOST_NOTICE).to_owned()),
                     )));
                 }
             }
