@@ -54,7 +54,7 @@ file(GLOB_RECURSE AA_ENGINE_SRC CONFIGURE_DEPENDS
 list(FILTER AA_ENGINE_SRC EXCLUDE REGEX "/plughost/win/")
 add_library(aa_engine OBJECT ${AA_ENGINE_SRC})
 target_include_directories(aa_engine PUBLIC src)
-target_link_libraries(aa_engine PUBLIC Threads::Threads ZLIB::ZLIB PkgConfig::FFMPEG PkgConfig::TEXTLIBS aa_quickjs)
+target_link_libraries(aa_engine PUBLIC Threads::Threads ZLIB::ZLIB PkgConfig::FFMPEG PkgConfig::TEXTLIBS aa_quickjs aa_clipper2)
 target_compile_definitions(aa_engine PUBLIC AA_VERSION="${PROJECT_VERSION}")
 aa_embed_data(aa_engine ${CMAKE_SOURCE_DIR}/data)
 # The keyframe fit depends on exact rounding; fused multiply-add would change it.
