@@ -22,19 +22,25 @@ mod awake;
 pub mod background;
 pub mod cli;
 pub mod clipboard;
-#[cfg(any(windows, target_os = "macos"))]
 #[cfg_attr(target_os = "macos", path = "code_page_mac.rs")]
+#[cfg_attr(not(any(windows, target_os = "macos")), path = "code_page_linux.rs")]
 pub mod code_page;
 pub mod console;
 pub mod crash;
 pub mod curl;
 pub mod dirs;
 pub mod disk;
+#[cfg(not(any(target_os = "macos", windows)))]
+mod file_manager;
 pub mod links;
 pub mod logging;
+#[cfg(target_os = "linux")]
+pub mod mac_commands;
 pub mod memory;
 #[cfg(target_os = "linux")]
 pub mod message;
+#[cfg(target_os = "linux")]
+pub mod mounts;
 pub mod plain_temp;
 pub mod process;
 pub mod registry;
@@ -173,7 +179,7 @@ fn open_address(address: &str) {
     }
 }
 
-/// Shows `path` selected in Finder / Explorer (other systems: its folder).
+/// Shows `path` selected in Finder / Explorer / the desktop's file manager.
 pub fn reveal(path: &std::path::Path) {
     if recorded(Launch::Reveal(path.to_owned())) {
         return;
@@ -194,9 +200,7 @@ pub fn reveal(path: &std::path::Path) {
             .spawn()
     };
     #[cfg(not(any(target_os = "macos", windows)))]
-    let result = std::process::Command::new("xdg-open")
-        .arg(path.parent().unwrap_or(path))
-        .spawn();
+    let result = file_manager::show(path.to_owned());
     if let Err(error) = result {
         tracing::warn!("could not reveal {}: {error}", path.display());
     }

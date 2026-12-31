@@ -87,6 +87,12 @@ pub trait FilePicker: Send + Sync {
         }
     }
 
+    /// Whether [`FilePicker::import`] asked how the files are read. Where the system's window has
+    /// no room for that, BAE asks afterwards.
+    fn asks_how(&self) -> bool {
+        true
+    }
+
     /// A native save panel: the chosen path, `None` when cancelled (or when
     /// the picker has none).
     fn save(&self, _request: &SaveRequest) -> Option<PathBuf> {

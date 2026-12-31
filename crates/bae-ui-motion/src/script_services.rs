@@ -116,21 +116,32 @@ fn known_folder(name: &str) -> Option<PathBuf> {
     use bae_platform::dirs;
     let env = |key: &str| std::env::var_os(key).map(PathBuf::from);
     let exe = std::env::current_exe().ok();
+    // Scripts do not ask whether there is one. A Linux without a desktop may have none.
+    let without = || dirs::home_dir().filter(|_| cfg!(target_os = "linux"));
     Some(match name {
         "home" => dirs::home_dir()?,
-        "desktop" => dirs::desktop_dir()?,
-        "myDocuments" => dirs::documents_dir()?,
+        "desktop" => dirs::desktop_dir().or_else(without)?,
+        "myDocuments" => dirs::documents_dir().or_else(without)?,
         "userData" => dirs::user_config_dir()?,
         // macOS: `$TMPDIR/TemporaryItems`, as AE reports it.
         "temp" if cfg!(target_os = "macos") => std::env::temp_dir().join("TemporaryItems"),
         "temp" => std::env::temp_dir(),
         "trash" if cfg!(target_os = "macos") => dirs::home_dir()?.join(".Trash"),
+        "trash" if cfg!(target_os = "linux") => dirs::user_data_dir()?.join("Trash/files"),
         "appData" | "commonFiles" if cfg!(target_os = "macos") => {
             PathBuf::from("/Library/Application Support")
+        }
+        // For everybody on this computer there, where a script may write. Here only the user's own
+        // folders are such.
+        "appData" | "commonFiles" if cfg!(target_os = "linux") => {
+            let common = bae_platform::AppDirs::resolve().ok()?.data.join("Common");
+            _ = std::fs::create_dir_all(&common);
+            common
         }
         "appData" => env("ProgramData")?,
         "commonFiles" => env("CommonProgramFiles")?,
         "system" if cfg!(target_os = "macos") => PathBuf::from("/System"),
+        "system" if cfg!(target_os = "linux") => PathBuf::from("/usr"),
         // AE 26 on Windows returns an uppercase final component (FMT starts
         // `Folder.system + "/WindowsPowerShell/v1.0/powershell.exe"`).
         "system" => env("SystemRoot")?.join("SYSTEM32"),
@@ -172,6 +183,9 @@ fn call_system(command: &str) -> Result<Value> {
     let mut cmd = {
         let mut c = std::process::Command::new("/bin/sh");
         c.arg("-c").arg(command);
+        // (Scripts take this for a Mac, and start its programs.)
+        #[cfg(target_os = "linux")]
+        c.env("PATH", bae_platform::mac_commands::path());
         c
     };
     // A panel that asks something of the system every few seconds would flash a black window
@@ -384,7 +398,8 @@ impl Desktop {
         });
         if sampler.footage != place {
             let path = place.as_ref().map(|(path, _)| path.as_path());
-            engine.anim.set_assets(bae_render::AssetFiles::open(path));
+            let assets = bae_render::AssetFiles::open(path).in_time();
+            engine.anim.set_assets(assets);
             sampler.footage = place;
         }
         if let Some(sources) = self.0.sources.lock().unwrap().as_ref()
@@ -564,7 +579,7 @@ impl Desktop {
         let rate = number("rate")? as u32;
         let count = number("count")? as usize;
         let start = bae_model::Time::from_seconds(number("start")?);
-        let assets = bae_render::AssetFiles::open(self.0.project.get().as_deref());
+        let assets = bae_render::AssetFiles::open(self.0.project.get().as_deref()).in_time();
         let place = |asset: &bae_model::PrimView<'_>| assets.file(asset).ok().flatten();
         let mut mix = match (path_of("comp")?, path_of("item")?) {
             (Some(comp), _) => bae_media::mix::AudioMix::with_files(stage, &comp, &place),
@@ -823,10 +838,25 @@ impl Desktop {
         })
     }
 
+    /// [`Desktop::resolve`] as the disk spells it, as far as it is there: on the systems scripts
+    /// are made for, `Folder.desktop + "/logo.png"` finds `Logo.PNG`.
+    pub fn on_disk(&self, path: &str) -> PathBuf {
+        let path = self.resolve(path);
+        let there = path.ancestors().find_map(|part| {
+            let rest = path.strip_prefix(part).ok()?;
+            let part = bae_model::asset::on_disk(part)?;
+            Some(match rest.as_os_str().is_empty() {
+                true => part,
+                false => part.join(rest),
+            })
+        });
+        there.unwrap_or(path)
+    }
+
     /// Where a render or a project save goes: AE does not ask for the
     /// preference for these.
     pub fn output(&self, path: &Path) -> PathBuf {
-        self.resolve(&path.to_string_lossy())
+        self.on_disk(&path.to_string_lossy())
     }
 
     /// The file a footage item (or a proxy) refers to, and where it is found.
@@ -840,7 +870,7 @@ impl Desktop {
         let view = stage.prim(&item).ok_or("the item is gone")?;
         let file = bae_model::asset::AssetFile::from_prim(&view);
         let project = self.0.project.get();
-        let assets = bae_render::AssetFiles::open(project.as_deref());
+        let assets = bae_render::AssetFiles::open(project.as_deref()).in_time();
         let found = file
             .as_ref()
             .and_then(|f| assets.resolve_file(f).ok().flatten());
@@ -918,7 +948,7 @@ impl Desktop {
     }
 
     fn path(&self, args: &Value) -> Result<PathBuf> {
-        Ok(self.resolve(args["path"].as_str().ok_or("expected a path")?))
+        Ok(self.on_disk(args["path"].as_str().ok_or("expected a path")?))
     }
 
     fn file(&self, op: &str, args: &Value) -> Result<Value> {
@@ -942,8 +972,13 @@ impl Desktop {
             "knownFolder" => Ok(json!(known_folder(
                 args["name"].as_str().ok_or("expected a folder name")?
             ))),
-            "absolute" => Ok(json!(self.path(args)?)),
-            "parent" => Ok(json!(self.path(args)?.parent())),
+            "absolute" | "parent" => {
+                let path = self.resolve(args["path"].as_str().ok_or("expected a path")?);
+                Ok(match op {
+                    "absolute" => json!(path),
+                    _ => json!(path.parent()),
+                })
+            }
             "exists" => {
                 let path = self.path(args)?;
                 Ok(json!(match args["folder"].as_bool() {
@@ -1056,7 +1091,7 @@ impl Desktop {
                 let to = if op == "rename" && !to.contains(['/', '\\']) {
                     from.with_file_name(to)
                 } else {
-                    self.resolve(to)
+                    self.on_disk(to)
                 };
                 let done = if op == "rename" {
                     // (The same file when only the case of its name changes.)
@@ -1092,7 +1127,7 @@ impl Desktop {
             }
             "createAlias" => {
                 self.check_write()?;
-                let to = self.resolve(args["to"].as_str().ok_or("expected a target")?);
+                let to = self.on_disk(args["to"].as_str().ok_or("expected a target")?);
                 #[cfg(unix)]
                 let done = std::os::unix::fs::symlink(&to, self.path(args)?).is_ok();
                 #[cfg(not(unix))]
@@ -1534,6 +1569,65 @@ mod file_tests {
         if cfg!(windows) {
             assert!(known_folder("system").unwrap().ends_with("SYSTEM32"));
         }
+        // (Scripts go on with each of them, `Folder.desktop.fsName`.)
+        if cfg!(target_os = "linux") {
+            for name in [
+                "home",
+                "desktop",
+                "myDocuments",
+                "userData",
+                "temp",
+                "trash",
+                "appData",
+                "commonFiles",
+                "system",
+                "startup",
+                "appPackage",
+            ] {
+                assert!(
+                    known_folder(name).is_some_and(|p| p.is_absolute()),
+                    "{name}"
+                );
+            }
+            for name in ["appData", "commonFiles", "system"] {
+                assert!(known_folder(name).unwrap().is_dir(), "{name}");
+            }
+        }
+    }
+
+    /// `File("logo.png")` is `Logo.PNG` where scripts are made. What is new gets the name the
+    /// script gives it, in the folder that is there.
+    #[test]
+    fn a_scripts_files_are_found_as_the_disk_spells_them() {
+        let dir = tempfile::tempdir().unwrap();
+        let there = dir.path().join("Sub Folder");
+        std::fs::create_dir(&there).unwrap();
+        std::fs::write(there.join("Caf\u{e9} One.TXT"), "coffee").unwrap();
+        let source = r#"
+        var said = [], sub = "@@/sub folder/";
+        var f = new File(sub + "cafe\u0301 one.txt");
+        said.push(f.exists, f.length, f.open("r"), f.read(), f.close());
+        said.push(new Folder("@@/SUB FOLDER").getFiles("*.txt").length);
+        var n = new File(sub + "New.txt");
+        said.push(n.exists, n.open("w"), n.write("a"), n.close(), n.exists);
+        said.push(f.copy(sub + "Copy.txt"), f.rename("cafe one.txt"), n.remove());
+        said.push(new File(sub + "none.txt").exists, new Folder("@@/other").create());
+        said.join(" ");
+        "#;
+        let named = dir.path().to_string_lossy().replace('\\', "/");
+        let (d, _prefs) = desktop(true);
+        assert_eq!(
+            says(d, &source.replace("@@", &named)),
+            "true 6 true coffee true 1 false true true true true true true true false true"
+        );
+        let names = |dir: &Path| {
+            let entries = std::fs::read_dir(dir).unwrap();
+            let names = entries.map(|e| e.unwrap().file_name().into_string().unwrap());
+            names.collect::<std::collections::BTreeSet<_>>()
+        };
+        let expected = |names: &[&str]| names.iter().map(|n| (*n).to_owned()).collect();
+        assert_eq!(names(dir.path()), expected(&["Sub Folder", "other"]));
+        assert_eq!(names(&there), expected(&["Copy.txt", "cafe one.txt"]));
     }
 
     /// `encoding = "BINARY"`: each character is one byte, as scripts write
@@ -1689,21 +1783,21 @@ mod file_tests {
         said.join(" ");
         "#;
         let named = file.to_string_lossy().replace('\\', "/");
-        let mut cases = vec![(
-            "UTF-8",
-            &b"a\xff\xe4\xbd \xe4\xbd\xa0\xe5\xa5\xbd\xfe\r\nend"[..],
-            &b"a\xff\xe4\xbd \xe4\xba\xba\xe5\xa5\xbd\xfe\r\nend"[..],
-            "97 65533 65533 32 5 true 8 22909",
-        )];
-        if cfg!(any(windows, target_os = "macos")) {
+        let cases = [
+            (
+                "UTF-8",
+                &b"a\xff\xe4\xbd \xe4\xbd\xa0\xe5\xa5\xbd\xfe\r\nend"[..],
+                &b"a\xff\xe4\xbd \xe4\xba\xba\xe5\xa5\xbd\xfe\r\nend"[..],
+                "97 65533 65533 32 5 true 8 22909",
+            ),
             // The second: half a character, then a space.
-            cases.push((
+            (
                 "GBK",
                 b"\xd6\xd0\xd6 \xa1\xc2\xb9\xfa\xba\xc3\xd6",
                 b"\xd6\xd0\xd6 \xa1\xc2\xc8\xcb\xba\xc3\xd6",
                 "20013 65533 32 247 6 true 8 22909",
-            ));
-        }
+            ),
+        ];
         for (encoding, before, after, says_so) in cases {
             std::fs::write(&file, before).unwrap();
             let source = source.replace("@@", &named).replace("ENCODING", encoding);

@@ -1386,6 +1386,29 @@ fn a_comp_a_script_opens_comes_to_the_front() {
     }
 }
 
+/// Many scripts begin in a new project: those of File ▸ Scripts run without a comp, whichever
+/// panel is in front.
+#[test]
+fn a_listed_script_runs_without_a_comp_whichever_panel_is_in_front() {
+    let dir = tempfile::tempdir().unwrap();
+    let dirs = bae_platform::AppDirs::under_root(dir.path().join("app"));
+    let scripts = dirs.data.join("Scripts");
+    std::fs::create_dir_all(&scripts).unwrap();
+    let script = "app.project.items.addFolder('Made by a script');";
+    std::fs::write(scripts.join("Folder.jsx"), script).unwrap();
+    let mut h = desktop_with(dir.path(), false);
+    let panels = h.state().workspace.open_panels();
+    assert!(panels.iter().any(|p| p.kind() == "project"), "{panels:?}");
+    for (made, panel) in panels.iter().enumerate() {
+        h.state_mut().workspace.focus_panel(panel.kind());
+        settle(&mut h);
+        assert!(h.state_mut().menu("motion.file.script.Folder.jsx"));
+        settle(&mut h);
+        let items = bae_motion::items::items(h.state().stage());
+        assert_eq!(items.len(), made + 1, "with {panel:?} in front");
+    }
+}
+
 /// A script session (a CEP page's `evalScript`) shows the system's folder
 /// and file dialogs, as in AE; ScriptUI windows stay unavailable there.
 #[test]

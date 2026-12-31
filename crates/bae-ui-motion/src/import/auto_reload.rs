@@ -176,13 +176,7 @@ fn run(scans: mpsc::Receiver<Scan>, complete: mpsc::Sender<Batch>) {
     // Photoshop files that could not be read, as they were then: said once.
     let mut unreadable = HashMap::<PathBuf, (u64, Option<i64>)>::new();
     for scan in scans {
-        let assets = match &scan.project {
-            Some(path) => match bae_render::AssetFiles::for_location(path, vec![]) {
-                Ok(assets) => assets,
-                Err(_) => bae_render::AssetFiles::beside(path),
-            },
-            None => bae_render::AssetFiles::new(None),
-        };
+        let assets = bae_render::AssetFiles::open(scan.project.as_deref()).in_time();
         let mut next = Stamps::new();
         let mut files = Vec::new();
         let mut layered = Vec::<(PathBuf, AssetFile, Vec<Source>)>::new();
@@ -219,7 +213,8 @@ fn run(scans: mpsc::Receiver<Scan>, complete: mpsc::Sender<Batch>) {
                 };
                 changed = (sequences.get(&(original.clone(), source.part)))
                     .is_some_and(|old| old != stamp)
-                    || Path::new(&source.file.original).file_name() != stamp.first.file_name();
+                    || bae_model::file_key(source.file.file_name())
+                        != bae_model::file_key(&super::file_name(&stamp.first));
                 path = &stamp.first;
             }
             if !scan.focused {

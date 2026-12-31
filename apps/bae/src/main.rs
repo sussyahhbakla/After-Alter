@@ -112,6 +112,14 @@ pub fn main() -> ExitCode {
     };
     // Where footage is on this computer, which projects do not say.
     bae_model::asset::keep_in(&dirs.state.join("footage-places"));
+    #[cfg(target_os = "linux")]
+    {
+        // And where the disks, shares and home folders of a Windows or a Mac are here.
+        use bae_platform::mounts::{is_in_reach, remember_in, seen_from_here};
+        bae_model::asset::look_also(seen_from_here);
+        bae_model::asset::remember_in(&dirs.state.join("footage-folders.json"), is_in_reach);
+        remember_in(&dirs.state.join("shares.json"));
+    }
     bae_aex::register_camera_luts();
     let mut builder = AppBuilder::new();
     builder.insert_resource(dirs.clone());

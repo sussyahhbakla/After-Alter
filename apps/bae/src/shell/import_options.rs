@@ -3,16 +3,47 @@
 //! of a series, "Sequence not available" for other files); Import As only for
 //! layered Photoshop files. The formats come from `bae-media`, so the dialogs
 //! follow what BAE can import. The Windows dialog asks here for every
-//! selection; the macOS panel gets the format names once.
+//! selection; the macOS panel gets the format names once. The dialogs of a Linux
+//! desktop show none of the options: BAE asks after them (`bae_ui_motion::import`).
 
 use std::path::Path;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 use std::path::PathBuf;
 
 use bae_media::MediaFormats;
 
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 use crate::i18n::tr;
+
+/// What was chosen in a dialog without options: read as After Effects' panel would have it
+/// without another click.
+#[cfg(target_os = "linux")]
+pub fn selection(paths: Vec<PathBuf>) -> bae_ui::files::ImportSelection {
+    bae_ui::files::ImportSelection {
+        sequences: matches!(&paths[..], [one] if in_series(one)),
+        paths,
+        alphabetical: false,
+        create_comp: false,
+        photoshop_kind: Default::default(),
+    }
+}
+
+/// `request` with the filters of the Windows dialog. (File names of cameras are often in
+/// capitals, and here `*.jpg` does not have to mean them, too.)
+#[cfg(target_os = "linux")]
+pub fn with_filters(request: &bae_ui::files::OpenRequest) -> bae_ui::files::OpenRequest {
+    let known = acceptable_extensions(&MediaFormats::builtin());
+    let capitals: Vec<String> = known.iter().map(|e| e.to_ascii_uppercase()).collect();
+    let mut request = request.clone();
+    request.filters = vec![
+        (
+            tr("All Acceptable Files").to_owned(),
+            known.into_iter().chain(capitals).collect(),
+        ),
+        (tr("All Files").to_owned(), vec!["*".to_owned()]),
+    ];
+    request
+}
 
 /// The "<Format> Sequence" check box for the first selected file.
 #[cfg(any(windows, test))]
@@ -61,7 +92,7 @@ pub fn is_layered(path: &Path) -> bool {
 }
 
 /// Every extension BAE imports, for the "All Acceptable Files" filter.
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 pub fn acceptable_extensions(formats: &MediaFormats) -> Vec<String> {
     let mut all: Vec<String> = formats
         .iter()
@@ -80,6 +111,7 @@ pub fn acceptable_extensions(formats: &MediaFormats) -> Vec<String> {
 
 /// The still formats that import as sequences: each extension (lowercase) and
 /// AE's name for its format (the importer's name: "PNG", "OpenEXR").
+#[cfg(any(target_os = "macos", windows, test))]
 pub fn sequence_formats(formats: &MediaFormats) -> Vec<(String, String)> {
     formats
         .iter()
@@ -165,6 +197,32 @@ mod tests {
             assert_eq!(c.label, tr("Sequence not available"));
         }
         assert!(!sequence_check(&formats, &[]).enabled);
+    }
+
+    /// What the dialog of a Linux desktop cannot ask is as the other systems' dialogs begin. It
+    /// shows files with an ending in capitals, too.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_dialog_without_options_reads_files_as_the_others_begin() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = |name: &&str| dir.path().join(name);
+        let all = ["shot_0001.png", "shot_0002.png", "Logo v3.png"];
+        for name in &all {
+            std::fs::write(file(name), b"").unwrap();
+        }
+        let sequence = |names: &[&str]| selection(names.iter().map(file).collect()).sequences;
+        assert!(sequence(&all[..1]));
+        for stills in [&all[..2], &all[2..], &[]] {
+            assert!(!sequence(stills), "{stills:?}");
+        }
+        let request = with_filters(&Default::default());
+        let [(_, known), (_, any)] = &request.filters[..] else {
+            panic!("{request:?}")
+        };
+        for ending in ["jpg", "JPG", "mov"] {
+            assert!(known.iter().any(|e| e == ending), "{ending}");
+        }
+        assert_eq!(any[..], ["*"]);
     }
 
     #[test]

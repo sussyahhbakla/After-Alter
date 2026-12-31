@@ -895,6 +895,10 @@ impl Workspace {
         let kind = crate::ae_import::Kind::Workspaces;
         let window = crate::ae_import::Window::new(all, kind, last.map(|i| i.from), ctx);
         self.ae_import = Some(window);
+        #[cfg(all(target_os = "linux", not(test)))]
+        if let Some(window) = &mut self.ae_import {
+            window.look(bae_host::ae_prefs::on_other_disks);
+        }
         self.dismiss_home();
     }
 
@@ -1487,11 +1491,10 @@ impl Workspace {
             let offer = self.prefs.current().bool(bae_prefs::keys::OFFER_AE_IMPORT);
             if offer && self.ae_to_offer.is_none() {
                 // (A test does not depend on the AE of the computer it runs on.)
-                let all = match cfg!(test) {
-                    true => Vec::new(),
-                    false => bae_host::ae_prefs::on_this_computer(),
+                self.ae_to_offer = match cfg!(test) {
+                    true => Some(None),
+                    false => crate::ae_import::newest(ui.ctx()),
                 };
-                self.ae_to_offer = Some(all.into_iter().next().map(|ae| ae.name));
             }
             let ae = self.ae_to_offer.iter().flatten().next().filter(|_| offer);
             if let Some(choice) = home::show(ui.ctx(), area, rows, now, ae.map(String::as_str)) {

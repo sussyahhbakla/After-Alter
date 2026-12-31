@@ -42,6 +42,7 @@ impl PreviewAudio {
     pub(super) fn new(files: AssetFiles, repaint: impl Fn() + Send + 'static) -> Self {
         let (jobs, receiver) = mpsc::channel::<Job>();
         let (plans_tx, plans) = mpsc::channel();
+        let files = files.in_time();
         if let Err(error) = std::thread::Builder::new()
             .name("bae-audio-visual-prep".into())
             .spawn(move || {

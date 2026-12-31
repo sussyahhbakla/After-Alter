@@ -470,6 +470,7 @@ const ZH: &[(&str, &str)] = &[
     ("Import Folder", "导入文件夹"),
     ("All Acceptable Files", "所有可接受的文件"),
     ("All Files (*.*)", "所有文件 (*.*)"),
+    ("All Files", "所有文件"),
     // Window ▸ Workspace (AE 26: 将“默认”重置为已保存的布局).
     (
         "Reset “{name}” to Saved Layout",

@@ -3975,6 +3975,105 @@ fn import_file_and_files_dropped_on_the_project_panel() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A system's file window without After Effects' options: a box asks how one of several numbered
+/// pictures comes in, with the tick the window would have. Nobody is asked about another file.
+#[test]
+fn a_box_asks_about_numbered_pictures_where_the_window_does_not() {
+    use bae_ui::files::{FilePicker, ImportSelection, OpenRequest, SharedFilePicker};
+    struct Plain(Vec<std::path::PathBuf>, bool);
+    impl FilePicker for Plain {
+        fn open(&self, _: &OpenRequest) -> Vec<std::path::PathBuf> {
+            self.0.clone()
+        }
+        fn import(&self, request: &OpenRequest) -> ImportSelection {
+            ImportSelection {
+                paths: self.open(request),
+                sequences: self.1,
+                alphabetical: false,
+                create_comp: false,
+                photoshop_kind: Default::default(),
+            }
+        }
+        fn asks_how(&self) -> bool {
+            false
+        }
+        fn pick_folder(&self, _: &str) -> Option<std::path::PathBuf> {
+            self.0.first()?.parent().map(Into::into)
+        }
+    }
+    let dir = import_fixture("box");
+    let shot = |n: i64| dir.join("plates").join(format!("shot_{n:04}.png"));
+    let mut h = Harness::new();
+    let mut project = ProjectPanel::default();
+    let import = |h: &mut Harness, project: &mut ProjectPanel, files: &[_], series| {
+        let picker = SharedFilePicker::new(Plain(files.to_vec(), series));
+        h.resources.insert(picker);
+        h.action(project, Invocation::new(crate::actions::ids::IMPORT_FILE))
+    };
+    let names = |r: &PanelRequests| -> Vec<String> {
+        let files = r.invocations.iter().flat_map(|i| {
+            assert_eq!(i.id, "item.import");
+            i.params["files"].as_array().unwrap().clone()
+        });
+        files
+            .map(|f| f["name"].as_str().unwrap().to_owned())
+            .collect()
+    };
+    // One of three: Enter takes them all, as the tick says.
+    let r = import(&mut h, &mut project, &[shot(2)], true);
+    assert!(r.invocations.is_empty());
+    let r = h.answer_dialog(egui::Key::Enter);
+    assert_eq!(names(&r), ["shot_[0001-0003].png"]);
+    assert!(!h.dialogs().is_open());
+    // Without the tick it is a picture; Esc imports nothing.
+    import(&mut h, &mut project, &[shot(2)], false);
+    assert_eq!(names(&h.answer_dialog(egui::Key::Enter)), ["shot_0002.png"]);
+    import(&mut h, &mut project, &[shot(2)], true);
+    let r = h.answer_dialog(egui::Key::Escape);
+    assert!(r.invocations.is_empty() && !h.dialogs().is_open());
+    // Every other file comes in at once: one without a number, one that is the only one of its
+    // kind, several that have nothing to do with each other.
+    let alone = dir.join("take 7.png");
+    std::fs::write(&alone, PNG_1X1).unwrap();
+    for (files, expected) in [
+        (vec![dir.join("logo.png")], &["logo.png"][..]),
+        (vec![alone.clone()], &["take 7.png"]),
+        (vec![shot(1), alone], &["shot_0001.png", "take 7.png"]),
+    ] {
+        let r = import(&mut h, &mut project, &files, false);
+        assert_eq!(names(&r), expected);
+        assert!(!h.dialogs().is_open());
+    }
+    // Several of the same row could be meant as one.
+    let r = import(&mut h, &mut project, &[shot(1), shot(3)], false);
+    assert!(r.invocations.is_empty());
+    let r = h.answer_dialog(egui::Key::Enter);
+    assert_eq!(names(&r), ["shot_0001.png", "shot_0003.png"]);
+    h.apply(r);
+    // Replace Footage asks the same.
+    let logo = import(&mut h, &mut project, &[dir.join("logo.png")], false);
+    h.apply(logo);
+    let assets = PrimPath::new(query::ASSETS_FOLDER).unwrap();
+    let item = h.stage.children(&assets).last().unwrap().clone();
+    assert_eq!(query::display_name_of(&h.stage, &item), "logo.png");
+    h.session().lock().selected_items = vec![item.clone()];
+    h.resources
+        .insert(SharedFilePicker::new(Plain(vec![shot(3)], true)));
+    let replace = Invocation::new(crate::actions::ids::REPLACE_FOOTAGE);
+    assert!(h.action(&mut project, replace).invocations.is_empty());
+    let r = h.answer_dialog(egui::Key::Enter);
+    assert_eq!(r.invocations[0].id, "item.replace_file");
+    h.apply(r);
+    let kind = query::static_value(&h.stage.prim(&item).unwrap(), "kind");
+    assert_eq!(kind, Some(Value::Enum("sequence".into())));
+    // File > Import > Folder: its pictures are one sequence.
+    let folder = Invocation::with_params(crate::actions::ids::IMPORT_FILE, json!({"folder": true}));
+    h.session().lock().selected_items.clear();
+    let r = h.action(&mut project, folder);
+    assert_eq!(names(&r), ["shot_[0001-0003].png"]);
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 /// Pictures with numbers in their names, dropped on the Project panel and on a comp: each is
 /// a still, as long as the comp or as Preferences ▸ Import says, and its layer goes on for as
 /// long as one likes (AE). Two of them were a film of two frames.

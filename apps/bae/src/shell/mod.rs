@@ -34,7 +34,7 @@ mod floating;
 mod font_changes;
 mod for_script;
 pub(crate) mod given;
-#[cfg(any(target_os = "macos", windows, test))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux", test))]
 mod import_options;
 mod leaving;
 #[cfg(target_os = "macos")]
