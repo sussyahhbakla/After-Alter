@@ -10,6 +10,9 @@
 
 use egui::{Color32, Context, FontData, FontDefinitions, FontFamily, FontId, Galley, TextStyle};
 
+#[cfg(target_os = "linux")]
+mod fonts_linux;
+
 const fn rgb(r: u8, g: u8, b: u8) -> Color32 {
     Color32::from_rgb(r, g, b)
 }
@@ -678,6 +681,9 @@ pub struct SystemFont {
 /// 5. `ui-symbols`: the platform symbol font (Apple Symbols, Segoe UI Symbol) for
 ///    arrows, marks and the missing-glyph box `◻`.
 ///
+/// On Linux: the desktop's font, Noto Sans CJK, as many fonts with signs as it takes, and the
+/// emoji (`fonts_linux.rs`).
+///
 /// Found through fontique, the font database bae-text and parley use, once per process.
 pub fn system_ui_fonts() -> &'static [SystemFont] {
     &found_fonts().ui
@@ -751,6 +757,11 @@ fn find_system_ui_fonts_uncached() -> Found {
             &["PingFang SC", "Microsoft YaHei UI", "Microsoft YaHei"],
         )
     });
+    #[cfg(target_os = "linux")]
+    let (ui, cjk) = (
+        fonts_linux::latin(&mut collection).or(ui),
+        fonts_linux::chinese(&mut collection).or(cjk),
+    );
     let ja_locale = Language::parse("ja").ok();
     let japanese: Vec<FamilyId> = collection
         .fallback_families(FallbackKey::new(
@@ -783,16 +794,21 @@ fn find_system_ui_fonts_uncached() -> Found {
         .find(|id| Some(*id) != cjk && Some(*id) != japanese)
         .or_else(|| named(&mut collection, &["Apple SD Gothic Neo", "Malgun Gothic"]))
         .filter(|id| Some(*id) != cjk && Some(*id) != japanese);
+    #[cfg(not(target_os = "linux"))]
     let symbols = named(&mut collection, &["Apple Symbols", "Segoe UI Symbol"]);
+    #[cfg(not(target_os = "linux"))]
+    let symbols = [("ui-symbols", symbols)];
+    #[cfg(target_os = "linux")]
+    let symbols = fonts_linux::signs(&mut collection, &mut cache);
 
     let mut out = Vec::new();
-    for (name, id) in [
+    let fonts = [
         ("ui-text", ui),
         ("ui-cjk", cjk),
         ("ui-ja", japanese),
         ("ui-ko", korean),
-        ("ui-symbols", symbols),
-    ] {
+    ];
+    for (name, id) in fonts.into_iter().chain(symbols) {
         let Some(family) = id.and_then(|id| collection.family(id)) else {
             tracing::warn!("no system font for {name}");
             continue;
