@@ -215,6 +215,36 @@ fn a_bae_says_where_its_footage_is_from_itself() {
     assert_eq!(opened.missing(), []);
 }
 
+/// The whole path in a project of another computer leads nowhere here, the way from the project
+/// does: one that is saved to another folder still says it, and the other computer's path.
+#[test]
+fn a_project_of_another_computer_keeps_the_way_to_its_footage() {
+    let desk = Desk::new();
+    let clip = desk.file("disk/footage/clip.mov", 1);
+    let deep = desk.root.join("disk/a/b/c/d/e/f");
+    fs::create_dir_all(&deep).unwrap();
+    let mut project = Project::new();
+    desk.import(&mut project, "/clip", &clip);
+    embed::save_as(&mut project, &deep.join("Film.bae")).unwrap();
+    for there in [
+        "D:/footage/clip.mov",
+        "//nas/film/footage/clip.mov",
+        "/Volumes/Film/footage/clip.mov",
+        "/Users/somebody/footage/clip.mov",
+    ] {
+        let recorded = bae_model::Value::String(there.to_owned());
+        let recorded = json!({"path": "/clip", "attr": attrs::ORIGINAL, "value": recorded});
+        desk.run(&mut project, "attr.set", recorded);
+        for (folder, up) in [("a/b/c/d/e/f", 7), ("a", 2), ("a/b/c/d/e/f", 7)] {
+            let path = desk.root.join("disk").join(folder).join("Again.bae");
+            embed::save_as(&mut project, &path).unwrap();
+            let way = "../".repeat(up) + "footage/clip.mov";
+            assert_eq!(stored(&project, "/clip"), (Some(way), there.to_owned()));
+            assert_eq!(open_project(&path).unwrap().missing(), []);
+        }
+    }
+}
+
 /// Footage of another computer that is on its disk here. A clip that was rendered again since
 /// goes into a package as well: others from that disk tell where it is.
 #[cfg(target_os = "linux")]
