@@ -1,6 +1,6 @@
 //! A graphics card that has no room for a frame: the computer's memory helps out, and the
 //! picture is the same. (A program of its own: from the second frame on it has such a card.)
-#![cfg(all(windows, feature = "media"))]
+#![cfg(all(any(windows, target_os = "linux"), feature = "media"))]
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -150,7 +150,7 @@ fn a_small_card_draws_what_a_large_one_does_and_stops_where_nothing_is_lent() {
         panic_on_uncaptured_error: false,
         ..GpuContextDescriptor::default().with_env()
     })
-    .expect("a graphics card or Windows' software one");
+    .expect("a graphics card or the system's software one");
     let comp = comp();
     let large = draw(&gpu, &comp).expect("the frame");
     assert!(large.iter().any(|p| *p != large[0]));

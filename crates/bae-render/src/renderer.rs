@@ -525,7 +525,7 @@ pub(crate) fn no_memory() -> RenderError {
 
 /// Which other programs have the card's memory, for an error; empty if none stands out.
 fn who_has_it() -> String {
-    let computer = match bae_gpu::small_card() {
+    let computer = match bae_gpu::lends() {
         true => ", and the computer has too little free memory to help out",
         false => "",
     };
@@ -1407,7 +1407,7 @@ impl Renderer {
             Plan::Build(frames) => (frames, None),
             built => (None, Some(built)),
         };
-        // (On a small card what the last frame did without: 0 on any other.)
+        // (On a card that is full what the last frame did without: 0 on any other.)
         let first = crate::strain::level();
         if first > 0 {
             crate::exec::squeeze(first);
@@ -1479,7 +1479,7 @@ impl Renderer {
     /// over BAE's limit the next one waits for those before it. Where Windows moved some of
     /// it out of the card, everything kept goes too ([`bae_media::memory::moved_away`]).
     #[cfg_attr(
-        not(all(windows, feature = "media")),
+        not(all(any(windows, target_os = "linux"), feature = "media")),
         allow(
             clippy::unnecessary_wraps,
             clippy::needless_pass_by_ref_mut,
@@ -1487,7 +1487,7 @@ impl Renderer {
         )
     )]
     fn hold_back(&mut self) -> Result<(), RenderError> {
-        #[cfg(all(windows, feature = "media"))]
+        #[cfg(all(any(windows, target_os = "linux"), feature = "media"))]
         {
             /// A frame that takes this long is not waited for: another one is as well off.
             const LONGEST: Duration = Duration::from_secs(5);
