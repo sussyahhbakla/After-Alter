@@ -247,6 +247,8 @@ def early(desk):
         program.terminate()
         ends(f"SIGTERM {after} s after the start", program, [0, 1, -signal.SIGTERM], 5)
     step("there is no copy, and nothing to tell", not desk.copies() and "last-crash.txt" not in desk.left(), desk.copies() + desk.left())
+    time.sleep(1)
+    step("nobody is told that it did not start", not desk.boxes(), desk.boxes())
     desk.start()
 
 

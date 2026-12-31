@@ -25,7 +25,7 @@ use egui::ViewportId;
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::raw_window_handle::{HasDisplayHandle as _, RawDisplayHandle};
 
-use super::{Proxy, Shell, UserEvent, dialogs, leaving};
+use super::{Proxy, Shell, UserEvent, dialogs, leaving, no_start_linux};
 use crate::document::ProjectState;
 use crate::emergency;
 
@@ -209,6 +209,8 @@ fn end(window: &Proxy, why: &str, within: Duration) {
 
 /// Without the window, on whatever thread this is.
 fn end_here(why: &str) -> ! {
+    // (If BAE was still starting: that is not what kept it from it.)
+    no_start_linux::is_up();
     emergency::closed(why);
     // (If BAE was on its way out already.)
     leaving::wait_put_away();
