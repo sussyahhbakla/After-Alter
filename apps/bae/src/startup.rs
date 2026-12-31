@@ -108,8 +108,9 @@ pub fn run(mut app: App, dirs: AppDirs) -> ExitCode {
         desktop.use_preferences(&prefs);
     }
     bae_host::prefs::apply(&prefs);
-    if global.smoke_test.is_none() {
-        crate::graphics_card::choose(&mut app, &dirs, &prefs, !is_subcommand);
+    // (The one with the window tries it once it knows that it is that one: `shell::run`.)
+    if global.smoke_test.is_none() && !matches!(invocation, Invocation::Gui(_)) {
+        crate::graphics_card::choose(&mut app, &dirs, &prefs, false);
     }
 
     // Installed plugins (user, system, bundled, BAE_PLUGIN_PATH) and the AE

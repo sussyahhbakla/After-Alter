@@ -354,9 +354,9 @@ enum UserEvent {
     /// see `open_documents`) or a later launch of BAE (Explorer, the command
     /// line), which hands them over and exits. Empty: just come forward.
     OpenFiles(Vec<std::path::PathBuf>),
-    /// Whoever sent those waits to hear that they arrived.
+    /// Those of a later launch that waits to hear that they arrived.
     #[cfg(target_os = "linux")]
-    Answer(std::sync::mpsc::Sender<()>),
+    Offered(only_one_linux::Offer),
     #[cfg(target_os = "macos")]
     Render(bae_ui_motion::render_queue::RenderEvent),
     /// macOS wants BAE to quit, and there is something to ask ([`mac_quit`]).
@@ -608,6 +608,9 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         },
         _ => None,
     };
+    if let (Some(dirs), None) = (&dirs, global.smoke_test) {
+        crate::graphics_card::choose(&mut app, dirs, &prefs, true);
+    }
 
     let mut builder = EventLoop::<UserEvent>::with_user_event();
     #[cfg(windows)]
@@ -677,10 +680,13 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         let proxy = std::sync::Mutex::new(proxy.clone());
         let served = instance.serve(move |paths| {
             let proxy = proxy.lock().unwrap();
-            let arrived = proxy.send_event(UserEvent::OpenFiles(paths)).is_ok();
+            let sends = |event| proxy.send_event(event).is_ok();
             #[cfg(target_os = "linux")]
-            let arrived = arrived && only_one_linux::window_answers(&proxy);
-            arrived
+            {
+                only_one_linux::window_takes(paths, sends)
+            }
+            #[cfg(not(target_os = "linux"))]
+            sends(UserEvent::OpenFiles(paths))
         });
         if let Err(error) = served {
             tracing::warn!("projects opened while BAE runs cannot reach it: {error}");
@@ -938,6 +944,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         repaint_at: None,
         heard: None,
         last_present: None,
+        shown: false,
         redraws: Default::default(),
         hidden: None,
         passed: None,
@@ -1153,15 +1160,20 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     // to. (A process ended before that leaves them next to the file, for the
     // next one to open it.)
     let last_words = shell.last_words.take();
+    // (The box is a program of its own. What comes next may never come back: it is the driver that
+    // stopped, and it takes down what it has of BAE's.)
+    #[cfg(target_os = "linux")]
+    if let Some(words) = &last_words {
+        leaving::writes("the user reads why");
+        bae_platform::message::say(bae_platform::APP_NAME, words);
+    }
     leaving::step(ALL_IT_HAD, ALL_WITHIN);
     drop(shell);
     leaving::step(OTHER_STARTS, TAKEN_DOWN_WITHIN);
     drop(instance);
+    #[cfg(not(target_os = "linux"))]
     if let Some(words) = last_words {
         leaving::writes("the user reads why");
-        #[cfg(target_os = "linux")]
-        bae_platform::message::say(bae_platform::APP_NAME, &words);
-        #[cfg(not(target_os = "linux"))]
         rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)
             .set_title(bae_platform::APP_NAME)
@@ -1346,6 +1358,8 @@ struct Shell {
     repaint_at: Option<Instant>,
     /// When the last frame reached the surface (paces idle repaints).
     last_present: Option<Instant>,
+    /// Whether the main window has shown a picture: BAE has started.
+    shown: bool,
     /// When the oldest pointer event no frame has shown yet came.
     heard: Option<Instant>,
     /// Who asks for the pictures.
@@ -1711,8 +1725,15 @@ impl Shell {
             self.app.insert_resource(picker);
         }
 
+        // Pictures of a device that was lost: nobody draws them any more, and they keep it.
+        if let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>() {
+            let mut session = session.lock();
+            (session.scope_frame, session.scope_source) = (None, None);
+        }
+        bae_ui_motion::render_queue::use_gpu(self.app.resources(), &gpu);
         // Placeholder composition until the renderer (workstream 04) publishes one.
         if let Some(registry) = self.app.resource::<Arc<ViewportTextureRegistry>>().cloned() {
+            registry.take_out_all();
             if let Some(old) = self.viewer.take() {
                 registry.remove(old);
             }
@@ -1771,7 +1792,15 @@ impl Shell {
         {
             tracing::warn!("cannot save the workspace layout: {error}");
         }
-        self.window_state = WindowState::capture(&view.window, &self.window_state);
+        // (Not how it is while a preview fills the screen: BAE would start like that for good. On
+        // Linux it was noted when the preview began.)
+        let before_preview = self.workspace.fullscreen_before_preview();
+        if before_preview.is_none() || cfg!(not(target_os = "linux")) {
+            self.window_state = WindowState::capture(&view.window, &self.window_state);
+        }
+        if let Some(fullscreen) = before_preview {
+            self.window_state.fullscreen = fullscreen;
+        }
         if let Some(file) = &self.window_file
             && let Err(error) = file.save(&self.window_state)
         {
@@ -4984,6 +5013,8 @@ impl Shell {
             // (The window's close button may bring a question while a menu is open.)
             if workspace.has_alerts() {
                 self.menu_bar.close();
+                #[cfg(target_os = "linux")]
+                self.menus.windows.close(&view.egui_ctx);
             }
             (menu.map(|menu| (menu, &mut self.menu_bar)), None)
         };
@@ -5448,15 +5479,13 @@ impl Shell {
         }
 
         if presented {
-            #[cfg(target_os = "linux")]
-            if self.last_present.is_none() {
+            if !std::mem::replace(&mut self.shown, true) {
+                #[cfg(target_os = "linux")]
                 no_start_linux::is_up();
-            }
-            if self.last_present.is_none()
-                && let Some(card) = crate::graphics_card::started()
-            {
-                self.editing_notice_at = None;
-                (view.status).say(tr(CARD_NOTICE).replace("{card}", &card));
+                if let Some(card) = crate::graphics_card::started() {
+                    self.editing_notice_at = None;
+                    (view.status).say(tr(CARD_NOTICE).replace("{card}", &card));
+                }
             }
             self.last_present = Some(Instant::now());
             if let Some(updates) = &mut self.workspace.updates {
@@ -6450,7 +6479,11 @@ impl ApplicationHandler<UserEvent> for Shell {
             #[cfg(target_os = "linux")]
             UserEvent::Ends(told) => self.told_of_an_end(event_loop, told),
             #[cfg(target_os = "linux")]
-            UserEvent::Answer(to) => drop(to.send(())),
+            UserEvent::Offered(offer) => {
+                if let Some(paths) = offer.take() {
+                    self.user_event(event_loop, UserEvent::OpenFiles(paths));
+                }
+            }
             #[cfg(target_os = "linux")]
             UserEvent::KdeKeys(held, told) => self.kde_keys_read(&held, &told),
             UserEvent::AepDefault(state) => {
