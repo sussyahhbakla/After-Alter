@@ -1270,10 +1270,17 @@ impl StagingBuffer {
             memory_flags: hal::MemoryFlags::TRANSIENT,
         };
 
+        // BAE: without memory for it this write fails, as other buffers do. Upstream gives up
+        // the device.
         let raw = unsafe { device.raw().create_buffer(&stage_desc) }
-            .map_err(|e| device.handle_hal_error(e))?;
-        let mapping = unsafe { device.raw().map_buffer(raw.as_ref(), 0..size.get()) }
-            .map_err(|e| device.handle_hal_error(e))?;
+            .map_err(|e| device.handle_hal_error_with_nonfatal_oom(e))?;
+        let mapping = match unsafe { device.raw().map_buffer(raw.as_ref(), 0..size.get()) } {
+            Ok(mapping) => mapping,
+            Err(e) => {
+                unsafe { device.raw().destroy_buffer(raw) };
+                return Err(device.handle_hal_error_with_nonfatal_oom(e));
+            }
+        };
 
         let staging_buffer = StagingBuffer {
             raw,
