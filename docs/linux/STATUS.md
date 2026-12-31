@@ -21,7 +21,7 @@ a real Plasma session, a pen or a loudspeaker does is still to be seen on the ow
 
 | What | What happens |
 | --- | --- |
-| After Effects plug-ins (`.aex`) | Not started on Linux |
+| After Effects plug-ins (`.aex`) | Not yet. Being built: a small Windows program loads them inside Wine, so that a plug-in that crashes cannot take the program with it |
 | Extension panels (CEP, `.zxp`) | Not shown |
 | Cineware, Mocha AE, mocha shape, Camera-Shake Deblur | These four effects are missing; a project that uses them opens, the effect does nothing and is kept when saving |
 | Decoding and encoding movies on the graphics card | The processor does it |
