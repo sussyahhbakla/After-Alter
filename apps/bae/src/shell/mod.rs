@@ -53,6 +53,8 @@ mod native_menus;
 #[cfg(target_os = "linux")]
 pub(crate) mod no_start_linux;
 mod numpad;
+#[cfg(target_os = "linux")]
+mod only_one_linux;
 #[cfg(target_os = "macos")]
 mod open_documents;
 #[cfg(not(any(target_os = "macos", windows)))]
@@ -111,8 +113,9 @@ use bae_gpu::{
     AdapterSelection, DeviceLostSubscription, GpuContext, GpuContextDescriptor, GpuError,
     PresentModePreference, SurfaceColorPreference, SurfaceOptions, WindowSurface, wgpu,
 };
-use bae_platform::single_instance::SingleInstanceError;
-use bae_platform::{AppDirs, GlobalOptions, SettingsFile, SingleInstance, clipboard, crash};
+use bae_platform::{AppDirs, GlobalOptions, SettingsFile, clipboard, crash};
+#[cfg(not(target_os = "linux"))]
+use bae_platform::{SingleInstance, single_instance::SingleInstanceError};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopClosed, EventLoopProxy};
@@ -346,6 +349,9 @@ enum UserEvent {
     /// see `open_documents`) or a later launch of BAE (Explorer, the command
     /// line), which hands them over and exits. Empty: just come forward.
     OpenFiles(Vec<std::path::PathBuf>),
+    /// Whoever sent those waits to hear that they arrived.
+    #[cfg(target_os = "linux")]
+    Answer(std::sync::mpsc::Sender<()>),
     #[cfg(target_os = "macos")]
     Render(bae_ui_motion::render_queue::RenderEvent),
     /// macOS wants BAE to quit, and there is something to ask ([`mac_quit`]).
@@ -551,6 +557,12 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
 
     // One GUI per user, except for smoke tests (CI, or next to a running instance).
     let mut instance = match (&dirs, global.smoke_test) {
+        #[cfg(target_os = "linux")]
+        (Some(dirs), None) => match only_one_linux::begins(&dirs.state, &global.open) {
+            Ok(instance) => instance,
+            Err(ends) => return ends,
+        },
+        #[cfg(not(target_os = "linux"))]
         (Some(dirs), None) => match SingleInstance::acquire(&dirs.state, INSTANCE) {
             Ok(guard) => Some(guard),
             Err(SingleInstanceError::AlreadyRunning { pid }) => {
@@ -566,13 +578,6 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
                     });
                 return match forwarded {
                     Ok(()) => ExitCode::SUCCESS,
-                    #[cfg(target_os = "linux")]
-                    Err(error) => {
-                        tracing::error!("the BAE that runs does not answer: {error}");
-                        no_start_linux::other_is_silent(pid);
-                        ExitCode::FAILURE
-                    }
-                    #[cfg(not(target_os = "linux"))]
                     Err(error) => {
                         let pid = pid.map(|p| format!(" (pid {p})")).unwrap_or_default();
                         eprintln!(
@@ -659,7 +664,10 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         let proxy = std::sync::Mutex::new(proxy.clone());
         let served = instance.serve(move |paths| {
             let proxy = proxy.lock().unwrap();
-            let _ = proxy.send_event(UserEvent::OpenFiles(paths));
+            let arrived = proxy.send_event(UserEvent::OpenFiles(paths)).is_ok();
+            #[cfg(target_os = "linux")]
+            let arrived = arrived && only_one_linux::window_answers(&proxy);
+            arrived
         });
         if let Err(error) = served {
             tracing::warn!("projects opened while BAE runs cannot reach it: {error}");
@@ -1037,7 +1045,13 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             shell.ends = ends_linux::Ends::listen(&shell.proxy);
         }
     }
-    if let Err(error) = event_loop.run_app(&mut shell) {
+    let ended = event_loop.run_app(&mut shell);
+    // (Files that come now would be lost: whoever brings them waits, and opens them itself.)
+    #[cfg(target_os = "linux")]
+    if let Some(instance) = &mut instance {
+        instance.stop_serving();
+    }
+    if let Err(error) = ended {
         tracing::error!("event loop error: {error}");
         return ExitCode::FAILURE;
     }
@@ -6364,6 +6378,8 @@ impl ApplicationHandler<UserEvent> for Shell {
             UserEvent::Misplaced(found) => self.misplaced = Some(found),
             #[cfg(target_os = "linux")]
             UserEvent::Ends(told) => self.told_of_an_end(event_loop, told),
+            #[cfg(target_os = "linux")]
+            UserEvent::Answer(to) => drop(to.send(())),
             #[cfg(target_os = "linux")]
             UserEvent::KdeKeys(held, told) => self.kde_keys_read(&held, &told),
             UserEvent::AepDefault(state) => {
