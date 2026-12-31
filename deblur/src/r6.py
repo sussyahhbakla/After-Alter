@@ -3,7 +3,7 @@ from r1 import *
 from scene import *
 import subprocess
 open('/home/user/tmp/deblur/lab/wgsl/new/old_rim.wgsl', 'w').write(subprocess.run(['git', '-C', '/home/user/w/deblur', 'show', '0128685:crates/bae-effects/src/effects/temporal/deblur.wgsl'], capture_output=True, text=True).stdout)
-REPO = '/home/user/tmp/deblur/deblur_new.wgsl'
+REPO = '/home/user/w/deblur/crates/bae-effects/src/effects/temporal/deblur.wgsl'
 wg2.NEW = '/home/user/tmp/deblur/lab/wgsl/new/old_rim.wgsl'; old = Lab2(); wg2.NEW = REPO; new = Lab2()
 still = lambda t: (1200., 760., 0., 1.)
 class C2(Clip): pass
