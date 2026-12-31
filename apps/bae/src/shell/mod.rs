@@ -486,8 +486,11 @@ const EDITING_SHOWN_FOR: Duration = Duration::from_secs(10);
 /// How long file commands wait for the frame that commits a value being typed
 /// before they run anyway (a window that does not redraw, e.g. minimized).
 const COMMIT_WAIT: Duration = Duration::from_millis(300);
-/// How often device recovery is attempted before giving up.
+/// How often in a row device recovery is attempted before giving up.
 const MAX_DEVICE_RECOVERIES: u32 = 3;
+/// After a device worked for so long the next loss is the first of a row again: a driver may
+/// lose it each time the computer sleeps.
+const WORKS_AGAIN: Duration = Duration::from_secs(60);
 
 /// The single-instance lock and channel of the GUI.
 const INSTANCE: &str = "bae-gui";
@@ -845,6 +848,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         to_show: None,
         last_resize: None,
         recoveries: 0,
+        lost: None,
         last_words: None,
         debug_lose_card: std::env::var_os(DEBUG_LOSE_CARD).map(Into::into),
         gate: CommitGate::default(),
@@ -1217,6 +1221,8 @@ struct Shell {
     /// Time of the last `Resized` event while live-resize mode is on.
     last_resize: Option<Instant>,
     recoveries: u32,
+    /// When the device was lost last, and how often in a row by then ([`WORKS_AGAIN`]).
+    lost: Option<(Instant, u32)>,
     /// Why BAE ends, said by the system's message box once its windows are gone.
     last_words: Option<String>,
     /// [`DEBUG_LOSE_CARD`].
@@ -4468,13 +4474,16 @@ impl Shell {
             end_as_it_is(&reason);
         }
         self.recoveries += 1;
+        let before = self.lost.filter(|(at, _)| at.elapsed() < WORKS_AGAIN);
+        let in_a_row = before.map_or(0, |(_, times)| times) + 1;
+        self.lost = Some((Instant::now(), in_a_row));
         let info = view.gpu.lost_info();
         tracing::warn!(
             "GPU device lost ({}); recreating (attempt {})",
             info.map(|i| i.message).unwrap_or_default(),
             self.recoveries
         );
-        if self.recoveries > MAX_DEVICE_RECOVERIES {
+        if in_a_row > MAX_DEVICE_RECOVERIES {
             self.end_without_gpu(
                 event_loop,
                 &anyhow::anyhow!("the GPU device was lost repeatedly; giving up"),
