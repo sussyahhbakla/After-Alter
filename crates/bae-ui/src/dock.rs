@@ -3059,9 +3059,11 @@ impl Dock {
         let Some(fl) = self.layout.floating.iter().find(|f| f.window == window) else {
             return;
         };
-        let title = first_tab(&fl.root)
+        let mut title = first_tab(&fl.root)
             .map(|p| tr(host.tab(&p).spoken()).to_owned())
             .unwrap_or_default();
+        // (A composition can have any name, and a zero in that of a window ends BAE on Linux.)
+        title.retain(|c| !c.is_control());
         // The window holds its title bar where the app draws it (macOS).
         let bar = vec2(0.0, crate::titlebar::height());
         let mut builder = ViewportBuilder::default()
@@ -5685,6 +5687,20 @@ mod native_tests {
         shown(before.0, false);
         pass(&ctx, &mut dock, &mut host, Vec::new());
         assert_eq!(place(&dock), own);
+    }
+
+    /// A script named a composition with a zero in it, and BAE ended as a floating panel had it
+    /// for a title.
+    #[test]
+    fn the_title_of_a_window_has_no_control_characters() {
+        let ctx = context();
+        let mut host = Host(Vec::new());
+        let mut dock = Dock::new(layout());
+        dock.open_floating("Comp\0 1\n of 2".into(), vec2(240.0, 160.0));
+        pass(&ctx, &mut dock, &mut host, Vec::new());
+        let vid = dock.viewport_id(dock.layout.floating[0].window);
+        let built = BUILT.with(|b| b.borrow()[&vid].clone());
+        assert_eq!(built.title.as_deref(), Some("Comp 1 of 2"));
     }
 
     /// The list of a button at the lower edge of the second screen opened on the first one.
