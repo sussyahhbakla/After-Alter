@@ -7,6 +7,7 @@ After Alter is an independent program. It contains no Adobe code, and "After Eff
 | What | Where | Licence |
 | --- | --- | --- |
 | [QuickJS-NG](https://github.com/quickjs-ng/quickjs) 0.19.0, the JavaScript engine behind expressions | `third_party/quickjs` | MIT |
+| [Clipper2](https://github.com/AngusJohnson/Clipper2) 2.0.1 by Angus Johnson, polygon clipping | `third_party/clipper2` | Boost 1.0 |
 | [doctest](https://github.com/doctest/doctest), tests only | `third_party/doctest` | MIT |
 
 Local changes to these are listed in `third_party/README.md`.
