@@ -18,7 +18,9 @@ while :; do
   sleep 1
 done
 rm -f "$ticket" $D/release.waits
-echo $$ > /sys/fs/cgroup/memory/bae-release/cgroup.procs
+# (A group of its own with 7 GB: when it needs more, it is ended and not the program of another helper.)
+G=/sys/fs/cgroup/memory/bae-release; [ -d $G ] || mkdir $G; echo 7G > $G/memory.limit_in_bytes
+echo $$ > $G/cgroup.procs
 echo 0 > /sys/fs/cgroup/memory/bae-release/memory.max_usage_in_bytes
 s=$(date +%s); f=$(free_disk); least=$f; date -u +"== begins at %H:%M:%S, $f MB on the disk, $(free_memory) MB of memory" >$L.new
 nice -n 10 /home/user/tools/release/ubuntu.sh env CARGO_BUILD_JOBS=3 PATH=/root/.cargo/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin \
@@ -32,3 +34,5 @@ done
 wait $pid; r=$?
 echo "== ended with $r after $(( $(date +%s) - s )) s, most memory $(( $(cat /sys/fs/cgroup/memory/bae-release/memory.max_usage_in_bytes) >> 20 )) MiB, limit hit $(cat /sys/fs/cgroup/memory/bae-release/memory.failcnt) times, disk $f MB -> least $least MB; target $(du -sh $D/target | cut -f1)" >>$L.new
 mv $L.new $L; tail -25 $L
+# (Out of the group again, which can go then.)
+echo $$ > /sys/fs/cgroup/memory/cgroup.procs; rmdir $G 2>/dev/null
