@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 
-use bae_model::asset::{AssetFile, Names, is_of_windows};
+use bae_model::asset::{AssetFile, Names, in_reach, is_of_windows};
 
 /// Questions under way at the same time.
 const AT_ONCE: usize = 16;
@@ -110,7 +110,8 @@ impl Disk {
     fn look(&self, dir: &Path) -> Arc<OnceLock<Folder>> {
         let cell = self.cell(dir);
         cell.get_or_init(|| {
-            if self.known_missing(dir) {
+            // (Nor is what is on a share that does not answer: it would hold up all the rest.)
+            if self.known_missing(dir) || !in_reach(dir) {
                 return Folder::at(None);
             }
             // (That of a file given by its name alone.)
@@ -130,7 +131,7 @@ impl Disk {
     /// [`Disk::file`] for one that is not there as `path` is written: as macOS and Windows find
     /// it, whose disks compare names without case and accents ([`bae_model::asset::on_disk`]).
     pub(crate) fn like(&self, path: &Path, base: Option<&Path>) -> Option<AssetFile> {
-        if !cfg!(target_os = "linux") || is_of_windows(path) {
+        if !cfg!(target_os = "linux") || is_of_windows(path) || !in_reach(path) {
             return None;
         }
         let (dir, name) = (self.folder_like(path.parent()?)?, path.file_name()?);

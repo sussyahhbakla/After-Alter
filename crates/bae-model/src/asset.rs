@@ -29,7 +29,9 @@ mod elsewhere;
 mod look;
 mod places;
 mod spelling;
-pub use elsewhere::{elsewhere, is_same_elsewhere, look_also, remember, remember_in, was_found_at};
+pub use elsewhere::{
+    Shares, elsewhere, in_reach, is_same_elsewhere, look_also, remember, remember_in, was_found_at,
+};
 pub use look::FolderLook;
 pub use places::{Place, keep_in, known, named, project_is_at, shown};
 pub use spelling::{Names, is_of_windows, on_disk};
@@ -540,6 +542,9 @@ pub struct AssetResolver {
     pub search_dirs: Vec<PathBuf>,
     /// Directory depth for the name search.
     pub search_depth: usize,
+    /// What is on a share that does not answer in time counts as missing ([`in_reach`]): for what
+    /// somebody waits for. Else it is waited for, as an export does.
+    pub in_time: bool,
 }
 
 impl AssetResolver {
@@ -549,6 +554,7 @@ impl AssetResolver {
             mappings,
             search_dirs: Vec::new(),
             search_depth: 4,
+            in_time: false,
         }
     }
 
@@ -588,11 +594,19 @@ impl AssetResolver {
         if file.trim_start.is_some() || !is_absolute(&file.original) {
             return None;
         }
-        elsewhere(&file.original, file.size, self.base_dir.as_deref())
+        let shares = match self.in_time {
+            true => Shares::InTime,
+            false => Shares::Patiently,
+        };
+        elsewhere(&file.original, file.size, self.base_dir.as_deref(), shares)
     }
 
     /// Where the references lead, if a file is `there`.
     fn linked(&self, file: &AssetFile, there: impl Fn(PathBuf) -> Option<PathBuf>) -> Resolution {
+        let there = |path: PathBuf| match self.in_time && !in_reach(&path) {
+            true => None,
+            false => there(path),
+        };
         if let (Some(base), Some(rel)) = (&self.base_dir, &file.relative)
             && let Some(p) = there(join_relative(base, rel))
         {

@@ -103,9 +103,9 @@ pub fn main() -> ExitCode {
     #[cfg(target_os = "linux")]
     {
         // And where the disks, shares and home folders of a Windows or a Mac are here.
-        use bae_platform::mounts::{is_near, seen_from_here};
+        use bae_platform::mounts::{is_in_reach, seen_from_here};
         bae_model::asset::look_also(seen_from_here);
-        bae_model::asset::remember_in(&dirs.state.join("footage-folders.json"), is_near);
+        bae_model::asset::remember_in(&dirs.state.join("footage-folders.json"), is_in_reach);
     }
     bae_aex::register_camera_luts();
     let mut builder = AppBuilder::new();

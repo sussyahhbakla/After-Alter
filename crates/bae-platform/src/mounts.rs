@@ -51,22 +51,40 @@ impl Mount {
 /// What is mounted now, in the order of their names. May wait a moment for the desktop's shares:
 /// not on the UI thread.
 pub fn mounted() -> Arc<[Mount]> {
-    static LIST: Mutex<Option<(Instant, Arc<[Mount]>)>> = Mutex::new(None);
-    let known = lock(&LIST).clone();
-    if let Some((at, list)) = known
+    static LIST: List = Mutex::new(None);
+    for_a_while(&LIST, || {
+        let mut all = of_the_system().to_vec();
+        all.extend(desktops_shares());
+        all.truncate(MOST);
+        all
+    })
+}
+
+/// What the system itself has mounted, without the desktop's shares: known at once.
+fn of_the_system() -> Arc<[Mount]> {
+    static LIST: List = Mutex::new(None);
+    for_a_while(&LIST, || {
+        let table = std::fs::read("/proc/self/mountinfo").unwrap_or_default();
+        let home = crate::dirs::home_dir().unwrap_or_default();
+        let fstab = std::fs::read("/etc/fstab").unwrap_or_default();
+        let [table, fstab] = [&table, &fstab].map(|t| String::from_utf8_lossy(t));
+        parse(&table, &fstab, &home)
+    })
+}
+
+/// What was mounted, and when.
+type List = Mutex<Option<(Instant, Arc<[Mount]>)>>;
+
+/// What is mounted `now`, or was a moment ago.
+fn for_a_while(list: &List, now: impl FnOnce() -> Vec<Mount>) -> Arc<[Mount]> {
+    let known = lock(list).clone();
+    if let Some((at, known)) = known
         && at.elapsed() < LIST_FOR
     {
-        return list;
+        return known;
     }
-    let table = std::fs::read("/proc/self/mountinfo").unwrap_or_default();
-    let home = crate::dirs::home_dir().unwrap_or_default();
-    let fstab = std::fs::read("/etc/fstab").unwrap_or_default();
-    let [table, fstab] = [&table, &fstab].map(|t| String::from_utf8_lossy(t));
-    let mut all = parse(&table, &fstab, &home);
-    all.extend(desktops_shares());
-    all.truncate(MOST);
-    let now: Arc<[Mount]> = all.into();
-    *lock(&LIST) = Some((Instant::now(), now.clone()));
+    let now: Arc<[Mount]> = now().into();
+    *lock(list) = Some((Instant::now(), now.clone()));
     now
 }
 
@@ -207,19 +225,27 @@ fn server_and_way(source: &str) -> Option<(String, String)> {
         Some(share) => share.split_once('/')?,
         None => source.split_once(':')?,
     };
-    let server = server.rsplit('@').next().unwrap_or(server);
     let way = way.trim_matches('/');
-    (!way.is_empty()).then(|| (server.to_owned(), way.to_owned()))
+    (!way.is_empty()).then(|| (without_user(server).to_owned(), way.to_owned()))
+}
+
+/// `nas` of `me@nas`.
+fn without_user(server: &str) -> &str {
+    server.rsplit('@').next().unwrap_or(server)
 }
 
 /// The shares that file managers have open without mounting them for everybody: GNOME's under
 /// `gvfs`, KDE's under `kio-fuse`.
 fn desktops_shares() -> Vec<Mount> {
     static SHARES: Shares = (Mutex::new((Vec::new(), None)), Condvar::new());
-    let run = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty());
-    run.map_or_else(Vec::new, |run| {
-        shares_now(&SHARES, move || shares_under(Path::new(&run)))
+    desktops_folder().map_or_else(Vec::new, |run| {
+        shares_now(&SHARES, move || shares_under(&run))
     })
+}
+
+fn desktops_folder() -> Option<PathBuf> {
+    let run = std::env::var_os("XDG_RUNTIME_DIR").filter(|v| !v.is_empty());
+    run.map(PathBuf::from)
 }
 
 /// What they were when the desktop last said so, and until when it has time to say it again.
@@ -259,35 +285,38 @@ fn shares_under(run: &Path) -> Vec<Mount> {
     let list = looks("sh").args(["-c", LIST]).current_dir(run).output();
     let list = list.map(|out| out.stdout).unwrap_or_default();
     let paths = list.split(|byte| *byte == 0);
-    let share = |path: &str, server: &str, way: &str| {
-        let server = server.rsplit('@').next().unwrap_or(server);
-        Mount {
-            path: run.join(path),
-            share: Some((server.to_owned(), way.to_owned())),
-            port: Some(SMB),
-            remote: true,
-            time: WAKE_UP_IN,
+    let paths = paths.filter_map(|path| std::str::from_utf8(path).ok());
+    // (Where there is none the shell gives back what it was to look for.)
+    let paths = paths.filter(|path| !path.contains('*'));
+    let shares = paths.filter_map(|path| share_at(run, &run.join(path)));
+    shares.take(MOST).collect()
+}
+
+/// The share of a file manager's that `path` is on, as the folders are called that those have in
+/// `run`: `gvfs/smb-share:server=nas,share=film`, `kio-fuse-abcdef/smb/me@nas/film`. Whether there
+/// is one does not matter.
+fn share_at(run: &Path, path: &Path) -> Option<Mount> {
+    let inside = path.strip_prefix(run).ok()?.iter();
+    let inside: Vec<&str> = inside.map_while(|part| part.to_str()).collect();
+    let (server, way, depth) = match inside[..] {
+        [kde, "smb", server, way, ..] if kde.starts_with("kio-fuse-") => {
+            (server.to_owned(), way.to_owned(), 4)
         }
+        ["gvfs", facts, ..] => {
+            let facts = facts.strip_prefix("smb-share:")?.split(',');
+            let facts = facts.filter_map(|fact| fact.split_once('='));
+            let mut facts: BTreeMap<_, _> = facts.map(|(k, v)| (k, percent(v))).collect();
+            (facts.remove("server")?, facts.remove("share")?, 2)
+        }
+        _ => return None,
     };
-    let mut found = Vec::new();
-    for path in paths.filter_map(|path| std::str::from_utf8(path).ok()) {
-        match path.split('/').collect::<Vec<_>>()[..] {
-            // (There is none: the shell gives back what it was to look for.)
-            _ if path.contains('*') => {}
-            [_, _, server, way] => found.push(share(path, server, way)),
-            [_, facts] => {
-                let facts = facts.trim_start_matches("smb-share:").split(',');
-                let facts = facts.filter_map(|fact| fact.split_once('='));
-                let facts: BTreeMap<_, _> = facts.map(|(k, v)| (k, percent(v))).collect();
-                if let (Some(server), Some(way)) = (facts.get("server"), facts.get("share")) {
-                    found.push(share(path, server, way));
-                }
-            }
-            _ => {}
-        }
-    }
-    found.truncate(MOST);
-    found
+    Some(Mount {
+        path: run.join(inside[..depth].join("/")),
+        share: Some((without_user(&server).to_owned(), way)),
+        port: Some(SMB),
+        remote: true,
+        time: WAKE_UP_IN,
+    })
 }
 
 /// `%20` and the like are characters.
@@ -372,12 +401,16 @@ fn away<'a>(
 
 /// Whether a share answers. It may never return.
 fn answers(share: &Path) -> bool {
-    let list = looks("ls")
-        .arg("-f")
-        .arg(share)
-        .stdout(Stdio::null())
-        .status();
-    list.is_ok_and(|status| status.success())
+    // (That reads no more of a long list than its beginning.)
+    let mut look = looks("find");
+    let look = look.arg(share).args(["-maxdepth", "0", "-empty"]);
+    let look = look.stdout(Stdio::null()).stderr(Stdio::piped());
+    let said = look.env("LC_ALL", "C").output();
+    said.is_ok_and(|said| {
+        // (Some show nobody what else they have.)
+        let refused = || String::from_utf8_lossy(&said.stderr).contains("Permission denied");
+        said.status.success() || refused()
+    })
 }
 
 /// Whether the computer `server` is off or out of reach: it does not even refuse to talk at `port`.
@@ -405,9 +438,9 @@ struct Here<'a> {
 }
 
 /// Where the file at `recorded`, a path of another computer, may be on this one, the likeliest
-/// first. Nothing for a path that can be one of this computer only. Asks shares whether they are
-/// there: not on the UI thread.
-pub fn seen_from_here(recorded: &str) -> Vec<PathBuf> {
+/// first: on the disks of this computer, or `far` away on the shares that answer. Nothing for a
+/// path that can be one of this computer only. Not on the UI thread.
+pub fn seen_from_here(recorded: &str, far: bool) -> Vec<PathBuf> {
     let Some(home) = crate::dirs::home_dir() else {
         return Vec::new();
     };
@@ -433,19 +466,30 @@ pub fn seen_from_here(recorded: &str) -> Vec<PathBuf> {
         mounts: &mounts,
         drive: &drive,
     };
-    let places = here.places(recorded);
-    let shares = places.iter().filter_map(|(_, on)| *on);
-    let away = away(&ASKED, shares.filter(|m| m.remote), answers, is_off);
+    let mut places = here.places(recorded);
+    places.retain(|(_, on)| on.is_some_and(|m| m.remote) == far);
+    let shares = places.iter().filter_map(|(_, on)| on.filter(|m| m.remote));
+    let away = away(&ASKED, shares, answers, is_off);
     let there = places.into_iter();
     let there = there.filter(|(_, on)| on.is_none_or(|m| !away.contains(&&*m.path)));
     there.map(|(path, _)| path).collect()
 }
 
-/// Whether the disk or share that `path` is on answers. Not on the UI thread.
-pub fn is_near(path: &Path) -> bool {
-    let mounts = mounted();
-    let share = mount_of(&mounts, path).filter(|m| m.remote);
-    away(&ASKED, share.into_iter(), answers, is_off).is_empty()
+/// Whether `path` is on a disk of this computer, or `far` away on a share that answers. Not on the
+/// UI thread.
+pub fn is_in_reach(path: &Path, far: bool) -> bool {
+    let mounts = of_the_system();
+    let desktops = desktops_folder().and_then(|run| share_at(&run, path));
+    let others = || mount_of(&mounts, path).filter(|m| m.remote);
+    let Some(share) = desktops.as_ref().or_else(others) else {
+        return !far;
+    };
+    // (Also for a disk that is mounted at the first look: the file is said to be on this one.)
+    let share = Mount {
+        time: WAKE_UP_IN,
+        ..share.clone()
+    };
+    far && away(&ASKED, [&share].into_iter(), answers, is_off).is_empty()
 }
 
 /// The disk or share `folder` is on: a drive in Wine and the user's Videos can be, too.
@@ -487,6 +531,10 @@ impl<'a> Origin<'a> {
             ["Volumes" | "mnt", name, _, ..] => (Origin::Disk(name), 2),
             ["media", _, name, _, ..] => (Origin::Disk(name), 3),
             ["run", "media", _, name, _, ..] => (Origin::Disk(name), 4),
+            // (KDE has the shares of its file manager in another folder after every login.)
+            ["run", "user", _, kde, "smb", server, _, _, ..] if kde.starts_with("kio-fuse-") => {
+                (Origin::Share(without_user(server)), 6)
+            }
             ["Users" | "home", _, _, ..] => (Origin::Home, 2),
             _ => return None,
         };
@@ -730,6 +778,33 @@ broken line
             (&shares[1].path, &shares[1].share),
             (&kde, &of("nas", "film"))
         );
+        // A file tells which it is on without a look at them, also when it is gone.
+        let on = |path: &str| share_at(run.path(), &run.path().join(path));
+        for share in &shares {
+            assert_eq!(
+                share_at(run.path(), &share.path.join("x/a.mov")).as_ref(),
+                Some(share)
+            );
+        }
+        assert!(on("kio-fuse-abcdef/smb/nas/other/a.mov").is_some());
+        for other in [
+            "kio-fuse-abcdef/smb/nas",
+            "kio-fuse-abcdef/sftp/me@nas/film/a.mov",
+            "doc/1/a.mov",
+            "gvfs",
+        ] {
+            assert_eq!(on(other), None, "{other}");
+        }
+        assert_eq!(share_at(run.path(), Path::new("/mnt/nas/a.mov")), None);
+        // KDE's are in another folder after every login.
+        let here = Here {
+            home: "/home/me".into(),
+            folders: &|_| None,
+            mounts: &shares,
+            drive: &|_| None,
+        };
+        let places = here.places("/run/user/1000/kio-fuse-ghijkl/smb/you@NAS/film/x/a.mov");
+        assert_eq!(places, [(kde.join("x/a.mov"), Some(&shares[1]))]);
     }
 
     /// Where paths of other computers are here, the likeliest first.
