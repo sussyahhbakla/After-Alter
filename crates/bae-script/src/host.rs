@@ -2100,14 +2100,13 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
             }
         }
         // File.fs and Folder.fs are also available to scripts without a
-        // desktop, e.g. a preset with an absolute path.
+        // desktop, e.g. a preset with an absolute path. (There are two systems
+        // for scripts. Linux is the one whose paths are as its own, as `$.os` says.)
         "application" if args["op"] == "knownFolder" && args["args"]["name"] == "fs" => {
             Ok(json!(if cfg!(windows) {
                 "Windows"
-            } else if cfg!(target_os = "macos") {
-                "Macintosh"
             } else {
-                "Unix"
+                "Macintosh"
             }))
         }
         "application" => {

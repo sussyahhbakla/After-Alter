@@ -34,6 +34,8 @@ pub mod disk;
 mod file_manager;
 pub mod links;
 pub mod logging;
+#[cfg(target_os = "linux")]
+pub mod mac_commands;
 pub mod memory;
 #[cfg(target_os = "linux")]
 pub mod mounts;

@@ -183,6 +183,9 @@ fn call_system(command: &str) -> Result<Value> {
     let mut cmd = {
         let mut c = std::process::Command::new("/bin/sh");
         c.arg("-c").arg(command);
+        // (Scripts take this for a Mac, and start its programs.)
+        #[cfg(target_os = "linux")]
+        c.env("PATH", bae_platform::mac_commands::path());
         c
     };
     // A panel that asks something of the system every few seconds would flash a black window
