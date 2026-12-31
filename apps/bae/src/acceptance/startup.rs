@@ -125,10 +125,9 @@ fn version_line_and_about() {
     let report = h.get_by_label(bae_ui::tr("Report a Problem...")).rect();
     click_at(&mut h, report.center());
     let asked = h.state_mut().workspace.take_settings_requests();
-    assert!(
-        asked.contains(&crate::ui::about::REPORT.to_owned()),
-        "{asked:?}"
-    );
+    // (A build whose reports nobody takes shows one to be copied instead.)
+    let goes_out = asked.contains(&crate::ui::about::REPORT.to_owned());
+    assert_eq!(goes_out, bae_platform::links::TAKES_REPORTS, "{asked:?}");
 }
 
 #[test]
