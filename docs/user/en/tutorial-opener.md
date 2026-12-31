@@ -2,7 +2,7 @@
 
 Somebody made an opener in After Effects. Now it needs another title, another color and another photo, and a new ending. This page shows how to change an `.aep` file here and how to give it back.
 
-Take any After Effects project you have. You have none at hand? Open your [sunrise](first-project.md), choose `File > Save As > Save As...`, take the kind **After Effects Project (.aep)**, and go on with that one.
+Take any After Effects project you have. You have none at hand? Open your [sunrise](first-project.md), choose `File > Save As > Save As...`, take the kind **After Effects Project (.aep)**, and go on with that one. If your project does not have what a step is about, for example a photo, leave the step out.
 
 ## Open it
 
