@@ -175,8 +175,13 @@ impl Shown {
 }
 
 fn renderer() -> Option<Renderer> {
+    keeping(0)
+}
+
+/// One that keeps up to `bytes` of what was drawn.
+fn keeping(bytes: u64) -> Option<Renderer> {
     let config = RendererConfig {
-        frame_cache_bytes: 0,
+        frame_cache_bytes: bytes,
         ..RendererConfig::default()
     };
     let mut renderer = Renderer::with_config(context()?, config);
@@ -209,6 +214,25 @@ fn a_frame_is_the_same_in_any_order() {
         let again = clip.draw(&mut forth, t, full);
         assert!(again.data == frames[t].data, "once more, {t}");
     }
+}
+
+/// Going on by a frame, one is new: the others were measured for the frame before.
+#[test]
+fn a_frame_is_measured_once() {
+    let Some(mut r) = keeping(64 << 20) else {
+        return;
+    };
+    let clip = shown("shaken", Some(vec![]));
+    let mut found = |t: usize| {
+        let before = r.frame_cache().stats();
+        clip.draw(&mut r, t, RenderRequest::full());
+        let after = r.frame_cache().stats();
+        [after.hits - before.hits, after.misses - before.misses]
+    };
+    assert_eq!(
+        [2, 3, 4, 3].map(&mut found),
+        [[0, 5], [4, 1], [4, 1], [5, 0]]
+    );
 }
 
 /// The smeared frame against the one that is not, in the finished picture.
