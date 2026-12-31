@@ -416,6 +416,15 @@ fn a_new_font_reaches_every_frame_with_text() {
         "layer.set_track_matte",
         json!({"layers": [below], "matte": "alpha", "source": matte}),
     );
+    // (Its styles keep a picture of what is below them, with the matte's text.)
+    let styled = v.make(
+        "layer.create",
+        json!({"comp": d, "kind": "solid", "color": [0., 0., 0., 1.], "size": [4, 4]}),
+    );
+    v.h.run(
+        "layer.styles",
+        json!({"layers": [styled], "operation": "add", "style": "dropShadow"}),
+    );
     for layer in [square, matte] {
         let effect = v.h.run(
             "effect.apply",
