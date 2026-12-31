@@ -3427,6 +3427,8 @@ impl AexEffect {
 
     /// A frame's output in the frame memory from byte `at` (AE pixels,
     /// covering `out` in layer pixels) read into a new image on the GPU.
+    /// While the runner is this frame's: the next one writes into the memory
+    /// and the buffers, or gets larger memory in its place.
     #[allow(clippy::too_many_arguments)]
     fn read_output(
         &self,
@@ -3460,6 +3462,8 @@ impl AexEffect {
             &image.texture,
             [0, 0],
         );
+        // (On the queue: what the next frame has the GPU write comes after it.)
+        ctx.flush();
         image.alpha = ImageAlpha::Premultiplied;
         Ok(image)
     }
@@ -3616,7 +3620,7 @@ impl AexEffect {
                 .writes_input
                 .load(std::sync::atomic::Ordering::Relaxed);
         let plugin = &self.plugin;
-        let (frames, frame_memory, asked) = plugin.with_served_input(|runner, memory, last| {
+        let (image, asked, moments) = plugin.with_served_input(|runner, memory, last| {
             steps[0] = Instant::now();
             let (frames, frame_memory) = memory_buffer(ctx, runner, memory, layout.len)?;
             // The same input as the frame memory holds (dragging a
@@ -3796,28 +3800,27 @@ impl AexEffect {
             }
             self.plugin.weigh(runner, layout.len);
             steps[2] = Instant::now();
-            Ok((frames, frame_memory, (asked, runner.take_moments())))
+            let image = self.read_output(
+                ctx,
+                &frames,
+                frame_memory,
+                layout.output.start as u64,
+                depth,
+                out,
+                frame,
+            );
+            steps[3] = Instant::now();
+            Ok((image, asked, runner.take_moments()))
         })?;
         self.note_own(ctx.gpu, params, (steps[1], steps[2]));
         if self.plugin.own_blur.drew() {
             let detail = "it is not told of the composition's motion blur";
             self.plugin.notice(NoticeKind::NoOwnBlur, detail.into());
         }
-        let (asked, moments) = asked;
         let again = self.again_with_values(params, &asked);
         if self.again_with_moments(params, &moments) || again {
             return Err(MORE_VALUES.into());
         }
-        let image = self.read_output(
-            ctx,
-            &frames,
-            frame_memory,
-            layout.output.start as u64,
-            depth,
-            out,
-            frame,
-        );
-        steps[3] = Instant::now();
         timing!(
             "{}: frame at {} s ({}x{} {:?}, input {:?} at {} layer px/texel, output {:?}, render \
              scale {}): starting frames ahead {}, looking for it ahead {}, runner (start) {}, \
