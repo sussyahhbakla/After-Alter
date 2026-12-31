@@ -457,6 +457,10 @@ pub(crate) fn hardware_information(
                         tr("Maximum Texture Dimension:"),
                         gpu.limits().max_texture_dimension_2d
                     ));
+                    #[cfg(target_os = "linux")]
+                    if let Some(name) = crate::shell::window_system::name() {
+                        lines.push(format!("{} {name}", tr("Window System:")));
+                    }
                     lines.join("\n")
                 })
                 .unwrap_or_else(|| tr("No active GPU device.").to_owned());

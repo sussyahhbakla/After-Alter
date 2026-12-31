@@ -1986,7 +1986,7 @@ mod tests {
             time,
             ..Default::default()
         };
-        crate::keymap::note_presses(ctx, &input.events);
+        crate::keymap::note_presses(ctx, &input);
         let mut out = Vec::new();
         let mut full = ctx.run_ui(input, |ui| out = wb.ui(ui, &cx, |_| {}));
         full.textures_delta.clear();

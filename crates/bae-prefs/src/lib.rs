@@ -505,6 +505,9 @@ pub mod keys {
     /// BAE: floating panels are windows of the system's (as in AE), or drawn
     /// in the main window. Heard at the start.
     pub const FLOATING_WINDOWS: &str = "appearance.floating_panels_are_windows";
+    /// BAE, on Linux: the windows go through X11 (`x11`), Wayland (`wayland`), or what is
+    /// best (`auto`). Heard at the start.
+    pub const WINDOW_SYSTEM: &str = "appearance.window_system";
     pub const PATH_POINT_SIZE: &str = "appearance.path_point_and_handle_size";
     pub const COLOR_THEME: &str = "appearance.color_theme";
     /// BAE: the UI skin, a preset's id (`adobe`, `bae`, `nord`, …) or a custom

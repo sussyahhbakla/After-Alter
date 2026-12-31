@@ -303,7 +303,8 @@ pub fn instead_of_popup(
     at: Pos2,
     items: impl FnOnce() -> Vec<Item>,
 ) -> Outcome {
-    if !in_os_window(ui.ctx()) {
+    // (Where the shell has no system menus the popup is drawn all the same, and scrolls.)
+    if !in_os_window(ui.ctx()) || !shell_shows_them(ui.ctx()) {
         return Outcome::Draw;
     }
     let fits = |ui: &Ui, items: &[Item]| fits(ui.ctx(), menu_size(ui, items));
@@ -387,12 +388,16 @@ pub fn shown_everywhere(ctx: &Context) {
     ctx.data_mut(|d| d.insert_temp(everywhere_id(), true));
 }
 
+fn shell_shows_them(ctx: &Context) -> bool {
+    ctx.data(|d| d.get_temp::<bool>(everywhere_id())) == Some(true)
+}
+
 /// In an open popup's contents: `items` as a system menu at `at`, in every window; the path of
 /// the line that was chosen. They are drawn where no shell shows them (without a window).
 pub fn menu(ui: &mut Ui, at: Pos2, items: Vec<Item>) -> Option<Vec<usize>> {
-    let shown = ui.data(|d| d.get_temp::<bool>(everywhere_id()));
+    let shown = shell_shows_them(ui.ctx());
     let lines = || items.clone();
-    match unless(ui, ui.id(), at, lines, |_, _| shown != Some(true)) {
+    match unless(ui, ui.id(), at, lines, |_, _| !shown) {
         Outcome::Draw => scroll_within_window(ui, |ui| draw(ui, &items, &mut Vec::new())),
         Outcome::Waiting => None,
         Outcome::Dismissed => {
@@ -529,6 +534,13 @@ mod tests {
             .collect()
     }
 
+    /// Of an app whose shell shows system menus.
+    fn with_system_menus() -> Context {
+        let ctx = Context::default();
+        shown_everywhere(&ctx);
+        ctx
+    }
+
     /// Runs `f` inside an open area of a pass of `viewport` whose window is
     /// `size` points, floating windows being OS windows when `os`.
     fn pass(
@@ -621,7 +633,7 @@ mod tests {
 
     #[test]
     fn a_menu_that_fits_or_in_the_main_window_is_drawn() {
-        let ctx = Context::default();
+        let ctx = with_system_menus();
         let small = vec2(300.0, 200.0);
         let float = ViewportId::from_hash_of("float");
         let mut out = None;
@@ -638,6 +650,19 @@ mod tests {
         // An OS window it fits in: drawn.
         pass(&ctx, true, float, small, 0.0, &mut |ui| {
             out = Some(instead_of_popup(ui, Id::new("m"), Pos2::ZERO, || lines(3)));
+        });
+        assert_eq!(out, Some(Outcome::Draw));
+        assert!(take_requests(&ctx).is_empty());
+    }
+
+    /// On Linux a right click in a small floating panel opened nothing.
+    #[test]
+    fn a_menu_nobody_would_show_is_drawn_however_long() {
+        let ctx = Context::default();
+        let float = ViewportId::from_hash_of("float");
+        let mut out = None;
+        pass(&ctx, true, float, vec2(360.0, 420.0), 0.0, &mut |ui| {
+            out = Some(instead_of_popup(ui, Id::new("m"), Pos2::ZERO, || lines(40)));
         });
         assert_eq!(out, Some(Outcome::Draw));
         assert!(take_requests(&ctx).is_empty());
@@ -679,7 +704,7 @@ mod tests {
 
     #[test]
     fn a_menu_too_tall_for_its_os_window_waits_for_the_system_menu() {
-        let ctx = Context::default();
+        let ctx = with_system_menus();
         let float = ViewportId::from_hash_of("float");
         let owner = Id::new("menu");
         let at = Pos2::new(20.0, 30.0);
@@ -727,7 +752,7 @@ mod tests {
     /// stayed open a long time still runs.
     #[test]
     fn a_choice_after_a_long_open_menu_still_runs() {
-        let ctx = Context::default();
+        let ctx = with_system_menus();
         let float = ViewportId::from_hash_of("float");
         let owner = Id::new("menu");
         let small = vec2(300.0, 200.0);
@@ -753,7 +778,7 @@ mod tests {
     /// not running an old choice).
     #[test]
     fn a_popup_closed_during_its_menu_opens_again_later() {
-        let ctx = Context::default();
+        let ctx = with_system_menus();
         let float = ViewportId::from_hash_of("float");
         let owner = Id::new("menu");
         let small = vec2(300.0, 200.0);
@@ -785,7 +810,7 @@ mod tests {
     /// The same, by time: a choice handed back long ago is not taken.
     #[test]
     fn an_old_choice_is_not_taken() {
-        let ctx = Context::default();
+        let ctx = with_system_menus();
         let float = ViewportId::from_hash_of("float");
         let owner = Id::new("menu");
         let small = vec2(300.0, 200.0);
@@ -819,7 +844,7 @@ mod tests {
     /// A menu whose own lines fit but one submenu does not: a system menu.
     #[test]
     fn a_submenu_too_tall_makes_the_menu_a_system_menu() {
-        let ctx = Context::default();
+        let ctx = with_system_menus();
         let float = ViewportId::from_hash_of("float");
         let mut out = None;
         pass(&ctx, true, float, vec2(300.0, 200.0), 0.0, &mut |ui| {
