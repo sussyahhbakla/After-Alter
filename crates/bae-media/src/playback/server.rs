@@ -96,10 +96,10 @@ fn greeted(socket: UnixStream, cookie: Option<PathBuf>) -> io::Result<Client> {
 }
 
 pub(super) fn devices(client: &Client) -> Result<OutputDevices, String> {
-    let sinks = wait(client.list_sinks())?;
     let info = wait(client.server_info())?;
-    let default = info.default_sink_name.as_ref();
-    let default = sinks.iter().find(|sink| Some(&sink.name) == default);
+    let default = info.default_sink_name.as_deref();
+    let sinks = sinks(client, [default, None]);
+    let default = sinks.iter().find(|sink| Some(&*sink.name) == default);
     Ok(OutputDevices {
         system: called(&info),
         away: sinks.is_empty(),
@@ -118,14 +118,14 @@ pub(super) struct Output {
 }
 
 pub(super) fn output(client: &Client, wanted: &str) -> Result<Output, String> {
-    let sinks = wait(client.list_sinks()).unwrap_or_else(|error| {
-        tracing::warn!(%error, "The sound outputs are not known");
-        Vec::new()
-    });
     let info = wait(client.server_info())?;
+    let default = info.default_sink_name.as_deref();
+    let named = wanted.strip_prefix(KIND).map(CString::new);
+    let named = named.and_then(Result::ok);
+    let sinks = sinks(client, [default, named.as_deref()]);
     let find = |name: &dyn Fn(&&SinkInfo) -> bool| sinks.iter().find(name);
     let chosen = find(&|sink| id(sink) == wanted);
-    let sink = chosen.or_else(|| find(&|sink| Some(&sink.name) == info.default_sink_name.as_ref()));
+    let sink = chosen.or_else(|| find(&|sink| Some(&*sink.name) == default));
     let rate = sink.map_or(info.sample_spec, |sink| sink.sample_spec);
     Ok(Output {
         chosen: chosen.map(|sink| sink.name.clone()),
@@ -135,10 +135,22 @@ pub(super) fn output(client: &Client, wanted: &str) -> Result<Output, String> {
     })
 }
 
+/// The outputs. The whole list cannot be read while PipeWire says of one that it is out of order
+/// (another program has its card): only those that are `named` are known then.
+fn sinks(client: &Client, named: [Option<&CStr>; 2]) -> Vec<SinkInfo> {
+    wait(client.list_sinks()).unwrap_or_else(|error| {
+        tracing::warn!(%error, "Not all sound outputs are known");
+        let ask = |name: &CStr| wait(client.sink_info_by_name(name.into())).ok();
+        named.into_iter().flatten().filter_map(ask).collect()
+    })
+}
+
 /// (As cpal writes it.)
 fn id(sink: &SinkInfo) -> String {
-    format!("pulseaudio:{}", sink.name.to_string_lossy())
+    format!("{KIND}{}", sink.name.to_string_lossy())
 }
+
+const KIND: &str = "pulseaudio:";
 
 fn name(sink: &SinkInfo) -> String {
     let name = sink.description.as_ref().unwrap_or(&sink.name);
