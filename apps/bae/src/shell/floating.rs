@@ -760,6 +760,7 @@ fn make_window(
     {
         super::x11::set_icon(&window);
         super::x11::belong(&window, new.owner);
+        super::title_bar::dress(&window);
     }
     if let Some(corner) = corner {
         window.set_outer_position(winit::dpi::PhysicalPosition::new(corner.x, corner.y));

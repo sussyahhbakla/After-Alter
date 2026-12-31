@@ -507,9 +507,9 @@ fn theme_popups(theme: muda::MenuTheme) {
     }
 }
 
-/// Keeps a macOS/Linux window's appearance on the workbench's, including the
+/// Keeps a macOS window's appearance on the workbench's, including the
 /// Appearance dialog's live preview.
-#[cfg(any(target_os = "macos", target_os = "linux"))]
+#[cfg(target_os = "macos")]
 pub(super) fn sync_title_theme(window: &winit::window::Window) {
     let theme = title_theme(bae_ui::theme::is_light());
     if window.theme() != Some(theme) {
