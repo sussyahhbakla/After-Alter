@@ -88,6 +88,7 @@ use plain_menu as muda;
 #[cfg(all(test, any(target_os = "macos", windows)))]
 pub(crate) use menu::undo_redo_text;
 
+use std::io::Write as _;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -1636,7 +1637,9 @@ impl Shell {
 
     fn fail(&mut self, event_loop: &ActiveEventLoop, error: &anyhow::Error) {
         tracing::error!("{error:#}");
-        eprintln!("{}: {error:#}", bae_platform::BINARY_NAME);
+        // (Not `eprintln`, which panics where nobody listens any more.)
+        let name = bae_platform::BINARY_NAME;
+        let _ = writeln!(std::io::stderr(), "{name}: {error:#}");
         self.exit_code = 1;
         event_loop.exit();
     }
@@ -5924,6 +5927,18 @@ fn double_click_distance() -> Option<f32> {
 /// How often the window redraws while agents' tool calls run.
 const AGENT_REDRAW: Duration = Duration::from_millis(33);
 
+/// What the error and its causes say, each once: some name their cause themselves.
+fn told_once(error: &anyhow::Error) -> String {
+    let mut told = String::new();
+    for cause in error.chain().map(ToString::to_string) {
+        if !told.contains(&cause) {
+            told += if told.is_empty() { "" } else { ": " };
+            told += &cause;
+        }
+    }
+    told
+}
+
 /// Whether the file opens as a project, by its name.
 fn is_project(p: &std::path::Path) -> bool {
     p.extension()
@@ -6056,7 +6071,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             }
             Err(error) => {
                 if self.smoke.is_none() {
-                    self.last_words = Some(format!("{}\n\n{error:#}", tr(NO_CARD)));
+                    self.last_words = Some(format!("{}\n\n{}", tr(NO_CARD), told_once(&error)));
                 }
                 self.fail(event_loop, &error);
             }
