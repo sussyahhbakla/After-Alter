@@ -402,6 +402,8 @@ pub fn options_zh(match_name: &str, param_id: u32) -> Option<&'static [&'static 
             "仅 Alpha 差值",
         ],
         ("ADBE OFMotionBlur", 1) => &["手动", "自动"],
+        ("ADBE CameraShakeDeblur", 1) => &["5 帧", "7 帧", "9 帧"],
+        ("ADBE CameraShakeDeblur", 2) => &["标准", "高品质（更慢）"],
         ("ADBE Timewarp", 1) => &["全帧", "帧混合", "像素运动"],
         ("ADBE Timewarp", 2) => &["速度", "源帧"],
         ("ADBE Timewarp", 14) => &["正常", "极端"],

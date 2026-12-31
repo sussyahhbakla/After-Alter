@@ -19,7 +19,7 @@ On this page: [Which effect to use](#which-effect-to-use), [Put an effect on a l
 | Blur like a camera lens | Camera Lens Blur |
 | Hide a face or a number plate | Mosaic, on an adjustment layer with a mask |
 | Steady a shaky shot | Warp Stabilizer |
-| Repair single frames that a jolt has blurred | Camera-Shake Deblur |
+| Repair single frames that a jolt has blurred | [Camera-Shake Deblur](camera-shake-deblur.md) |
 | Make a text or a picture stand still in a moving shot | 3D Camera Tracker |
 | Slow motion | Timewarp |
 | Remove noise, add film grain | Remove Grain, Add Grain |
@@ -193,7 +193,7 @@ These change the sound of a layer. None of them has been compared with After Eff
 | --- | --- | --- |
 | Bilateral Blur | Blurs surfaces, but not the edges between them | not compared |
 | Camera Lens Blur | Blurs like a real lens: small lights become disks or polygons. A blur map says where it is stronger | close |
-| Camera-Shake Deblur | Repairs single frames that a jolt of the camera has blurred, with the help of the sharp frames beside them | not compared |
+| [Camera-Shake Deblur](camera-shake-deblur.md) | Repairs single frames that a jolt of the camera has blurred, with the help of the sharp frames beside them | not compared |
 | CC Cross Blur | Blurs sideways and up and down, each by its own amount, and mixes the two | close |
 | CC Radial Blur | Blurs around a point, or toward it | close |
 | CC Radial Fast Blur | Blurs toward a point. Good for light that streams out of a logo | close |
