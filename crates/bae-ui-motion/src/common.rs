@@ -97,6 +97,8 @@ pub(crate) fn sync_session(cx: &PanelContext<'_>, session: &SharedSession) {
 pub(crate) struct EvalCache {
     eval: Evaluator,
     changes: StageChanges,
+    /// [`bae_render::anim::font_revision`] when it was used last.
+    fonts: u64,
 }
 
 #[derive(Default)]
@@ -134,6 +136,11 @@ impl EvalCache {
             Some(event) => self.eval.invalidate(event),
             None => self.eval.clear(),
         });
+        let fonts = bae_render::anim::font_revision();
+        if std::mem::replace(&mut self.fonts, fonts) != fonts {
+            // What expressions measured of a text (`sourceRectAtTime`).
+            self.eval.clear();
+        }
         &mut self.eval
     }
 }
