@@ -312,13 +312,18 @@ impl Floats {
                 let name = builder.title.replace(String::new());
                 (builder, name)
             };
-            let input = match weak.upgrade() {
+            let mut input = match weak.upgrade() {
                 Some(floats) => floats.borrow_mut().input(ctx, ids.this, &builder),
                 None => egui::RawInput {
                     viewport_id: ids.this,
                     ..Default::default()
                 },
             };
+            // A window that is not there yet names no size of its card's textures. egui would take
+            // a small one and make all letters anew for it, in the middle of the main window's
+            // pass: that showed others in their places.
+            let largest = || ctx.input(|i| i.max_texture_side);
+            input.max_texture_side.get_or_insert_with(largest);
             // The dock's code runs here (no borrow held: it may open
             // another viewport). A project dropped where no panel of the
             // window took it opens, as on the main window (#866).
@@ -950,6 +955,43 @@ mod tests {
             window_commands(&mut previous, builder, &ViewportInfo::default()).as_slice(),
             [ViewportCommand::OuterPosition(p)] if *p == Pos2::ZERO
         ));
+    }
+
+    /// With every new floating window, and every menu that has one, the main window showed wrong
+    /// letters for a moment.
+    #[test]
+    fn a_new_window_leaves_the_letters_in_their_places() {
+        const PANEL: &str = "panel";
+        let ctx = egui::Context::default();
+        ctx.set_embed_viewports(false);
+        let floats = Shared::default();
+        Floats::install(&floats);
+        let made_anew = |mut changes: egui::TexturesDelta| {
+            let letters = changes.set.remove(&egui::TextureId::default());
+            changes.clear();
+            (letters.into_iter().flatten()).any(|change| change.is_whole())
+        };
+        let pass = |open: bool| {
+            let input = egui::RawInput {
+                max_texture_side: Some(16384),
+                ..Default::default()
+            };
+            let mut out = ctx.run_ui(input, |ui| {
+                ui.label("Project");
+                if open {
+                    let (id, new) = (ViewportId::from_hash_of(PANEL), ViewportBuilder::default());
+                    let panel = |ui: &mut egui::Ui, _| drop(ui.label(PANEL));
+                    ui.ctx().show_viewport_immediate(id, new, panel);
+                }
+            });
+            let own = std::mem::take(&mut out.textures_delta);
+            made_anew(own) || made_anew(floats.borrow_mut().take_deltas())
+        };
+        assert!(pass(false), "the first letters");
+        assert!(!pass(false));
+        assert!(!pass(true), "the window opens");
+        assert!(!pass(true));
+        assert!(!pass(false), "and closes");
     }
 
     /// The menus and dialogs of the main window were hidden under a floating panel.
