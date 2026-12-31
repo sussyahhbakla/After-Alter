@@ -1519,6 +1519,9 @@ impl Shell {
             window.theme(),
             Some(gpu.limits().max_texture_dimension_2d as usize),
         );
+        // (egui ends the program where it makes its renderer on a device that is gone, as one can
+        // be from the start while the card is reset.)
+        anyhow::ensure!(!gpu.notice_loss(), "the new GPU device is lost already");
         let mut viewport_info = egui::ViewportInfo::default();
         egui_winit::update_viewport_info(&mut viewport_info, &egui_ctx, &window, true);
         let mut renderer = UiRenderer::new(&gpu, surface.sdr_format());
