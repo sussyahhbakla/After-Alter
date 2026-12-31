@@ -338,10 +338,10 @@ impl MediaBrowserPanel {
 
     fn grid(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>, r: Rect) {
         let entries = self.entries();
+        let (tx, rx) = self.replies.get_or_insert_with(mpsc::channel);
         if self.loaded.another(ui.ctx()) {
             self.previews.clear();
         }
-        let (tx, rx) = self.replies.get_or_insert_with(mpsc::channel);
         for (path, image) in rx.try_iter() {
             self.pending.remove(&path);
             let texture = image.map(|i| {

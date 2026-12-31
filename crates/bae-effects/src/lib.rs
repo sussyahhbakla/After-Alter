@@ -373,6 +373,10 @@ fn compile_all(
                     if background {
                         bae_gpu::warm_up::give_way();
                     }
+                    // (The next device has a warm-up of its own.)
+                    if gpu.is_lost() {
+                        break;
+                    }
                     let result = match modules.get(i) {
                         Some(warm) => warm(&rt, format),
                         None => declarative[i - modules.len()].prewarm(gpu, format),
