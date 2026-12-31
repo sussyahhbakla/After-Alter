@@ -272,6 +272,50 @@ fn templates_and_recent_projects_are_added_and_taken_away() {
     assert!(paths().is_empty());
 }
 
+/// The settings on a disk of Windows come into the window when they are found, and the projects
+/// they name are found on that disk.
+#[cfg(target_os = "linux")]
+#[test]
+fn settings_on_a_disk_of_windows_come_by_themselves() {
+    let root = tempfile::tempdir().unwrap();
+    let mut gui = Gui::new();
+    let dirs = bae_platform::AppDirs::under_root(root.path().join("bae"));
+    gui.app.insert_resource(dirs.clone());
+    let mut h = gui_with(gui);
+    let user = root.path().join("disk/Users/Joe");
+    let project = user.join("Film/Shot.aep");
+    let folder = user.join("AppData/Roaming/Adobe/After Effects/26.2");
+    for file in [&project, &folder.join("Adobe After Effects 26.2 Prefs.txt")] {
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let recent = r"C:\Users\Joe\film\Shot.aep".bytes();
+        let recent: String = recent.map(|b| format!("{b:02X}")).collect();
+        let recent = format!(
+            "[\"Most Recently Used (MRU) Search v2\"]\r\t\"MRU Project Path ID # 0, File Path\" = {recent}\r"
+        );
+        std::fs::write(file, recent).unwrap();
+    }
+    open(&mut h);
+    let disk = root.path().join("disk");
+    let window = h.state_mut().workspace.ae_import().unwrap();
+    window.look(move || bae_host::ae_prefs::in_folder(&disk));
+    window.wait();
+    settle(&mut h);
+    assert!(shows(&h, "After Effects 2026 (26.2)"));
+    // Chosen by hand, too, it is the same one.
+    let chosen = root.path().join("disk/Users");
+    h.state_mut().workspace.add_ae_folder(&chosen);
+    h.state_mut().workspace.ae_import().unwrap().wait();
+    settle(&mut h);
+    assert!(h.state().workspace.current_alert().is_none());
+    let name = bae_ui::tr("Import: {name}");
+    let name = name.replace("{name}", bae_ui::tr("Recent Projects"));
+    let at = h.get_by_label(&name).rect().center();
+    click_at(&mut h, at);
+    settle(&mut h);
+    button(&mut h, "Import");
+    assert_eq!(crate::recent::paths(&dirs), [project]);
+}
+
 /// Two imports are put back one after the other, the last first.
 #[test]
 fn imports_are_put_back_one_by_one() {
