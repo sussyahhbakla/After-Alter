@@ -68,12 +68,27 @@ impl MediaFormat for Photo {
     }
 
     fn open(&self, path: &Path) -> Result<Box<dyn MediaSource>, MediaError> {
-        let (codec, video) = if let Some((picture, icc)) = crate::small::photo(path, true) {
+        #[cfg(target_os = "linux")]
+        let photo = crate::linux_heif::reads(*self == Self::Avif)
+            .then(|| crate::linux_heif::described(path))
+            .flatten();
+        #[cfg(target_os = "linux")]
+        let photo = photo.map(|photo| {
+            let [w, h] = photo.size;
+            let mut video = still_video(w, h, photo.bits, SampleType::UInt, self.id());
+            (video.color, video.alpha) = (photo.color, photo.alpha);
+            video
+        });
+        #[cfg(not(target_os = "linux"))]
+        let photo = crate::small::photo(path, true).map(|(picture, icc)| {
             let [w, h] = picture.size;
             let mut video = still_video(w, h, 8, SampleType::UInt, self.id());
             video.color = ColorInfo::srgb();
             video.color.icc_profile = icc;
             video.alpha = AlphaMode::Premultiplied;
+            video
+        });
+        let (codec, video) = if let Some(video) = photo {
             (StillCodec::Photo(*self), video)
         } else if *self == Self::Avif && crate::component::installed() {
             let movie = crate::component::Movies.open(path)?;
@@ -81,6 +96,8 @@ impl MediaFormat for Photo {
             video.frame_count = None;
             video.frame_rate = None;
             (StillCodec::AvifComponent, video)
+        } else if cfg!(target_os = "linux") && *self == Self::Avif {
+            return Err(MediaError::DecoderComponentRequired);
         } else {
             return Err(self.error());
         };
@@ -97,6 +114,8 @@ impl Photo {
             Self::Heif if cfg!(windows) => {
                 "Cannot read HEIC or HEIF. Check the file and install HEIF Image Extensions and HEVC Video Extensions from Microsoft Store."
             }
+            #[cfg(target_os = "linux")]
+            Self::Heif if !crate::linux_heif::reads(false) => crate::linux_heif::MISSING,
             Self::Avif => "Cannot read AVIF. Check the file or convert the image to PNG.",
             Self::Heif => "Cannot read HEIC or HEIF. Check the file or convert the image to PNG.",
         };

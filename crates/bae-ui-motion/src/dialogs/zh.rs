@@ -337,6 +337,7 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Encoding Settings", "编码设置"),
     ("Performance:", "性能:"),
     ("Hardware Encoding", "硬件编码"),
+    ("Software Encoding", "软件编码"),
     ("Profile:", "配置文件:"),
     ("Level:", "级别:"),
     ("HDR Graphics White (Nits):", "HDR 图形白色 (Nit):"),
