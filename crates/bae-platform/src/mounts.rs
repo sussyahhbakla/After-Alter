@@ -292,6 +292,10 @@ fn shares_under(run: &Path) -> Vec<Mount> {
     shares.take(MOST).collect()
 }
 
+/// How the folders are called in which KDE has the shares that its programs have open: another one
+/// after every login.
+const KDE: &str = "kio-fuse-";
+
 /// The share of a file manager's that `path` is on, as the folders are called that those have in
 /// `run`: `gvfs/smb-share:server=nas,share=film`, `kio-fuse-abcdef/smb/me@nas/film`. Whether there
 /// is one does not matter.
@@ -299,7 +303,7 @@ fn share_at(run: &Path, path: &Path) -> Option<Mount> {
     let inside = path.strip_prefix(run).ok()?.iter();
     let inside: Vec<&str> = inside.map_while(|part| part.to_str()).collect();
     let (server, way, depth) = match inside[..] {
-        [kde, "smb", server, way, ..] if kde.starts_with("kio-fuse-") => {
+        [kde, "smb", server, way, ..] if kde.starts_with(KDE) => {
             (server.to_owned(), way.to_owned(), 4)
         }
         ["gvfs", facts, ..] => {
@@ -317,6 +321,163 @@ fn share_at(run: &Path, path: &Path) -> Option<Mount> {
         remote: true,
         time: WAKE_UP_IN,
     })
+}
+
+/// The shares that KDE had open with footage on them, as it calls their folders
+/// (`smb/me@nas/film`), and the file they are kept in.
+static USED: Mutex<(Option<PathBuf>, Vec<String>)> = Mutex::new((None, Vec::new()));
+
+/// From now on the shares of KDE's file windows that had footage are kept in the file `list`.
+/// After the next login none of them is there until a program asks for it, which BAE does when a
+/// project has footage on one. It never asks for others: a project can be anybody's and name any
+/// server. For the whole process.
+pub fn remember_in(list: &Path) {
+    let used = std::fs::read(list).ok();
+    let used = used.and_then(|text| serde_json::from_slice(&text).ok());
+    *lock(&USED) = (Some(list.to_owned()), used.unwrap_or_default());
+}
+
+/// The share at `path` is open.
+fn remember(path: &Path) {
+    let mut used = lock(&USED);
+    let (Some(list), shares) = &mut *used else {
+        return;
+    };
+    let Some(share) = as_kde_calls(path).filter(|s| shares.iter().all(|share| !same(share, s)))
+    else {
+        return;
+    };
+    shares.insert(0, share.to_owned());
+    shares.truncate(MOST);
+    let written = serde_json::to_vec_pretty(&shares)
+        .map_err(std::io::Error::from)
+        .and_then(|text| {
+            let new = list.with_extension("new");
+            std::fs::create_dir_all(list.parent().unwrap_or(Path::new("/")))?;
+            std::fs::write(&new, text)?;
+            std::fs::rename(new, &*list)
+        });
+    if let Err(error) = written {
+        tracing::warn!("{}: {error}", list.display());
+    }
+}
+
+/// `smb/me@nas/film`, if `path` is that of a share in KDE's folder.
+fn as_kde_calls(path: &Path) -> Option<&str> {
+    let mut parts = path.iter();
+    parts.find(|part| part.to_str().is_some_and(|part| part.starts_with(KDE)))?;
+    parts.as_path().to_str()
+}
+
+/// The address of the share that KDE calls `smb/me@nas/My Films`.
+fn address(share: &str) -> Option<String> {
+    let (kind, rest) = share.split_once('/')?;
+    // (That is written as in an address already.)
+    let (server, way) = rest.split_once('/')?;
+    let way = way.bytes().map(|byte| match byte {
+        _ if byte.is_ascii_alphanumeric() || b"-._~".contains(&byte) => char::from(byte).into(),
+        _ => format!("%{byte:02X}"),
+    });
+    Some(format!("{kind}://{server}/{}", way.collect::<String>()))
+}
+
+/// Those of the shares that were `used` which the path `recorded` can mean by their names, without
+/// those in `mounts`. There is nothing in their folders.
+fn meant(recorded: &str, used: &[String], mounts: &[Mount]) -> Vec<Mount> {
+    // (The letter of a drive says nothing about a share.)
+    let named = !matches!(Origin::of(recorded), Some((Origin::Drive(_), _)));
+    let run = Path::new("/run/user/0");
+    let used = used.iter().filter(|_| named);
+    let used = used.filter_map(|share| share_at(run, &run.join(KDE).join(share)));
+    let name = |m: &Mount| {
+        let share = m.share.as_ref();
+        share.map(|(server, way)| (short(server), way.to_lowercase()))
+    };
+    let mounted: Vec<_> = mounts.iter().filter_map(name).collect();
+    let used = used.filter(|share| name(share).is_some_and(|name| !mounted.contains(&name)));
+    let used: Vec<Mount> = used.collect();
+    let here = Here {
+        home: PathBuf::new(),
+        folders: &|_| None,
+        mounts: &used,
+        drive: &|_| None,
+    };
+    let places = here.places(recorded).into_iter();
+    places.filter_map(|(_, on)| on.cloned()).collect()
+}
+
+/// The shares that [`meant`] says, if KDE has them again.
+fn mounted_again(recorded: &str, mounts: &[Mount]) -> Vec<Mount> {
+    static ASKED: (Mutex<Asked>, Condvar) = (Mutex::new(BTreeMap::new()), Condvar::new());
+    let Some(run) = desktops_folder() else {
+        return Vec::new();
+    };
+    let used = lock(&USED).1.clone();
+    let meant = meant(recorded, &used, mounts);
+    let away = away(&ASKED, meant.iter(), mount, is_off);
+    let there = meant.iter().filter(|share| !away.contains(&&*share.path));
+    let there = there.filter_map(|share| match lock(&KDES).get(&share.path)? {
+        Ok(path) => share_at(&run, path),
+        Err(_) => None,
+    });
+    there.collect()
+}
+
+/// Where KDE mounted the shares that it was asked for, or when it last did not, and how long it is
+/// not asked again.
+static KDES: Mutex<BTreeMap<PathBuf, Result<PathBuf, (Instant, Duration)>>> =
+    Mutex::new(BTreeMap::new());
+
+/// Has KDE mount the share that it had at `path` in an earlier login. It asks nobody for a
+/// password: it has one if the user opened the share in the file manager since, or had it
+/// remembered.
+fn mount(path: &Path) -> bool {
+    const ASK: [&str; 6] = [
+        "--session",
+        "--print-reply=literal",
+        "--reply-timeout=60000",
+        "--dest=org.kde.KIOFuse",
+        "/org/kde/KIOFuse",
+        "org.kde.KIOFuse.VFS.mountUrl",
+    ];
+    let refused = match lock(&KDES).get(path) {
+        Some(Err(refused)) => Some(*refused),
+        _ => None,
+    };
+    if refused.is_some_and(|(at, pause)| at.elapsed() < pause) {
+        return false;
+    }
+    let Some(address) = as_kde_calls(path).and_then(address) else {
+        return false;
+    };
+    let mut kde = looks("dbus-send");
+    let said = kde.args(ASK).arg(format!("string:{address}")).output();
+    let said = said.ok().filter(|said| said.status.success());
+    let place = said.and_then(|said| String::from_utf8(said.stdout).ok());
+    let place = place.map(|place| PathBuf::from(place.trim_start().trim_end_matches('\n')));
+    let place = place.filter(|place| place.is_absolute());
+    match &place {
+        Some(place) => tracing::info!("{address} is at {} again", place.display()),
+        None => tracing::info!("KDE does not mount {address}"),
+    }
+    // (A server can lock out who comes too often without the password.)
+    let pause = refused.map_or(AWAY_FOR, |(_, pause)| (2 * pause).min(10 * AWAY_FOR));
+    let mounted = place.is_some();
+    let place = place.ok_or_else(|| (Instant::now(), pause));
+    lock(&KDES).insert(path.to_owned(), place);
+    mounted
+}
+
+/// `nas` of `NAS.local`.
+fn short(server: &str) -> String {
+    let address = server.parse::<std::net::IpAddr>().is_ok();
+    let name = server.split('.').next().filter(|_| !address);
+    name.unwrap_or(server).to_lowercase()
+}
+
+/// Whether two names are one to Windows and macOS.
+fn same(a: &str, b: &str) -> bool {
+    a.to_lowercase() == b.to_lowercase()
 }
 
 /// `%20` and the like are characters.
@@ -448,7 +609,13 @@ pub fn seen_from_here(recorded: &str, far: bool) -> Vec<PathBuf> {
     if Origin::of(recorded).is_none() {
         return Vec::new();
     }
-    let mounts = mounted();
+    let mut mounts = match far {
+        true => mounted().to_vec(),
+        false => of_the_system().to_vec(),
+    };
+    if far {
+        mounts.extend(mounted_again(recorded, &mounts));
+    }
     let drive = |letter: char| {
         let prefix = std::env::var_os("WINEPREFIX").filter(|v| !v.is_empty());
         let prefix = prefix.map_or_else(|| home.join(".wine"), PathBuf::from);
@@ -466,12 +633,16 @@ pub fn seen_from_here(recorded: &str, far: bool) -> Vec<PathBuf> {
         mounts: &mounts,
         drive: &drive,
     };
-    let mut places = here.places(recorded);
-    places.retain(|(_, on)| on.is_some_and(|m| m.remote) == far);
-    let shares = places.iter().filter_map(|(_, on)| on.filter(|m| m.remote));
-    let away = away(&ASKED, shares, answers, is_off);
+    let places = here.places(recorded).into_iter();
+    if !far {
+        let places = places.map(|(path, _)| path);
+        return places.filter(|path| is_in_reach(path, false)).collect();
+    }
+    let places = places.filter_map(|(path, on)| Some((path, on.filter(|m| m.remote)?)));
+    let places: Vec<(PathBuf, &Mount)> = places.collect();
+    let away = away(&ASKED, places.iter().map(|(_, on)| *on), answers, is_off);
     let there = places.into_iter();
-    let there = there.filter(|(_, on)| on.is_none_or(|m| !away.contains(&&*m.path)));
+    let there = there.filter(|(_, on)| !away.contains(&&*on.path));
     there.map(|(path, _)| path).collect()
 }
 
@@ -489,7 +660,11 @@ pub fn is_in_reach(path: &Path, far: bool) -> bool {
         time: WAKE_UP_IN,
         ..share.clone()
     };
-    far && away(&ASKED, [&share].into_iter(), answers, is_off).is_empty()
+    let there = far && away(&ASKED, [&share].into_iter(), answers, is_off).is_empty();
+    if there {
+        remember(&share.path);
+    }
+    there
 }
 
 /// The disk or share `folder` is on: a drive in Wine and the user's Videos can be, too.
@@ -531,8 +706,7 @@ impl<'a> Origin<'a> {
             ["Volumes" | "mnt", name, _, ..] => (Origin::Disk(name), 2),
             ["media", _, name, _, ..] => (Origin::Disk(name), 3),
             ["run", "media", _, name, _, ..] => (Origin::Disk(name), 4),
-            // (KDE has the shares of its file manager in another folder after every login.)
-            ["run", "user", _, kde, "smb", server, _, _, ..] if kde.starts_with("kio-fuse-") => {
+            ["run", "user", _, kde, "smb", server, _, _, ..] if kde.starts_with(KDE) => {
                 (Origin::Share(without_user(server)), 6)
             }
             ["Users" | "home", _, _, ..] => (Origin::Home, 2),
@@ -566,7 +740,6 @@ impl Here<'_> {
                 found.push((path, on.or_else(|| mount_of(self.mounts, folder))));
             }
         };
-        let same = |a: &str, b: &str| a.to_lowercase() == b.to_lowercase();
         // `users/joe`, on a drive and on a Mac's own disk.
         let home = match rest[..] {
             [users, _, _, ..] if same(users, "users") => Some(&rest[2..]),
@@ -574,7 +747,6 @@ impl Here<'_> {
         };
         match from {
             Origin::Share(server) => {
-                let short = |server: &str| server.split('.').next().map(str::to_lowercase);
                 // The same share of the same server, then any with its name: servers have
                 // several names, and an address.
                 let mut fits: Vec<(bool, &Mount, usize)> = (self.mounts.iter())
@@ -653,12 +825,8 @@ impl Here<'_> {
 /// How many parts of `rest`, a path on a server, lead to its folder `way`.
 fn skipped(way: &str, rest: &[&str]) -> Option<usize> {
     let way: Vec<&str> = way.split('/').collect();
-    let same = |a: &[&str], b: &[&str]| {
-        a.len() == b.len()
-            && a.iter()
-                .zip(b)
-                .all(|(a, b)| a.to_lowercase() == b.to_lowercase())
-    };
+    let same =
+        |a: &[&str], b: &[&str]| a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b));
     // NFS says where the share's folder is on the server: `/volume1/film`.
     let from = (0..way.len()).find(|&from| {
         let way = &way[from..];
@@ -805,6 +973,76 @@ broken line
         };
         let places = here.places("/run/user/1000/kio-fuse-ghijkl/smb/you@NAS/film/x/a.mov");
         assert_eq!(places, [(kde.join("x/a.mov"), Some(&shares[1]))]);
+    }
+
+    /// Nothing is there after the next login: KDE is asked for those that the user had open, and
+    /// for no others.
+    #[test]
+    fn shares_of_an_earlier_login_are_known() {
+        let used = ["smb/me@nas/film", "smb/me@nas/My Films", "smb/nas2/Raw"].map(str::to_owned);
+        let mut mounts = mounts();
+        let names = |recorded: &str, mounts: &[Mount]| -> Vec<String> {
+            let meant = meant(recorded, &used, mounts).into_iter();
+            let names = meant.filter_map(|m| as_kde_calls(&m.path).map(str::to_owned));
+            names.collect()
+        };
+        for recorded in [
+            "/run/user/1000/kio-fuse-ghijkl/smb/me@nas/my films/x/a.mov",
+            r"\\NAS\My Films\a.mov",
+            "/Volumes/My Films/a.mov",
+        ] {
+            assert_eq!(
+                names(recorded, &mounts),
+                ["smb/me@nas/My Films"],
+                "{recorded}"
+            );
+        }
+        for other in [
+            // One that nobody opened here.
+            "/run/user/1000/kio-fuse-ghijkl/smb/me@far.example/share/a.mov",
+            // Mounted already, by a fstab.
+            r"\\nas.local\film\a.mov",
+            r"D:\My Films\a.mov",
+            "/home/joe/My Films/a.mov",
+            "/run/user/1000/kio-fuse-ghijkl",
+            "",
+        ] {
+            assert!(names(other, &mounts).is_empty(), "{other}");
+        }
+        mounts.retain(|m| !m.remote);
+        assert_eq!(names(r"\\nas\film\a.mov", &mounts), ["smb/me@nas/film"]);
+
+        for (share, there) in [
+            ("smb/me@nas/film", "smb://me@nas/film"),
+            (
+                "smb/W;a%40b@nas:445/100% für #1",
+                "smb://W;a%40b@nas:445/100%25%20f%C3%BCr%20%231",
+            ),
+        ] {
+            assert_eq!(address(share).as_deref(), Some(there));
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        let list = dir.path().join("state/shares.json");
+        let kept = || lock(&USED).1.clone();
+        remember(Path::new("/run/user/1000/kio-fuse-abcdef/smb/nas/none"));
+        assert!(kept().is_empty());
+        remember_in(&list);
+        for share in [
+            "/run/user/1000/kio-fuse-abcdef/smb/me@nas/film",
+            "/run/user/1000/kio-fuse-ghijkl/smb/me@nas/FILM",
+            "/run/user/1000/gvfs/smb-share:server=nas,share=film",
+            "/mnt/nas",
+            "/run/user/1000/kio-fuse-abcdef/smb/nas2/Raw",
+        ] {
+            remember(Path::new(share));
+        }
+        assert_eq!(kept(), ["smb/nas2/Raw", "smb/me@nas/film"]);
+        remember_in(&list);
+        assert_eq!(kept(), ["smb/nas2/Raw", "smb/me@nas/film"]);
+        std::fs::write(&list, "{").unwrap();
+        remember_in(&list);
+        assert!(kept().is_empty());
     }
 
     /// Where paths of other computers are here, the likeliest first.
