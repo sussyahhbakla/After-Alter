@@ -8,15 +8,18 @@
 //!
 //! In this order: another face of the same family; what the user's fontconfig calls as good; the
 //! families of [`known`] that have the same widths, then those that look alike; the system's font of
-//! the same kind; its sans serif. A bold face goes before one that has to be made bold.
+//! the same kind; its sans serif. A bold face goes before one that has to be made bold: who has only
+//! the regular Arial gets the bold Liberation Sans, not a thickened Arial. A font without outlines, of
+//! bitmaps for terminals, draws nothing here and stands in for none.
 
 use std::cmp::Ordering::Equal;
 use std::sync::atomic::Ordering;
 
 use fontique::GenericFamily;
-use skrifa::{FontRef, MetadataProvider, instance::Size};
+use skrifa::instance::{LocationRef, Size};
+use skrifa::{FontRef, GlyphId, MetadataProvider};
 
-use super::{FontFace, FontMatch, FontSystem, SCRIPT_COUNT, SCRIPTS, StandIn, squash};
+use super::{FontFace, FontMatch, FontSystem, SCRIPT_COUNT, SCRIPTS, StandIn, emoji, squash};
 use known::Kind;
 use names::{BOLD, Style, Wanted, words};
 
@@ -76,6 +79,30 @@ fn nearest(faces: &[FontFace], weight: f32, italic: bool, width: f32) -> Option<
     faces.iter().min_by(order)
 }
 
+/// Whether `font` has an outline for `glyph`: something is drawn.
+fn has_outline(font: &FontRef<'_>, glyph: GlyphId) -> bool {
+    let metrics = font.glyph_metrics(Size::unscaled(), LocationRef::default());
+    let bounds = metrics.bounds(glyph);
+    bounds.is_some_and(|b| b.y_max > b.y_min)
+}
+
+/// Whether anything is drawn with `font`: it has outlines or pictures. One of black and white bitmaps, for
+/// terminals, has neither.
+pub(super) fn is_drawn(font: &FontRef<'_>) -> bool {
+    emoji::has_pictures(font) || has_outlines(font)
+}
+
+fn has_outlines(font: &FontRef<'_>) -> bool {
+    let mut glyphs = font.charmap().mappings();
+    glyphs.any(|(_, glyph)| has_outline(font, glyph))
+}
+
+/// Whether `font` draws `ch`.
+pub(super) fn draws(font: &FontRef<'_>, ch: char) -> bool {
+    let glyph = font.charmap().map(ch);
+    glyph.is_some_and(|glyph| glyph.to_u32() != 0 && has_outline(font, glyph))
+}
+
 /// How wide the letters are that a font calls so narrow, beside its normal ones.
 fn drawn_width(ratio: f32) -> f64 {
     0.2 + 0.8 * f64::from(ratio)
@@ -101,9 +128,16 @@ impl FontSystem {
         found
     }
 
-    /// The PostScript name of the font that is drawn for `name`, and whether its letters are as wide:
-    /// Liberation Sans for Arial. `None`: it is installed, or nothing stands in for it.
+    /// The PostScript name of the font that is drawn for `name`, and whether it is as good: its letters
+    /// are as wide, as those of Liberation Sans for Arial, or both have emoji. `None`: it is installed,
+    /// or nothing stands in for it.
     pub fn drawn_for(&mut self, name: &str) -> Option<(String, bool)> {
+        if is_for_emoji(name) {
+            let missing = !name.trim().is_empty() && self.resolve(name) == FontMatch::Missing;
+            let family = missing.then(|| self.emoji_font())??;
+            let face = self.faces_known(&family).into_iter().next()?;
+            return Some((face.postscript_name, true));
+        }
         self.stand_in(name).map(|other| (other.font, other.as_wide))
     }
 
@@ -118,10 +152,12 @@ impl FontSystem {
             wanted.known = script.and_then(|s| known::for_script(s, serif));
         }
         let italic = wanted.face.italic;
-        if let Some(family) = self.same_family(&wanted.family)
-            && let Some((found, _)) = self.fitted(&wanted, &family, Fit::Own, italic)
+        let own = self.same_family(&wanted.family);
+        let own = own.and_then(|family| self.fitted(&wanted, &family, Fit::Own, italic));
+        if let Some((found, true)) = &own
+            && found.faux == [false; 2]
         {
-            return Some(found);
+            return Some(found.clone());
         }
         let mut families: Vec<(String, Fit, bool)> = Vec::new();
         if self.system_scan.is_some() {
@@ -132,6 +168,15 @@ impl FontSystem {
             for (names, fit) in [(known.same, Fit::Same), (known.like, Fit::Alike)] {
                 families.extend(known::list(names).map(|name| (name.to_owned(), fit, italic)));
             }
+        }
+        if let Some((own, _)) = own {
+            // Of the others only one that is the same, letter for letter, and has the face itself.
+            families.retain(|(_, fit, _)| *fit != Fit::Alike);
+            let mut same = families.iter().filter_map(|(family, fit, italic)| {
+                let (found, as_bold) = self.fitted(&wanted, family, *fit, *italic)?;
+                (as_bold && found.as_wide).then_some(found)
+            });
+            return same.next().or(Some(own));
         }
         let mut first = None;
         let found = self.first_fitted(&wanted, &families, &mut first);
@@ -199,43 +244,94 @@ impl FontSystem {
         }
     }
 
-    /// The first family with Latin letters that the system has for a kind of font.
+    /// The first family with Latin letters that the system has for a kind of font. For sans serif
+    /// there is one as long as any font has them: rules of the user's may list others alone, as those
+    /// for emoji that are to go before all letters.
     pub(crate) fn first_of(&mut self, generic: GenericFamily) -> Option<String> {
-        self.known_first(generic, |font| {
-            let map = font.charmap();
-            let has = |c: char| map.map(c).is_some_and(|glyph| glyph.to_u32() != 0);
-            "aA0".chars().all(has)
+        let has_letters = |font: &FontRef<'_>| "aA0".chars().all(|c| draws(font, c));
+        self.known_first(generic, |fonts| {
+            let listed = fonts.first_with(generic, has_letters);
+            if listed.is_some() || generic != GenericFamily::SansSerif {
+                return listed;
+            }
+            let mut usual = known::list(known::USUAL).map(str::to_owned);
+            let usual = usual.find(|name| fonts.family_fits(name, has_letters));
+            usual.or_else(|| {
+                let mut all: Vec<_> = fonts
+                    .fcx
+                    .collection
+                    .family_names()
+                    .map(String::from)
+                    .collect();
+                // (The same one every time.)
+                all.sort_unstable();
+                all.into_iter()
+                    .find(|name| fonts.family_fits(name, has_letters))
+            })
         })
     }
 
-    /// [`Self::first_with`], looked for once: `fits` is always the same for one kind of font.
+    /// The font `find` finds for a kind of font, looked for once: it is always the same for one kind.
     pub(super) fn known_first(
         &mut self,
         generic: GenericFamily,
-        fits: impl Fn(&FontRef<'_>) -> bool,
+        find: impl FnOnce(&mut Self) -> Option<String>,
     ) -> Option<String> {
+        // (Before the first font is resolved: what was known may be of fonts that are gone.)
+        self.sync_fonts();
         if let Some(known) = self.generics.get(&generic) {
             return known.clone();
         }
-        let first = self.first_with(generic, fits);
+        let first = find(self);
         self.generics.insert(generic, first.clone());
         first
     }
 
-    /// The first family that the system lists for a kind of font and that `fits`.
+    /// The first family that the system has for a kind of font and that `fits`.
     pub(super) fn first_with(
         &mut self,
         generic: GenericFamily,
         fits: impl Fn(&FontRef<'_>) -> bool,
     ) -> Option<String> {
         let collection = &mut self.fcx.collection;
-        let families: Vec<_> = collection.generic_families(generic).collect();
-        families.into_iter().find_map(|id| {
-            let family = collection.family(id)?;
-            let font = family.default_font()?;
+        let listed: Vec<_> = collection.generic_families(generic).collect();
+        let listed = listed.into_iter().filter_map(|id| {
+            let name = collection.family_name(id)?;
+            Some(name.to_owned())
+        });
+        let listed: Vec<String> = listed.collect();
+        let mut listed = listed.into_iter();
+        let first = listed.next()?;
+        if self.family_fits(&first, &fits) {
+            return Some(first);
+        }
+        // Of the fonts after the first the list has only those with other characters. The rules name them
+        // all.
+        let named = match self.system_scan {
+            Some(_) => fontconfig::named(generic),
+            None => Vec::new(),
+        };
+        let mut others = named.into_iter().chain(listed);
+        others.find(|name| self.family_fits(name, &fits))
+    }
+
+    /// Whether the family of that name is there and its regular face `fits`.
+    fn family_fits(&mut self, name: &str, fits: impl Fn(&FontRef<'_>) -> bool) -> bool {
+        let family = self.fcx.collection.family_by_name(name);
+        let font = family.as_ref().and_then(|family| family.default_font());
+        let file = font.and_then(|font| {
             let data = font.load(Some(&mut self.fcx.source_cache))?;
-            let file = FontRef::from_index(data.as_ref(), font.index()).ok()?;
-            fits(&file).then(|| family.name().to_owned())
+            Some((data, font.index()))
+        });
+        file.is_some_and(|(data, index)| {
+            FontRef::from_index(data.as_ref(), index).is_ok_and(|file| fits(&file))
+        })
+    }
+
+    /// Whether anything is drawn with `face`: one of bitmaps alone has no outlines.
+    fn draws_anything(&mut self, face: &FontFace) -> bool {
+        self.file_of(face).is_some_and(|(info, data)| {
+            FontRef::from_index(data.as_ref(), info.index()).is_ok_and(|font| has_outlines(&font))
         })
     }
 
@@ -251,7 +347,7 @@ impl FontSystem {
     }
 
     /// The face of `family` that is most like the font, made as large, and whether it is as bold, or
-    /// as light; `None`: the family is not installed.
+    /// as light, and no slanted one for an upright one; `None`: the family is not installed.
     fn fitted(
         &mut self,
         wanted: &Wanted,
@@ -260,11 +356,17 @@ impl FontSystem {
         italic: bool,
     ) -> Option<(StandIn, bool)> {
         let info = self.fcx.collection.family_by_name(family)?;
-        let faces = self.faces_known(info.name());
+        let mut faces = self.faces_known(info.name());
         // "DejaVu Sans Condensed" is a name for some of the faces of DejaVu Sans.
         let named = Style::of_family(&words(family));
         let width = wanted.face.width.or(named.width).unwrap_or(1.);
-        let face = nearest(&faces, wanted.weight(), italic, width)?.clone();
+        let face = loop {
+            let face = nearest(&faces, wanted.weight(), italic, width)?.clone();
+            if self.draws_anything(&face) {
+                break face;
+            }
+            faces.retain(|other| *other != face);
+        };
         let is = Style::of(&face);
         // (Archivo Black calls its only weight a regular one.)
         let weight = (is.weight.unwrap_or(400.)).max(named.weight.unwrap_or(0.));
@@ -273,7 +375,8 @@ impl FontSystem {
         // (Every program makes a font bold that the rules name and that has no such face.)
         let as_bold = !(thin && fit != Fit::Ruled
             || said < 350. && weight >= 350.
-            || said > 800. && weight <= 700.);
+            || said > 800. && weight <= 700.
+            || is.italic && !italic);
         let capitals = match fit {
             Fit::Own | Fit::Ruled | Fit::Same => [false; 2],
             Fit::Alike => known::capitals(&wanted.family),
@@ -376,12 +479,18 @@ impl FontSystem {
     }
 }
 
-/// Says once in the log what is drawn for a font.
+/// Says in the log what is drawn for a font: once, and again when another one is, after fonts were
+/// installed or removed.
 fn log(name: &str, found: Option<&StandIn>) {
-    use std::collections::BTreeSet;
-    static SAID: parking_lot::Mutex<BTreeSet<String>> = parking_lot::Mutex::new(BTreeSet::new());
+    use std::collections::BTreeMap;
+    type Said = BTreeMap<String, Option<String>>;
+    static SAID: parking_lot::Mutex<Said> = parking_lot::Mutex::new(BTreeMap::new());
     // (In the window, not all fonts are known at first.)
-    if !super::fonts_are_known() || !SAID.lock().insert(name.to_owned()) {
+    if !super::fonts_are_known() {
+        return;
+    }
+    let drawn = found.map(|other| other.font.clone());
+    if SAID.lock().insert(name.to_owned(), drawn.clone()) == Some(drawn) {
         return;
     }
     match found {
@@ -546,6 +655,89 @@ mod tests {
         }
     }
 
+    /// Who has one face of a family gets the twin's for the others, and not that one made bold or
+    /// slanted, or a slanted one for an upright one. Without a twin it is made so.
+    #[test]
+    fn a_twin_goes_before_an_imitated_face() {
+        let mut fonts = fonts(&[
+            LIBERATION,
+            SERIF,
+            ("Arial", 716, &[(400, false, 566)]),
+            ("Times New Roman", 662, &[(400, true, 521)]),
+            ("Calibri", 634, &[(400, false, 502)]),
+        ]);
+        for (missing, there, faux) in [
+            ("ArialMT", "Arial-400", [false; 2]),
+            ("Arial-BoldMT", "LiberationSans-700", [false; 2]),
+            ("Arial-ItalicMT", "LiberationSans-400i", [false; 2]),
+            ("Arial-BoldItalicMT", "LiberationSans-700i", [false; 2]),
+            ("TimesNewRomanPSMT", "LiberationSerif-400", [false; 2]),
+            ("TimesNewRomanPS-BoldMT", "LiberationSerif-700", [false; 2]),
+            ("TimesNewRomanPS-ItalicMT", "TimesNewRoman-400i", [false; 2]),
+            // (Liberation Sans has none so light.)
+            ("Arial-Light", "Arial-400", [false; 2]),
+            ("Calibri-BoldItalic", "Calibri-400", [true; 2]),
+        ] {
+            let stand_in = found(&mut fonts, missing);
+            assert_eq!(stand_in, (there.to_owned(), faux), "{missing}");
+        }
+    }
+
+    /// Fonts of bitmaps for terminals have a name for each letter and draw none.
+    #[test]
+    fn a_font_without_outlines_stands_in_for_none() {
+        let mut fonts = fonts(&[NOTO]);
+        for (family, weight, empty) in [
+            ("Bitmaps", 400, true),
+            ("Liberation Mono", 400, true),
+            ("Nimbus Mono PS", 400, false),
+            ("Nimbus Mono PS", 700, true),
+        ] {
+            let font = Made {
+                family,
+                postscript_name: &format!("{}-{weight}", family.replace(' ', "")),
+                weight,
+                size: [600, 571],
+                empty,
+                ..Made::default()
+            };
+            assert_eq!(
+                fonts.register_font_data(font.file()).len(),
+                1 + usize::from(weight > 400)
+            );
+        }
+        let collection = &mut fonts.fcx.collection;
+        for (kind, families) in [
+            (GenericFamily::Monospace, ["Bitmaps", "Nimbus Mono PS"]),
+            (GenericFamily::SansSerif, ["Bitmaps", "Noto Sans"]),
+        ] {
+            let ids = families.map(|family| collection.family_id(family).unwrap());
+            collection.set_generic_families(kind, ids.into_iter());
+        }
+        for (missing, there, faux) in [
+            ("CourierNewPSMT", "NimbusMonoPS-400", [false; 2]),
+            // Its bold face has none.
+            ("CourierNewPS-BoldMT", "NimbusMonoPS-400", [true, false]),
+            ("UnheardMono", "NimbusMonoPS-400", [false; 2]),
+            ("Unheard-Bold", "NotoSans-700", [false; 2]),
+            ("Bitmaps-Bold", "NotoSans-700", [false; 2]),
+        ] {
+            let stand_in = found(&mut fonts, missing);
+            assert_eq!(stand_in, (there.to_owned(), faux), "{missing}");
+        }
+    }
+
+    /// A file in two folders gives its faces once.
+    #[test]
+    fn a_face_is_listed_once() {
+        let mut fonts = fonts(&[LIBERATION, ("Liberation Sans", 688, &[(700, false, 585)])]);
+        let faces = fonts.faces("Liberation Sans").into_iter();
+        let mut names: Vec<_> = faces.map(|face| face.postscript_name).collect();
+        names.sort();
+        let four = ["400", "400i", "700", "700i"].map(|face| format!("LiberationSans-{face}"));
+        assert_eq!(names, four);
+    }
+
     /// Without a font that looks like it, the system's of the same kind; none for emoji.
     #[test]
     fn the_kind_and_the_weight_stay() {
@@ -586,7 +778,9 @@ mod tests {
     #[test]
     fn what_becomes_known_later_counts() {
         let mut fonts = fonts(&[NOTO]);
-        assert_eq!(fonts.stand_in("Arial-BoldMT"), None);
+        // (The system names no sans serif; there is always one.)
+        let bold = found(&mut fonts, "Arial-BoldMT");
+        assert_eq!(bold, ("NotoSans-700".to_owned(), [false; 2]));
         for (weight, name) in [(400, "Liberation-Sans"), (700, "Liberation-SansBold")] {
             let font = Made {
                 family: "Liberation Sans",
@@ -611,16 +805,17 @@ mod tests {
         };
         fonts.register_font_data(han.file());
         let name = "BAEUnheardOfMincho-Medium";
-        assert_eq!(fonts.stand_in(name), None);
+        assert_eq!(found(&mut fonts, name).0, "NotoSans-400");
         crate::know_fonts(&format!(r#"{{"{name}":[1,0]}}"#));
         let japanese = found(&mut fonts, name);
         assert_eq!(japanese, ("NotoSerifCJKjp-Regular".to_owned(), [false; 2]));
     }
 
     /// A text in a missing font is as large as if the font were there, with its lines and what was
-    /// set by hand where they were.
+    /// set by hand where they were; in columns, too, however its letters stand there.
     #[test]
     fn a_text_is_as_large_as_in_its_own_font() {
+        use bae_model::{BaselineDirection, LineOrientation};
         let mut fonts = fonts(&[
             ("Open Sans", 800, &[(400, false, 500), (700, false, 650)]),
             // As the table has Segoe UI.
@@ -641,18 +836,44 @@ mod tests {
             doc.first_kerning = 30.;
             doc
         };
-        let missing = document("SegoeUI", "SegoeUI-Bold");
-        let drawn = crate::layout_text(&mut fonts, &missing);
-        let exact = crate::layout_text(&mut fonts, &document("Exact-400", "Exact-700"));
-        assert_eq!(drawn.font, FontMatch::Missing);
-        assert_eq!(drawn.chars.len(), exact.chars.len());
-        for (i, (a, b)) in drawn.chars.iter().zip(&exact.chars).enumerate() {
-            assert!((a.advance - b.advance).abs() < 0.01, "{i}: {a:?} {b:?}");
-            assert!((a.origin - b.origin).hypot() < 0.01, "{i}: {a:?} {b:?}");
+        for (lines, letters) in [
+            (LineOrientation::Horizontal, BaselineDirection::Default),
+            (LineOrientation::Vertical, BaselineDirection::Default),
+            (LineOrientation::Vertical, BaselineDirection::UprightRoman),
+            (LineOrientation::Vertical, BaselineDirection::TateChuYoko),
+        ] {
+            let mut lay_out = |font, bold| {
+                let mut doc = document(font, bold);
+                doc.line_orientation = lines;
+                doc.edit_styles(0..usize::MAX, |style| style.baseline_direction = letters);
+                crate::layout_text(&mut fonts, &doc)
+            };
+            let drawn = lay_out("SegoeUI", "SegoeUI-Bold");
+            let exact = lay_out("Exact-400", "Exact-700");
+            let of = format!("{lines:?}, {letters:?}");
+            assert_eq!(drawn.font, FontMatch::Missing);
+            assert_eq!(drawn.chars.len(), exact.chars.len());
+            for (i, (a, b)) in drawn.chars.iter().zip(&exact.chars).enumerate() {
+                assert!(
+                    (a.advance - b.advance).abs() < 0.01,
+                    "{of} {i}: {a:?} {b:?}"
+                );
+                assert!(
+                    (a.origin - b.origin).hypot() < 0.01,
+                    "{of} {i}: {a:?} {b:?}"
+                );
+            }
+            for (a, b) in drawn.lines.iter().zip(&exact.lines) {
+                // (How high a line is, is the drawn font's to say. A column is as wide as an em.)
+                let is_line = lines == LineOrientation::Horizontal;
+                let as_wide = (a.ascent - b.ascent).abs() < 0.01;
+                assert!(is_line || as_wide, "{of}: {a:?} {b:?}");
+                assert!((a.width - b.width).abs() < 0.01, "{of}: {a:?} {b:?}");
+            }
+            let (a, b) = (drawn.bounds(true).unwrap(), exact.bounds(true).unwrap());
+            let sides = [a.x0 - b.x0, a.y0 - b.y0, a.x1 - b.x1, a.y1 - b.y1];
+            assert!(sides.iter().all(|by| by.abs() < 0.01), "{of}: {a:?} {b:?}");
         }
-        let (a, b) = (drawn.bounds(true).unwrap(), exact.bounds(true).unwrap());
-        let sides = [a.x0 - b.x0, a.y0 - b.y0, a.x1 - b.x1, a.y1 - b.y1];
-        assert!(sides.iter().all(|by| by.abs() < 0.01), "{a:?} {b:?}");
     }
 
     /// Characters that come from yet another font are not resized with it.
