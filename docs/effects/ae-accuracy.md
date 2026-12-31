@@ -17,8 +17,8 @@
 |---|---:|
 | 和 AE 对照过，一致（最大差 ≤ 2） | 74 |
 | 和 AE 对照过，还有偏差，或者是随机的、只能比统计 | 145 |
-| 有实现，没对照过 | 80 |
-| BAE 没有 | 4 |
+| 有实现，没对照过 | 81 |
+| BAE 没有 | 3 |
 
 ## 修复顺序
 
@@ -73,7 +73,7 @@ Checkbox Control（960）和 Slider Control（342）只有参数，已一致。
 
 之后：IDentifier（AE 的选择记录要在界面里选一次才能知道格式）→ CycoreFX 其余效果 → 其余有偏差和没对照过的效果。
 
-BAE 没有的 4 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓；Camera-Shake Deblur 还没做。
+BAE 没有的 3 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓。
 
 ## 清单
 
@@ -118,7 +118,7 @@ BAE 没有的 4 个：Mocha AE、mocha shape 走插件路线；Cineware 暂缓�
 | CC Radial Fast Blur | `CC Radial Fast Blur` | Rust | 15 组参数和 AE 的插件比：16 位平均差 0.03 级以内，8 位 0.6 级以内。每帧 4K 2.7 毫秒（插件 340），1080p 2.1 毫秒（插件 33）（M6）。以前差 1.5 到 6.6 级 |
 | CC Vector Blur | `CC Vector Blur` | Rust | 24 组参数和 AE 的插件比，16 位、8 位都在平均差 0.9 级以内，差在图层边缘 20 像素以内。Type 选 Direction 而 Ridge Smoothness 不是 1 时没有对上。每帧 4K 6.3 毫秒（插件 835），1080p 2.1 毫秒（插件 177）（M6）。以前平均差 8.4 级 |
 | Camera Lens Blur | `ADBE Camera Lens Blur` | Rust | 照 AE 26.2.1 重写（12-30）：一个亮点糊开以后每个像素的数，量了 74 种光圈，形状、圆度、长宽比、旋转、衍射条纹、模糊图、模糊焦距都按量的来；高光和线性工作空间本来就一样。46 个场景（半径 5 到 500，八种形状，用不用模糊图）平均差 0.19 级，最多 0.38 级；不用模糊图的，除了半径 5 的硬边（6）、三角形的尖（10）和它的条纹（19），最大差不超过 4。用模糊图时，光圈只有几个像素的地方，黑白硬边上最多差 62 级，几百个像素。半径大时先把画面缩小再算，单个很亮的点糊开，光圈的边比 AE 软（半径 144 约 5 像素，500 约 9 像素，AE 是 1 像素） |
-| Camera-Shake Deblur | `ADBE CameraShakeDeblur` | — | 没有 |
+| Camera-Shake Deblur | `ADBE CameraShakeDeblur` | Rust | 有实现，没对照：没有 AE 的画面。用自己做的镜头量过（12-31）：拖影 7 到 35 像素的帧，和没拖影的那一帧的差（均方根）降到四分之一到六分之一，和按摄像机真实运动搬过来的前后帧差不多；清楚的、匀速快摇的、切换前后的帧一位不变。做法见 [07-effects.md](../workstreams/07-effects.md) |
 | Channel Blur | `ADBE Channel Blur` | Rust | 有实现，没对照 |
 | Compound Blur | `ADBE Compound Blur` | Rust | 有对照 155 组（宽 4 到 1000 像素，8 / 16 / 32 位）：16 位最大差 1，8 位最大差 3，最差平均 0.88（一致）。32 位用渐变控制图时最大差 54：AE 把控制图亮度取整到每两级一档，BAE 不取整 |
 | Directional Blur | `ADBE Motion Blur` | Rust | 有对照 10 组，最大差 2 / 平均差 0.45（一致） |

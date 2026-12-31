@@ -82,6 +82,7 @@
 按分类找，也能直接搜。中文名和 AE 里一样，双击就加上。
 
 - [效果参考](effect-reference.md)
+- [修好被晃糊的几帧](camera-shake-deblur.md)
 - [动画预设](animation-presets.md)
 
 </td>

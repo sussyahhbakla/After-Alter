@@ -10,6 +10,6 @@ bae-render kept_pictures pictures_of_16_bits_look_the_same                      
 bae-render kept_pictures a_comp_that_shows_one_picture_hands_it_on                     # 0.0085 of 255 off
 bae-render pictures pictures_beyond_the_cards_memory_are_drawn_a_few_at_a_time         # all frames are right; 8 pictures are kept in memory, 12 are expected
 bae-effects deep_glow what_is_around_an_image_does_not_show                            # 0.0011 off, 0.001 are allowed
-bae-effects ink an_input_cropped_to_the_ink_draws_the_same_3                           # Smart Blur 1.8 of 255 off: cause not found
+bae-effects ink an_input_cropped_to_the_ink_draws_the_same                             # Smart Blur 1.8 of 255 off: cause not found (one more effect in the list moves it to the _2, then the _3)
 bae-effects integer_range effects_cut_off_what_8_and_16_bpc_cannot_hold                # Bezier Warp leaves values between two levels: software card or Vulkan?
 bae-effects kept_pictures effects_get_all_of_a_picture                                 # Box Blur, wants the same bits

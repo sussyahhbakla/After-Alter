@@ -173,7 +173,7 @@ If you are not happy with it, change this in the Effect Controls panel:
 - **Result**: with **No Motion** it looks as if the camera stood on a tripod.
 - **Method**: if parts of the picture wobble, choose **Position, Scale, Rotation**.
 
-If single frames are still blurred, add the effect Camera-Shake Deblur. Put it below Warp Stabilizer.
+If single frames are still blurred, add the effect [Camera-Shake Deblur](camera-shake-deblur.md). Put it below Warp Stabilizer.
 
 ## Soft motion with curves
 
