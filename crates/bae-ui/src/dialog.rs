@@ -2234,6 +2234,110 @@ mod alert_tests {
         assert_eq!(run(Vec::new(), &a), None);
     }
 
+    /// The frames of an alert, one after the other.
+    struct Frames {
+        ctx: egui::Context,
+        time: f64,
+        /// Where a button behind the alert was pressed.
+        behind: bool,
+    }
+
+    impl Frames {
+        fn new() -> Self {
+            Frames {
+                ctx: crate::testing::ctx_with_fonts(),
+                time: 0.0,
+                behind: false,
+            }
+        }
+
+        /// The button chosen in a frame with `events`, `later` than the last one by so many
+        /// seconds, and the label of the one that has the ring.
+        fn next(
+            &mut self,
+            alert: &Alert,
+            events: Vec<egui::Event>,
+            later: f64,
+        ) -> (Option<usize>, String) {
+            self.time += later;
+            let input = egui::RawInput {
+                events,
+                time: Some(self.time),
+                ..Default::default()
+            };
+            let mut chosen = None;
+            self.ctx.enable_accesskit();
+            let mut out = self.ctx.run_ui(input, |ui| {
+                // (As the workspace draws them: the alert first.)
+                chosen = super::alert(ui.ctx(), Id::new("alert-test"), alert);
+                self.behind |= ui.button("behind").clicked();
+            });
+            out.textures_delta.clear();
+            let rings: Vec<Rect> = out
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Rect(rect) if rect.stroke.color == ALERT_RING => Some(rect.rect),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(rings.len(), 1, "one button has the ring");
+            let nodes = out.platform_output.accesskit_update.unwrap().nodes;
+            let ringed = nodes.iter().find_map(|(_, node)| {
+                let place = node.bounds()?;
+                let middle = pos2(
+                    (place.x0 + place.x1) as f32 / 2.0,
+                    (place.y0 + place.y1) as f32 / 2.0,
+                );
+                let is_button = node.role() == egui::accesskit::Role::Button;
+                let label = node.label()?;
+                (is_button && rings[0].contains(middle)).then(|| label.to_owned())
+            });
+            (chosen, ringed.expect("the ring is around a button"))
+        }
+
+        fn press(&mut self, alert: &Alert, pressed: egui::Key) -> (Option<usize>, String) {
+            self.next(alert, vec![key(pressed, egui::Modifiers::NONE)], 0.1)
+        }
+    }
+
+    /// The Tab key goes from button to button as in After Effects, and whoever presses Space or
+    /// Enter then has seen which one it is on. Nothing behind the question hears of it.
+    #[test]
+    fn the_tab_key_moves_the_ring_that_everybody_sees() {
+        let alert = save_alert();
+        let labels = ["Save", "Don't Save", "Cancel"];
+        let order = alert.order();
+        for tabs in 0..5 {
+            for (pressed, back) in [
+                (egui::Key::Space, false),
+                (egui::Key::Enter, false),
+                (egui::Key::Space, true),
+            ] {
+                let mut frames = Frames::new();
+                assert_eq!(frames.next(&alert, Vec::new(), 0.1), (None, "Save".into()));
+                let start = order.iter().position(|n| *n == 0).unwrap();
+                let steps = if back { 3 - tabs % 3 } else { tabs };
+                let expected = order[(start + steps) % 3];
+                for _ in 0..tabs {
+                    let modifiers = match back {
+                        true => egui::Modifiers::SHIFT,
+                        false => egui::Modifiers::NONE,
+                    };
+                    frames.next(&alert, vec![key(egui::Key::Tab, modifiers)], 0.1);
+                }
+                let (chosen, ring) = frames.next(&alert, Vec::new(), 0.1);
+                assert_eq!((chosen, &*ring), (None, labels[expected]), "{tabs} times Tab");
+                let (chosen, _) = frames.press(&alert, pressed);
+                let chosen = chosen.or_else(|| frames.next(&alert, Vec::new(), 0.1).0);
+                // (Space alone is for the preview: it answers nothing.)
+                let is_answer = tabs > 0 || pressed == egui::Key::Enter;
+                assert_eq!(chosen, is_answer.then_some(expected), "{pressed:?}, {tabs}");
+                assert!(!frames.behind, "{pressed:?} went to what is behind the question");
+            }
+        }
+    }
+
     /// macOS: Cancel, Don't Save, Save left to right; Windows the other way.
     #[test]
     fn button_order_follows_the_platform() {

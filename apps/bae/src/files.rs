@@ -1671,10 +1671,10 @@ mod tests {
             assert!(!doc.is_dirty());
         }
         assert_eq!(fs::read(&aep).unwrap(), bytes);
-        // Never over another file.
-        let (outcome, _) = save(&mut doc, "24.x", "For 24.x.aep");
+        // Never over the open project.
+        let (outcome, _) = save(&mut doc, "24.x", "Film.aep");
         assert_eq!(outcome, Some(FileOutcome::Failed));
-        assert_eq!(d.errors.len(), 1);
+        assert_eq!((d.errors.len(), fs::read(&aep).unwrap()), (1, bytes));
         // The copy opens as one of an older version.
         let copy = dir.path().join("For 24.x.aep");
         d.open.push_back(Some(copy));
@@ -2004,25 +2004,72 @@ mod tests {
         assert_eq!(cmd(&mut doc, &mut d, ids::SAVE_A_COPY), FileOutcome::Failed);
     }
 
-    /// A copy replaces nothing, also when the file is there under the name with its extension only.
+    /// A copy replaces the file that the save dialog has asked about. BAE asks, once, about one
+    /// that it cannot have asked about.
     #[test]
-    fn save_a_copy_replaces_no_file() {
+    fn a_copy_replaces_what_the_user_was_asked_about() {
         let dir = tempfile::tempdir().unwrap();
+        let place = |name: &str| dir.path().join(name);
         let mut other = Document::new(None);
         edit(&mut other, "/Theirs");
-        for name in ["Backup.bae", "Backup.baez"] {
-            other.save_as(&dir.path().join(name)).unwrap();
-        }
+        other.save_as(&place("Copy.bae")).unwrap();
+        other.save_as(&place("Copy.baez")).unwrap();
+        aep_fixture("t2", &place("Copy.aep"));
+        other.open(&place("Copy.aep")).unwrap();
+        other.save_a_copy(&place("Copy.aepx")).unwrap();
         let mut doc = Document::new(None);
         edit(&mut doc, "/Mine");
-        for confirms in [false, true] {
-            for (named, file) in [
-                ("Backup", "Backup.bae"),
-                ("Backup.bae", "Backup.bae"),
-                ("Backup.baez", "Backup.baez"),
-            ] {
-                let file = dir.path().join(file);
-                let before = fs::read(&file).unwrap();
+        // What the user names, whether the dialog asks, the file, and whether BAE asks.
+        for (copy, named, confirms, file, asks) in [
+            ("", "Copy.bae", true, "Copy.bae", false),
+            ("", "Copy.baez", true, "Copy.baez", false),
+            ("", "Copy.aep", true, "Copy.aep", false),
+            ("xml", "Copy.aepx", true, "Copy.aepx", false),
+            ("", "Copy", true, "Copy.bae", true),
+            ("xml", "Copy", true, "Copy.aepx", true),
+            ("24.x", "Copy", true, "Copy.aep", true),
+            ("", "Copy.aep", false, "Copy.aep", true),
+        ] {
+            let before = fs::read(place(file)).unwrap();
+            let mut save = |replace: Option<bool>| {
+                let mut d = Script {
+                    save: [Some(place(named))].into(),
+                    replace: replace.into_iter().collect(),
+                    confirms,
+                    ..Default::default()
+                };
+                let params = serde_json::json!({ "for": copy });
+                let params = if copy.is_empty() { Default::default() } else { params };
+                let command = Invocation::with_params(ids::SAVE_A_COPY, params);
+                let outcome = run(&mut doc, &mut d, &command, None).unwrap();
+                assert!(d.errors.is_empty(), "{named}: {:?}", d.errors);
+                assert_eq!(d.asked_replace.len(), usize::from(replace.is_some()));
+                (outcome, fs::read(place(file)).unwrap() != before)
+            };
+            if asks {
+                assert_eq!(save(Some(false)), (FileOutcome::Cancelled, false), "{file}");
+            }
+            let answer = asks.then_some(true);
+            assert_eq!(save(answer), (FileOutcome::Saved, true), "{named} as {file}");
+            fs::write(place(file), before).unwrap();
+        }
+        assert!(doc.location().is_none() && doc.is_dirty());
+    }
+
+    /// Whatever the save dialog may have asked.
+    #[test]
+    fn a_copy_never_takes_the_place_of_a_project_in_a_folder_or_of_the_open_one() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut doc = Document::new(None);
+        edit(&mut doc, "/Mine");
+        doc.save_as(&dir.path().join("Open.bae")).unwrap();
+        let old = dir.path().join("Old.bae");
+        bae_model::Project::new().save_as_folder(&old).unwrap();
+        let photos = dir.path().join("Photos.bae");
+        fs::create_dir(&photos).unwrap();
+        fs::write(photos.join("cat.png"), "cat").unwrap();
+        for named in ["Open.bae", "Open", "Old.bae", "Old", "Old.bae/Inner", "Photos"] {
+            for confirms in [false, true] {
                 let mut d = Script {
                     confirms,
                     ..Default::default()
@@ -2031,9 +2078,18 @@ mod tests {
                 let outcome = cmd(&mut doc, &mut d, ids::SAVE_A_COPY);
                 assert_eq!(outcome, FileOutcome::Failed, "{named}");
                 assert_eq!(d.errors.len(), 1, "{named}: {:?}", d.errors);
-                assert!(fs::read(&file).unwrap() == before, "{named} was replaced");
             }
         }
+        assert!(is_bae_project_dir(&old) && photos.join("cat.png").is_file());
+        // An empty folder of that name is nobody's.
+        let empty = dir.path().join("Empty.bae");
+        fs::create_dir(&empty).unwrap();
+        let mut d = Script::default();
+        d.save.push_back(Some(empty.clone()));
+        assert_eq!(cmd(&mut doc, &mut d, ids::SAVE_A_COPY), FileOutcome::Saved);
+        let mut copy = Document::new(None);
+        copy.open(&empty).unwrap();
+        assert!(has(&copy, "/Mine"));
     }
 
     /// The save dialog asks about the name it gives. One that gets its extension only
@@ -2182,6 +2238,59 @@ mod tests {
             assert_eq!(d.asked_replace.pop().as_deref(), Some("Old.bae"), "{named}");
             assert!(d.asked_replace.is_empty() && is_bae_project_dir(&old));
         }
+    }
+
+    /// Another name in the open project's own folder was to be a new project. That cannot be
+    /// there, and the one that is open is not given up for it without a question.
+    #[test]
+    fn a_new_name_in_the_projects_own_folder_is_asked_about() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("Old.bae");
+        let mut doc = Document::new(None);
+        edit(&mut doc, "/Before");
+        doc.save_as_folder(&old).unwrap();
+        edit(&mut doc, "/After");
+        let kept = |name: &str| {
+            let mut kept = Document::new(None);
+            kept.open(&old).unwrap();
+            has(&kept, name)
+        };
+        let mut d = Script {
+            confirms: true,
+            ..Default::default()
+        };
+        for named in ["Old.bae/New version", "Old.bae/sublayers/New.bae"] {
+            d.save.push_back(Some(dir.path().join(named)));
+            d.replace.push_back(false);
+            let outcome = cmd(&mut doc, &mut d, ids::SAVE_AS);
+            assert_eq!(outcome, FileOutcome::Cancelled, "{named}");
+            assert_eq!(d.asked_replace.pop().as_deref(), Some("Old.bae"), "{named}");
+            assert!(kept("/Before") && !kept("/After") && doc.is_dirty());
+        }
+        // The same name there is what a dialog gives that went into the folder by itself.
+        d.save.push_back(Some(old.join("Old.bae")));
+        assert_eq!(cmd(&mut doc, &mut d, ids::SAVE_AS), FileOutcome::Saved);
+        assert!(d.asked_replace.is_empty() && kept("/After"));
+    }
+
+    /// The question comes when the save dialog has just closed: a second Return that was meant for
+    /// that one gives nobody's project up.
+    #[test]
+    fn return_does_not_replace_a_project() {
+        let dir = tempfile::tempdir().unwrap();
+        Document::new(None)
+            .save_as(&dir.path().join("Three.bae"))
+            .unwrap();
+        let mut doc = Document::new(None);
+        edit(&mut doc, "/Mine");
+        let mut d = Script::default();
+        d.save.push_back(Some(dir.path().join("Three")));
+        let (_, alerts) = ask(&mut doc, &mut d, &Invocation::new(ids::SAVE_AS));
+        let alert = &alerts[0].alert;
+        let default = alert.buttons.iter().position(|button| button.default);
+        let default = default.expect("a default button");
+        assert!(alert.buttons[default].cancel, "{alert:?}");
+        assert_eq!(alerts[0].then[default], None);
     }
 
     /// `Film.BAE` is saved as `Film.bae`: another file on most Linux disks.
