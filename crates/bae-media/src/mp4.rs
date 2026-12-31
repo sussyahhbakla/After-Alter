@@ -260,7 +260,7 @@ fn child_offsets(body: &[u8]) -> impl Iterator<Item = (usize, [u8; 4], &[u8])> +
             0 => (body.len() - offset, 8),
             n => (n, 8),
         };
-        if size < header || offset + size > body.len() {
+        if size < header || size > body.len() - offset {
             return None;
         }
         let child = &body[offset + header..offset + size];
@@ -532,20 +532,24 @@ fn video_track(moov: &[u8]) -> Option<&[u8]> {
     all(test, any(target_vendor = "apple", feature = "movie-tests"))
 ))]
 pub(crate) fn video_sample_sizes(moov: &[u8]) -> Option<Vec<u32>> {
-    sample_sizes(video_track(moov)?)
+    sample_sizes(video_track(moov)?).map(Iterator::collect)
 }
 
-/// The same of any track (`stsz`).
+/// The same of any track (`stsz`), one after the other: a damaged file can say that there are
+/// more than fit into the memory.
 #[cfg(any(windows, target_os = "linux", test))]
-fn sample_sizes(trak: &[u8]) -> Option<Vec<u32>> {
+fn sample_sizes(trak: &[u8]) -> Option<impl Iterator<Item = u32> + '_> {
     let stsz = find_path(trak, &[b"mdia", b"minf", b"stbl", b"stsz"])?;
     // Version and flags, one size for all samples (or 0), the count, then
     // a size each.
     let (same, count) = (be_u32(stsz, 4)?, be_u32(stsz, 8)? as usize);
-    if same != 0 {
-        return Some(vec![same; count]);
-    }
-    (0..count).map(|i| be_u32(stsz, 12 + 4 * i)).collect()
+    let (same_as_all, sizes) = match same {
+        0 => (0, stsz.get(12..count.checked_mul(4)?.checked_add(12)?)?),
+        _ => (count, Default::default()),
+    };
+    let sizes = sizes.as_chunks::<4>().0.iter();
+    let sizes = sizes.map(|&size| u32::from_be_bytes(size));
+    Some(sizes.chain(std::iter::repeat_n(same, same_as_all)))
 }
 
 /// The size of the coded pictures of a QuickTime / MPEG-4 movie, from its
@@ -972,12 +976,18 @@ pub(crate) struct Picture {
 /// as from [`samples`].
 #[cfg(target_os = "linux")]
 pub(crate) fn pictures(moov: &[u8], rate: crate::FrameRate) -> Option<Vec<Picture>> {
+    // More than there are in a day: the file is damaged.
+    const TOO_MANY: usize = 1 << 22;
     let track = video_track(moov)?;
     let end = match first_edit(track) {
         Some(_) => video_range(moov)?.1,
         None => i64::MAX,
     };
-    let mut shown: Vec<_> = samples(moov, track)?.zip(sample_sizes(track)?).collect();
+    let all = samples(moov, track)?.zip(sample_sizes(track)?);
+    let mut shown: Vec<_> = all.take(TOO_MANY).collect();
+    if shown.len() == TOO_MANY {
+        return None;
+    }
     shown.retain(|(time, _)| (0..end).contains(&time.presentation));
     shown.sort_by_key(|(time, _)| time.presentation);
     // (Without edits the first one comes as late as the others are reordered.)
@@ -1728,13 +1738,15 @@ mod tests {
     }
 
     /// Six frames at 25 fps, B-frame order (presentation 0 3 1 2 | 4 5), one
-    /// frame of reorder delay, keyframes at samples 1 and 5.
+    /// frame of reorder delay, keyframes at samples 1 and 5, 1000 bytes each.
     fn video_trak(edits: &[(u32, i32)], ctts: bool, stss: Option<&[u32]>) -> Vec<u8> {
         let mut hdlr = vec![0_u8; 24];
         hdlr[8..12].copy_from_slice(b"vide");
         let mut mdhd = vec![0_u8; 24];
         mdhd[12..16].copy_from_slice(&25_u32.to_be_bytes());
         let mut stbl = table(b"stts", &[(6, 1)]);
+        let sizes = [1000_u32.to_be_bytes(), 6_u32.to_be_bytes()].concat();
+        stbl.extend(boxed(b"stsz", &full(0, &sizes)));
         if ctts {
             stbl.extend(table(b"ctts", &[(1, 1), (1, 3), (2, 0), (2, 1)]));
         }
@@ -1789,6 +1801,26 @@ mod tests {
         let samples: Vec<_> = video_samples(&body).unwrap().collect();
         assert!(samples.iter().all(|s| s.sync && s.decode == s.presentation));
         assert_eq!(samples[5].presentation, 5 * FRAME);
+    }
+
+    /// Four billion samples, or a box larger than the file: neither ends the program.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_damaged_header_does_not_fill_the_memory() {
+        let mut body = moov(&[video_trak(&[], false, None)]);
+        let bytes = |body: &[u8]| {
+            let all = pictures(body, crate::FrameRate::FPS_25)?;
+            Some(all.iter().map(|p| p.bytes).collect::<Vec<_>>())
+        };
+        assert_eq!(bytes(&body), Some(vec![1000; 6]));
+        // The count of both is behind the name, the version and one number more.
+        for (table, found) in [(b"stsz", Some(vec![1000; 6])), (b"stts", None)] {
+            let at = body.windows(4).position(|w| w == table).unwrap() + 12;
+            body[at..at + 4].copy_from_slice(&0xFF00_0006_u32.to_be_bytes());
+            assert_eq!(bytes(&body), found);
+        }
+        body.extend([&[0, 0, 0, 1], b"trak".as_slice(), &[0xFF; 8]].concat());
+        assert_eq!(children(&body).count(), 2);
     }
 
     #[test]
