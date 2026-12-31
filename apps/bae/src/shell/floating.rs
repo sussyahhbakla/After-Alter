@@ -146,6 +146,28 @@ pub(super) fn look_at(
     }
 }
 
+/// The main window, for the floating ones that make room for its menus and dialogs.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug)]
+struct MainWindow {
+    /// It or a floating one has the keyboard.
+    active: bool,
+    minimized: bool,
+}
+
+/// Whether a floating window lies behind the main one from now on; `behind`: it does already.
+/// `covers`: it is where a menu or a dialog of that is open; `nothing_open`: none is any more.
+#[cfg(target_os = "linux")]
+fn lies_behind(behind: bool, covers: bool, nothing_open: bool, main: MainWindow) -> bool {
+    match behind {
+        _ if main.minimized => false,
+        // Until all is closed, wherever the next menu opens. It comes back with BAE, not over
+        // another program.
+        true => !(nothing_open && main.active),
+        false => covers,
+    }
+}
+
 /// `content` with what is around it ([`super::x11::frame`]), a unit of it being `unit` pixels.
 #[cfg(target_os = "linux")]
 fn with_frame(content: egui::Rect, frame: [u16; 4], unit: f32) -> egui::Rect {
@@ -167,6 +189,9 @@ pub(super) struct Float {
     builder: ViewportBuilder,
     /// When it last had the keyboard: windows that lie one on the other are in this order.
     in_front: std::time::Instant,
+    /// It gives way to something of the main window ([`Floats::give_way`]).
+    #[cfg(target_os = "linux")]
+    behind: bool,
     /// A text field had the keyboard in the window's last pass: its keys
     /// stay in it (otherwise the app's shortcuts hear them too).
     pub typing: bool,
@@ -220,6 +245,9 @@ pub(super) struct Floats {
     /// The text field of the main window that had the keyboard last.
     #[cfg(target_os = "linux")]
     main_field: Option<egui::Id>,
+    /// The floating window that had the keyboard before the open dialog of the main one.
+    #[cfg(target_os = "linux")]
+    before_dialog: Option<ViewportId>,
 }
 
 impl Floats {
@@ -540,14 +568,59 @@ impl Floats {
         self.windows.values().any(|f| f.window.has_focus())
     }
 
-    /// Whether a text field of the main window was given the keyboard while a floating window
-    /// has it (the quick search, opened from there): what is typed goes to one window only.
+    /// Hands the keyboard on: what is typed goes to one window only. From a floating window to the
+    /// main one when a text field there asks for it or a dialog opens (`dialog`: one is open);
+    /// after the dialog back again.
     #[cfg(target_os = "linux")]
-    pub fn main_window_is_typed_in(&mut self, ctx: &egui::Context) -> bool {
+    pub fn hand_keyboard(&mut self, ctx: &egui::Context, main: &Window, dialog: bool) {
         let field = ctx.memory(|m| m.focused());
         let field = field.filter(|_| ctx.text_edit_focused());
         let before = std::mem::replace(&mut self.main_field, field);
-        field.is_some() && field != before && self.any_focused()
+        let typed_in = field.is_some() && field != before;
+        let has_it = self.windows.iter().find(|(_, f)| f.window.has_focus());
+        let has_it = has_it.map(|(id, _)| *id);
+        if has_it.is_some() && (typed_in || dialog && self.before_dialog.is_none()) {
+            self.before_dialog = has_it.filter(|_| dialog);
+            main.focus_window();
+        } else if !dialog
+            && let Some(before) = self.before_dialog.take()
+            && let Some(f) = self.windows.get(&before)
+            && main.has_focus()
+        {
+            f.window.focus_window();
+        }
+    }
+
+    /// Floating windows lie in front of the main one. While a menu, a list or a dialog of that is
+    /// open (`open`: where, in its points), those that would hide it go behind it.
+    #[cfg(target_os = "linux")]
+    pub fn give_way(&mut self, main: &Window, open: &[egui::Rect]) {
+        let corner = self.root.inner_rect.map_or(egui::Pos2::ZERO, |r| r.min);
+        let main_is = MainWindow {
+            active: main.has_focus() || self.any_focused(),
+            minimized: self.root.minimized == Some(true),
+        };
+        let mut windows: Vec<&mut Float> = self.windows.values_mut().collect();
+        windows.sort_by_key(|f| f.in_front);
+        let mut one_came_back = false;
+        for f in windows {
+            let own = f.info.outer_rect.unwrap_or(egui::Rect::NOTHING);
+            let hides = |open: &egui::Rect| open.translate(corner.to_vec2()).intersects(own);
+            let covers = open.iter().any(hides);
+            let behind = lies_behind(f.behind, covers, open.is_empty(), main_is);
+            let comes_back = f.behind && !behind;
+            // (Those in front of it before lie over it again.)
+            one_came_back |= comes_back;
+            if behind != f.behind || one_came_back && !behind {
+                super::x11::lay_behind(&f.window, main, behind);
+            }
+            // The window manager minimizes what belongs to the main window with it, which this one
+            // did not until now.
+            if comes_back && main_is.minimized {
+                f.window.set_minimized(true);
+            }
+            f.behind = behind;
+        }
     }
 
     /// The floating window with the keyboard.
@@ -569,8 +642,9 @@ fn window_commands(
     let (commands, _recreate) = previous.patch(requested);
     // The dock saves the observed client size and outer position in this
     // pass. The next builder echoes both, even during a native frame drag.
+    // (A menu goes on asking for what it asked for.)
     #[cfg(any(windows, target_os = "linux"))]
-    {
+    if previous.override_redirect != Some(true) {
         if let Some(inner) = _info.inner_rect {
             previous.inner_size = Some(inner.size());
         }
@@ -614,10 +688,17 @@ fn make_window(
         }
     };
     #[cfg(target_os = "linux")]
+    let is_menu = builder.override_redirect == Some(true);
+    #[cfg(target_os = "linux")]
     let attributes = {
         use winit::platform::x11::{WindowAttributesExtX11 as _, WindowType};
-        let attributes =
-            super::window_system::named(attributes).with_x11_window_type(vec![WindowType::Utility]);
+        let type_ = match is_menu {
+            true => WindowType::PopupMenu,
+            false => WindowType::Utility,
+        };
+        let attributes = super::window_system::named(attributes)
+            .with_x11_window_type(vec![type_])
+            .with_override_redirect(is_menu);
         // A place that is not asked for from the start is not heeded.
         match corner {
             Some(at) => attributes.with_position(winit::dpi::PhysicalPosition::new(at.x, at.y)),
@@ -632,7 +713,9 @@ fn make_window(
             .context("cannot create the window")?,
     );
     #[cfg(target_os = "linux")]
-    {
+    if is_menu {
+        super::x11::fill(&window, ctx.global_style().visuals.window_fill());
+    } else {
         super::x11::set_icon(&window);
         super::x11::belong(&window, new.owner);
     }
@@ -672,6 +755,8 @@ fn make_window(
         info,
         builder: builder.clone(),
         in_front: std::time::Instant::now(),
+        #[cfg(target_os = "linux")]
+        behind: false,
         typing: false,
         held: super::numpad::Held::default(),
         #[cfg(target_os = "macos")]
@@ -812,6 +897,31 @@ mod tests {
             window_commands(&mut previous, builder, &ViewportInfo::default()).as_slice(),
             [ViewportCommand::OuterPosition(p)] if *p == Pos2::ZERO
         ));
+    }
+
+    /// The menus and dialogs of the main window were hidden under a floating panel.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_panel_gives_way_to_what_is_open_in_the_main_window() {
+        let main = MainWindow {
+            active: true,
+            minimized: false,
+        };
+        assert!(lies_behind(false, true, false, main));
+        assert!(!lies_behind(false, false, false, main), "it hides nothing");
+        assert!(lies_behind(true, false, false, main), "the next menu");
+        assert!(!lies_behind(true, false, true, main), "all is closed");
+        let away = MainWindow {
+            active: false,
+            ..main
+        };
+        assert!(lies_behind(true, false, true, away), "another program");
+        let minimized = MainWindow {
+            minimized: true,
+            ..away
+        };
+        assert!(!lies_behind(true, true, false, minimized));
+        assert!(!lies_behind(false, true, false, minimized));
     }
 
     /// On Plasma 6 a dragged panel came down a title bar lower than it was taken.

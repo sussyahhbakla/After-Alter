@@ -14,7 +14,8 @@ use winit::window::Window;
 use x11rb::connection::{Connection as _, RequestConnection as _};
 use x11rb::errors::ReplyError;
 use x11rb::protocol::xproto::{
-    Atom, AtomEnum, ConnectionExt as _, KeyButMask, PropMode, Window as Number,
+    Atom, AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt as _, EventMask,
+    KeyButMask, PropMode, StackMode, Window as Number,
 };
 use x11rb::reexports::x11rb_protocol::{parse_display::parse_display, xauth::get_auth};
 use x11rb::rust_connection::{DefaultStream, PollMode, RustConnection, Stream};
@@ -36,6 +37,7 @@ x11rb::atom_manager! {
     Atoms: AtomsCookie {
         _MOTIF_WM_HINTS,
         _NET_FRAME_EXTENTS,
+        _NET_RESTACK_WINDOW,
         _NET_WM_ICON,
         _NET_WM_STATE,
         _NET_WM_STATE_MAXIMIZED_HORZ,
@@ -199,6 +201,34 @@ pub(super) fn belong(window: &Window, owner: &Window) {
     });
 }
 
+/// Has `window`, which belongs to `owner` ([`belong`]), lie behind that one for a while, or in
+/// front of it again.
+pub(super) fn lay_behind(window: &Window, owner: &Window, behind: bool) {
+    // (Asked for by the user: Openbox does not heed the program's own.)
+    const SOURCE: u32 = 2;
+    let (Some(window), Some(owner)) = (number(window), number(owner)) else {
+        return;
+    };
+    ask(|server| {
+        let (connection, restack) = (&server.connection, server.atoms._NET_RESTACK_WINDOW);
+        let of = AtomEnum::WM_TRANSIENT_FOR;
+        let side = match behind {
+            true => {
+                connection.delete_property(window, of.into())?.check()?;
+                StackMode::BELOW
+            }
+            false => {
+                server.set(window, of, AtomEnum::WINDOW, &[owner])?;
+                StackMode::ABOVE
+            }
+        };
+        let data = [SOURCE, owner, side.into(), 0, 0];
+        let message = ClientMessageEvent::new(32, window, restack, data);
+        let manager = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
+        (connection.send_event(false, server.root, manager, message)?).check()
+    });
+}
+
 /// Has `window`, not shown yet, come maximised.
 pub(super) fn maximize(window: &Window) {
     let Some(window) = number(window) else { return };
@@ -209,6 +239,21 @@ pub(super) fn maximize(window: &Window) {
             atoms._NET_WM_STATE_MAXIMIZED_VERT,
         ];
         server.set_state(window, &both)
+    });
+}
+
+/// Has `window`, not shown yet, come in `color`: a menu would be black until its first picture is
+/// there.
+pub(super) fn fill(window: &Window, color: egui::Color32) {
+    let Some(window) = number(window) else { return };
+    let [red, green, blue, _] = color.to_array();
+    let pixel = u32::from_be_bytes([0, red, green, blue]);
+    let filled = ChangeWindowAttributesAux::new().background_pixel(pixel);
+    ask(|server| {
+        (server
+            .connection
+            .change_window_attributes(window, &filled)?)
+        .check()
     });
 }
 
