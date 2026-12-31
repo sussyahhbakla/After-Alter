@@ -1,6 +1,7 @@
 //! Native file dialogs for the file commands (rfd): NSOpenPanel / NSSavePanel
 //! sheets on macOS, IFileOpenDialog / IFileSaveDialog on Windows, owned by the
-//! main window. Other platforms fall back to [`NoDialogs`]. Save As on Windows
+//! main window; on Linux the desktop's ([`super::file_dialog`]). Other
+//! platforms fall back to [`NoDialogs`]. Save As on Windows
 //! is our own IFileSaveDialog ([`super::win_save`]), which treats a `.bae`
 //! folder as the project it is instead of walking into it. Questions and errors
 //! are AE-style alerts, not native message boxes ([`crate::files::Asking`]).
@@ -12,8 +13,15 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+#[cfg(target_os = "linux")]
+use std::sync::{Mutex, Weak};
 
+#[cfg(any(target_os = "macos", windows))]
+use rfd::FileDialog;
 use winit::window::Window;
+
+#[cfg(target_os = "linux")]
+use super::file_dialog::FileDialog;
 
 use crate::files::{FileDialogs, NoDialogs, UnsavedChoice};
 #[cfg(any(target_os = "macos", windows, target_os = "linux"))]
@@ -66,12 +74,35 @@ impl Native {
         Some((path, selected == 4))
     }
 
-    fn files(&self) -> rfd::FileDialog {
-        let dialog = rfd::FileDialog::new();
-        match &self.parent {
-            Some(window) => dialog.set_parent(&**window),
-            None => dialog,
-        }
+    fn files(&self) -> FileDialog {
+        files(self.parent.as_ref())
+    }
+}
+
+/// A dialog that belongs to `parent`, BAE's main window.
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+pub(super) fn files(parent: Option<&Arc<Window>>) -> FileDialog {
+    #[cfg(target_os = "linux")]
+    let floating = FLOATING.lock().ok().and_then(|window| window.upgrade());
+    #[cfg(target_os = "linux")]
+    let parent = floating.as_ref().or(parent);
+    let dialog = FileDialog::new();
+    match parent {
+        Some(window) => dialog.set_parent(&**window),
+        None => dialog,
+    }
+}
+
+/// The floating window with the keyboard. A dialog that belonged to the main window would be
+/// behind it after a click into it.
+#[cfg(target_os = "linux")]
+static FLOATING: Mutex<Weak<Window>> = Mutex::new(Weak::new());
+
+/// The keyboard went to `floating`, or to the main window (`None`).
+#[cfg(target_os = "linux")]
+pub(super) fn keyboard_in(floating: Option<&Arc<Window>>) {
+    if let Ok(mut window) = FLOATING.lock() {
+        *window = floating.map(Arc::downgrade).unwrap_or_default();
     }
 }
 
@@ -396,8 +427,7 @@ impl bae_ui::files::FilePicker for NativePicker {
     fn save(&self, request: &bae_ui::files::SaveRequest) -> Option<PathBuf> {
         let _away = in_a_window();
         let ask = |request: &bae_ui::files::SaveRequest| {
-            let mut dialog = Native::new(self.parent.clone())
-                .files()
+            let mut dialog = files(self.parent.as_ref())
                 .set_title(&request.title)
                 .set_file_name(&request.file_name);
             if let Some(dir) = &request.directory {
@@ -482,7 +512,7 @@ mod tests {
         for (given, kept) in [("new", "new.png"), ("still.png", "still.png")] {
             let (chosen, asked) = save(&[Some(given)]);
             assert_eq!(chosen, Some(folder.path().join(kept)));
-            assert_eq!(asked, [first.clone()]);
+            assert_eq!(asked, std::slice::from_ref(&first));
         }
         // One that always leaves it out does not go on for ever.
         let stubborn = with_its_extension(&request, |_| Some(folder.path().join("still")));
