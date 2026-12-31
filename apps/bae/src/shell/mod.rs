@@ -4756,6 +4756,10 @@ impl Shell {
                 .get::<bae_ui_motion::SharedSession>()
                 .is_some_and(|session| session.lock().fullscreen_preview());
             let menu = self.menu.as_ref().filter(|_| !preview);
+            // (The window's close button may bring a question while a menu is open.)
+            if workspace.has_alerts() {
+                self.menu_bar.close();
+            }
             (menu.map(|menu| (menu, &mut self.menu_bar)), None)
         };
         let opening = self.reading.as_ref().map(|job| job.path.as_path());
