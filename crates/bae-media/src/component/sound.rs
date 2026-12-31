@@ -176,7 +176,10 @@ mod tests {
 
     /// Other files go to the system first: here the optional decoder has them itself.
     #[test]
-    #[ignore = "needs the optional decoder in a private BAE_HOME"]
+    #[cfg_attr(
+        not(all(target_os = "linux", feature = "movie-tests")),
+        ignore = "needs the optional decoder in a private BAE_HOME"
+    )]
     fn sound_begins_where_the_movie_has_it() {
         assert!(crate::component::installed());
         let fixtures = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures");

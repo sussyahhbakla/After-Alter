@@ -67,6 +67,10 @@ fn heard(path: &Path) -> Vec<f32> {
 }
 
 #[test]
+#[cfg_attr(
+    all(target_os = "linux", not(feature = "movie-tests")),
+    ignore = "needs the decoder component"
+)]
 fn he_aac_is_heard_whole() {
     for name in ["he-aac.m4a", "he-aac-said.m4a", "he-aac.aac"] {
         heard(&fixture(name));
@@ -77,6 +81,10 @@ fn he_aac_is_heard_whole() {
 }
 
 #[test]
+#[cfg_attr(
+    all(target_os = "linux", not(feature = "movie-tests")),
+    ignore = "needs the decoder component"
+)]
 fn parametric_stereo_has_both_channels() {
     for name in ["he-aac-v2-said.m4a", "he-aac-v2.aac"] {
         stereo(&fixture(name));
@@ -103,6 +111,10 @@ fn stereo(path: &Path) {
 }
 
 #[test]
+#[cfg_attr(
+    all(target_os = "linux", not(feature = "movie-tests")),
+    ignore = "needs the decoder component"
+)]
 fn a_jump_reads_the_same_sound() {
     for name in ["he-aac.m4a", "he-aac-said.m4a", "he-aac.aac", "tone.mp3"] {
         let path = fixture(name);

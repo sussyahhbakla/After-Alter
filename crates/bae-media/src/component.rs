@@ -332,7 +332,7 @@ impl MediaSource for Movie {
 #[cfg(all(test, target_os = "linux"))]
 mod tests {
     use super::*;
-    use crate::{MediaFormats, OpenOptions};
+    use crate::MediaFormats;
 
     /// The name says nothing: a movie is told by its first bytes, and a photo in the same kind of
     /// boxes stays one.
@@ -394,7 +394,7 @@ mod tests {
             let path = dir.path().join(std::ffi::OsStr::from_bytes(name));
             std::fs::copy(fixtures.join("h264-422-10-rows.mp4"), &path).unwrap();
             let mut movie = MediaFormats::builtin()
-                .open(&path, &OpenOptions::default())
+                .open(&path, &crate::OpenOptions::default())
                 .unwrap();
             let frame = movie.decode_cpu(&FrameRequest::new(0)).unwrap();
             assert_eq!((frame.width, frame.height), (128, 64));
