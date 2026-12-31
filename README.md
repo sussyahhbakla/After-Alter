@@ -20,6 +20,8 @@ After Effects is a trademark of Adobe.
    sudo pacman -U ~/Downloads/bettereffects-cachyos-*-x86_64.pkg.tar.zst
    ```
 
+   If it cannot download something, bring the system up to date with `sudo pacman -Syu` and try again.
+
 3. Start **BetterEffects** from the application menu, or double-click an `.aep` file.
 
 The first time, go through [the first ten minutes](docs/linux/first-look.md): it is a list of what to try, because yours is the first computer with a
