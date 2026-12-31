@@ -1,0 +1,868 @@
+//! The desktop's dialogs for files and folders on Linux, with the methods of `rfd::FileDialog`.
+//!
+//! rfd asks the desktop's portal for them. Under Wayland that dialog is a window of Wayland's and
+//! cannot belong to one of X11's, which BAE's is there (through XWayland): the first click into
+//! BAE put it behind BAE, which waits for its answer and looked as if it hung. KDE's `kdialog`
+//! shows the same dialog, but goes through XWayland if it is told to and belongs to BAE's window
+//! then: it stays in front of it. Everywhere else, and where there is no `kdialog`, the portal's
+//! is the right one.
+
+use std::cell::Cell;
+use std::collections::BTreeMap;
+use std::ffi::{OsStr, OsString};
+use std::fs::File;
+use std::io::{self, Read as _, Seek as _, SeekFrom};
+use std::os::fd::FromRawFd as _;
+use std::os::unix::ffi::OsStringExt as _;
+use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
+use std::path::{Path, PathBuf};
+use std::process::{Command, ExitStatus, Stdio};
+use std::time::{Duration, Instant};
+
+use winit::event::{ElementState, Ime, WindowEvent};
+use winit::raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawWindowHandle};
+use winit::window::Window;
+use x11rb::connection::Connection as _;
+use x11rb::protocol::xproto::{
+    AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, Gravity, PropMode,
+};
+use x11rb::rust_connection::RustConnection;
+use x11rb::wrapper::ConnectionExt as _;
+
+use crate::i18n::tr;
+
+/// A dialog that is not there by then does not come any more.
+const COMES_WITHIN: Duration = Duration::from_secs(20);
+/// A disk that does not say by then whether it has a folder is on a computer that is away.
+const LOOKS_WITHIN: Duration = Duration::from_secs(1);
+/// BAE's icon in the desktop's menu.
+const ICON: &str = "io.github.felixdad.bae";
+
+/// A dialog to be shown.
+#[derive(Clone, Default)]
+pub(super) struct FileDialog {
+    /// The same, asked of the portal.
+    portal: rfd::FileDialog,
+    /// The number of BAE's window it belongs to, if that is one of X11's.
+    owner: Option<u32>,
+    title: String,
+    filters: Vec<(String, Vec<String>)>,
+    directory: Option<PathBuf>,
+    name: String,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Wanted {
+    File,
+    Files,
+    Folder,
+    NewFile,
+}
+
+impl FileDialog {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn set_parent(mut self, parent: &(impl HasWindowHandle + HasDisplayHandle)) -> Self {
+        let handle = parent.window_handle().ok().map(|handle| handle.as_raw());
+        self.owner = match handle {
+            Some(RawWindowHandle::Xlib(handle)) => handle.window.try_into().ok(),
+            Some(RawWindowHandle::Xcb(handle)) => Some(handle.window.get()),
+            _ => None,
+        };
+        self.portal = self.portal.set_parent(parent);
+        self
+    }
+
+    pub fn set_title(mut self, title: impl Into<String>) -> Self {
+        self.title = in_a_line(&title.into());
+        self.portal = self.portal.set_title(&self.title);
+        self
+    }
+
+    pub fn add_filter(mut self, name: impl Into<String>, extensions: &[impl ToString]) -> Self {
+        let name = in_a_line(&name.into());
+        let extensions = extensions.iter().map(|e| in_a_line(&e.to_string()));
+        let extensions: Vec<_> = extensions.collect();
+        self.portal = self.portal.add_filter(&name, &extensions);
+        self.filters.push((name, extensions));
+        self
+    }
+
+    pub fn set_directory(mut self, folder: impl AsRef<Path>) -> Self {
+        let folder = folder.as_ref();
+        self.portal = self.portal.set_directory(folder);
+        self.directory = Some(folder.to_owned()).filter(|f| f.is_absolute());
+        self
+    }
+
+    pub fn set_file_name(mut self, name: impl Into<String>) -> Self {
+        // (A name, not a way into another folder.)
+        self.name = in_a_line(&name.into()).replace('/', "-");
+        self.portal = self.portal.set_file_name(&self.name);
+        self
+    }
+
+    pub fn pick_file(self) -> Option<PathBuf> {
+        let open = Open::over(self.owner);
+        let dialog = self.with_a_title(Wanted::File);
+        match dialog.with_kdialog(Wanted::File, &open) {
+            Some(chosen) => chosen.into_iter().next(),
+            None => dialog.portal.pick_file(),
+        }
+    }
+
+    pub fn pick_files(self) -> Option<Vec<PathBuf>> {
+        let open = Open::over(self.owner);
+        let dialog = self.with_a_title(Wanted::Files);
+        match dialog.with_kdialog(Wanted::Files, &open) {
+            Some(chosen) => Some(chosen).filter(|chosen| !chosen.is_empty()),
+            None => dialog.portal.pick_files(),
+        }
+    }
+
+    pub fn pick_folder(self) -> Option<PathBuf> {
+        let open = Open::over(self.owner);
+        let dialog = self.with_a_title(Wanted::Folder);
+        match dialog.with_kdialog(Wanted::Folder, &open) {
+            Some(chosen) => chosen.into_iter().next(),
+            None => dialog.portal.pick_folder(),
+        }
+    }
+
+    pub fn save_file(self) -> Option<PathBuf> {
+        let open = Open::over(self.owner);
+        let dialog = self.with_a_title(Wanted::NewFile);
+        match dialog.with_kdialog(Wanted::NewFile, &open) {
+            Some(chosen) => chosen.into_iter().next(),
+            None => dialog.portal.save_file(),
+        }
+    }
+
+    /// Those of other systems have one of their own where BAE gives none; here it would be
+    /// "KDialog", or nothing.
+    fn with_a_title(self, wanted: Wanted) -> Self {
+        if !self.title.is_empty() {
+            return self;
+        }
+        self.set_title(match wanted {
+            Wanted::File | Wanted::Files => tr("Open"),
+            Wanted::Folder => tr("Select Folder"),
+            Wanted::NewFile => tr("Save As"),
+        })
+    }
+
+    /// What the user chose in `kdialog`'s dialog, nothing if they closed it. `None`: the portal's
+    /// is the one to show.
+    fn with_kdialog(&self, wanted: Wanted, open: &Open) -> Option<Vec<PathBuf>> {
+        let session = std::env::var_os("WAYLAND_DISPLAY").unwrap_or_default();
+        let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+        if !portal_falls_behind(self.owner, &session, &desktop) {
+            return None;
+        }
+        let dirs = bae_platform::AppDirs::resolve().ok();
+        let places = Places(dirs.map(|dirs| dirs.state_file("dialog-folders.json")));
+        let start = self.start(wanted, &places);
+        let program = OsStr::new("kdialog");
+        let is_there = |process| open.has_one_of(process);
+        let chosen = self.shown_by(program, wanted, &start, COMES_WITHIN, is_there)?;
+        if let Some(first) = chosen.first() {
+            places.note(&self.kind(wanted), folder_of(first, wanted));
+        }
+        Some(chosen)
+    }
+
+    /// The folder it starts in: the one asked for, else the last one with such files, else the
+    /// last one at all. (KDE's portal keeps that itself, `kdialog` does not.)
+    fn start(&self, wanted: Wanted, places: &Places) -> PathBuf {
+        let last = places.all();
+        let last = [self.kind(wanted).as_str(), ""].map(|kind| last.get(kind).cloned());
+        let folders = [self.directory.clone()].into_iter().chain(last).flatten();
+        let folders: Vec<_> = folders.collect();
+        within(LOOKS_WITHIN, move || folders.iter().find_map(|f| there(f)))
+            .flatten()
+            .or_else(bae_platform::dirs::home_dir)
+            .unwrap_or_else(|| "/".into())
+    }
+
+    /// Which last folder it has in common with others: those for the same files, that is, with the
+    /// same extension first. (Open Project and Save As.)
+    fn kind(&self, wanted: Wanted) -> String {
+        match wanted {
+            Wanted::Folder => "/".to_owned(),
+            _ => {
+                let first = self.filters.first().and_then(|(_, all)| all.first());
+                first.cloned().unwrap_or_default()
+            }
+        }
+    }
+
+    fn shown_by(
+        &self,
+        program: &OsStr,
+        wanted: Wanted,
+        start: &Path,
+        comes_within: Duration,
+        is_there: impl Fn(u32) -> bool,
+    ) -> Option<Vec<PathBuf>> {
+        let mut command = Command::new(program);
+        command.args(self.arguments(wanted, start));
+        let (ended, said, complained) = match run(command, comes_within, is_there) {
+            Ok(done) => done,
+            Err(error) => {
+                tracing::warn!("no dialog of kdialog's, the portal's will do: {error}");
+                return None;
+            }
+        };
+        let chosen = answer(ended, &said, |path| match wanted {
+            Wanted::NewFile => path.parent().is_some_and(Path::is_dir),
+            _ => path.exists(),
+        });
+        if chosen.is_none() {
+            let complained = String::from_utf8_lossy(&complained);
+            let complained = complained.trim().lines().next_back().unwrap_or_default();
+            tracing::warn!("no answer from kdialog, the portal is asked ({ended}): {complained}");
+        }
+        chosen
+    }
+
+    fn arguments(&self, wanted: Wanted, start: &Path) -> Vec<OsString> {
+        let mut all: Vec<OsString> = Vec::new();
+        if let Some(owner) = self.owner {
+            all.extend(["--attach".into(), owner.to_string().into()]);
+        }
+        all.push(format!("--title={}", self.title).into());
+        all.push(format!("--icon={ICON}").into());
+        let asks: &[&str] = match wanted {
+            Wanted::File => &["--getopenfilename"],
+            Wanted::Files => &["--multiple", "--separate-output", "--getopenfilename"],
+            Wanted::Folder => &["--getexistingdirectory"],
+            Wanted::NewFile => &["--getsavefilename"],
+        };
+        all.extend(asks.iter().map(Into::into));
+        // (With the "/" at the end it is the folder it starts in, not a name in the one above.)
+        let name = match wanted {
+            Wanted::NewFile => self.name.as_str(),
+            _ => "",
+        };
+        all.extend(["--".into(), start.join(name).into()]);
+        if wanted != Wanted::Folder && !self.filters.is_empty() {
+            all.push(patterns(&self.filters).into());
+        }
+        all
+    }
+}
+
+/// Whether the portal's dialog would be a window of Wayland's in front of one of X11's, on a
+/// desktop that has a better one.
+fn portal_falls_behind(owner: Option<u32>, wayland: &OsStr, desktop: &str) -> bool {
+    let mut names = desktop.split(':');
+    let is_kde = names.any(|name| name.eq_ignore_ascii_case("KDE"));
+    owner.is_some() && !wayland.is_empty() && is_kde
+}
+
+/// The kinds of files as KDE reads them, "Movies (.mov) (*.mov *.mp4)|All Files (*)": what is
+/// before the last bracket is the name. A name with what separates them would be several.
+fn patterns(filters: &[(String, Vec<String>)]) -> String {
+    let kinds = filters.iter().map(|(name, extensions)| {
+        let extensions = extensions.iter().map(|extension| match extension.as_str() {
+            "" | "*" => "*".to_owned(),
+            extension => format!("*.{extension}"),
+        });
+        let extensions = extensions.collect::<Vec<_>>().join(" ");
+        let name = name.replace(['|', '\\'], "/").replace(";;", ";");
+        format!("{name} ({extensions})")
+    });
+    kinds.collect::<Vec<_>>().join("|")
+}
+
+/// A script's texts may have anything in them.
+fn in_a_line(text: &str) -> String {
+    text.replace(char::is_control, " ")
+}
+
+/// Runs `command`, which goes through XWayland and ends with BAE: how it ended, what it said and
+/// what it complained about. One whose dialog does not come (`is_there`, asked with the number of
+/// its process) is ended.
+fn run(
+    mut command: Command,
+    comes_within: Duration,
+    is_there: impl Fn(u32) -> bool,
+) -> io::Result<(ExitStatus, Vec<u8>, Vec<u8>)> {
+    // Files, not pipes: a program that KDE starts for the dialog and keeps (for a network folder,
+    // say) has what the dialog has open, and the end of a pipe would never come.
+    let (mut said, mut complained) = (note()?, note()?);
+    command
+        .env("QT_QPA_PLATFORM", "xcb")
+        // BAE's own libraries are not KDE's, and what it was started with is long used up.
+        .env_remove("LD_LIBRARY_PATH")
+        .env_remove("DESKTOP_STARTUP_ID")
+        .env_remove("XDG_ACTIVATION_TOKEN")
+        .stdin(Stdio::null())
+        .stdout(said.try_clone()?)
+        .stderr(complained.try_clone()?);
+    let bae = std::process::id();
+    // SAFETY: all of these may be called between fork and exec.
+    unsafe {
+        command.pre_exec(move || {
+            // It would get the signals this thread holds back, and never end by one.
+            let mut none = std::mem::zeroed();
+            libc::sigemptyset(&mut none);
+            if libc::sigprocmask(libc::SIG_SETMASK, &none, std::ptr::null_mut()) != 0
+                || libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM) != 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            // (BAE may have ended before that.)
+            match libc::getppid().cast_unsigned() == bae {
+                true => Ok(()),
+                false => Err(io::Error::from_raw_os_error(libc::ESRCH)),
+            }
+        });
+    }
+    let mut child = command.spawn()?;
+    let began = Instant::now();
+    let ended = loop {
+        if let Some(ended) = child.try_wait()? {
+            break ended;
+        }
+        // It is the user's turn, for as long as they like.
+        if is_there(child.id()) {
+            break child.wait()?;
+        }
+        if began.elapsed() > comes_within {
+            let _ = child.kill();
+            child.wait()?;
+            return Err(io::ErrorKind::TimedOut.into());
+        }
+        // (Soon, so that nobody sees the dialog in the place it leaves then.)
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let mut texts = [Vec::new(), Vec::new()];
+    for (file, text) in [&mut said, &mut complained].into_iter().zip(&mut texts) {
+        file.seek(SeekFrom::Start(0))?;
+        file.read_to_end(text)?;
+    }
+    let [said, complained] = texts;
+    Ok((ended, said, complained))
+}
+
+/// A file in memory that nobody else finds.
+fn note() -> io::Result<File> {
+    // SAFETY: a name that ends, and a descriptor that is this file's alone.
+    unsafe {
+        match libc::memfd_create(c"bae-dialog".as_ptr(), libc::MFD_CLOEXEC) {
+            -1 => Err(io::Error::last_os_error()),
+            descriptor => Ok(File::from_raw_fd(descriptor)),
+        }
+    }
+}
+
+/// What was chosen, going by how the dialog's program `ended` and what it `said`: nothing if the
+/// dialog was closed, or its program was ended by somebody. `None`: there was no dialog, or it gave
+/// something that is no file here (a folder of a server that is not mounted).
+fn answer(ended: ExitStatus, said: &[u8], is_one: impl Fn(&Path) -> bool) -> Option<Vec<PathBuf>> {
+    match (ended.code(), ended.signal()) {
+        (Some(0), _) => {
+            let mut chosen = paths(said);
+            chosen.retain(|path| is_one(path));
+            Some(chosen).filter(|chosen| !chosen.is_empty())
+        }
+        (Some(1), _) | (_, Some(libc::SIGTERM | libc::SIGKILL)) => Some(Vec::new()),
+        _ => None,
+    }
+}
+
+/// The paths in what `kdialog` said, a line for each, without the "/" at the end of a folder's.
+/// (A line that is no path is the rest of a name with a line break in it.)
+fn paths(said: &[u8]) -> Vec<PathBuf> {
+    let mut all: Vec<Vec<u8>> = Vec::new();
+    let said = said.strip_suffix(b"\n").unwrap_or(said);
+    for line in said.split(|byte| *byte == b'\n') {
+        match all.last_mut() {
+            Some(name) if !line.starts_with(b"/") => {
+                name.push(b'\n');
+                name.extend(line);
+            }
+            _ => all.push(line.to_vec()),
+        }
+    }
+    let all = all.into_iter().filter(|path| path.starts_with(b"/"));
+    let all = all.map(|path| PathBuf::from(OsString::from_vec(path)));
+    all.map(|path| path.components().collect()).collect()
+}
+
+fn folder_of(chosen: &Path, wanted: Wanted) -> &Path {
+    match wanted {
+        Wanted::Folder => chosen,
+        _ => chosen.parent().unwrap_or(chosen),
+    }
+}
+
+/// `folder`, or the next one above it if it was deleted. (Of a disk that is not there any more
+/// nothing is near.)
+fn there(folder: &Path) -> Option<PathBuf> {
+    let near = folder.ancestors().take(3).find(|folder| folder.is_dir())?;
+    Some(near.to_owned())
+}
+
+/// What `look` finds, if it does in time: a disk on another computer can take minutes to say that
+/// it is not there.
+fn within<T: Send + 'static>(
+    time: Duration,
+    look: impl FnOnce() -> T + Send + 'static,
+) -> Option<T> {
+    let (tell, told) = std::sync::mpsc::channel();
+    std::thread::Builder::new()
+        .name("bae-dialog-folder".into())
+        .spawn(move || tell.send(look()))
+        .ok()?;
+    told.recv_timeout(time).ok()
+}
+
+/// The last folder of each [`FileDialog::kind`], and "": of any. A file, or nowhere.
+struct Places(Option<PathBuf>);
+
+impl Places {
+    fn all(&self) -> BTreeMap<String, PathBuf> {
+        let text = self
+            .0
+            .as_ref()
+            .and_then(|f| std::fs::read_to_string(f).ok());
+        text.and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default()
+    }
+
+    fn note(&self, kind: &str, folder: &Path) {
+        let Some(file) = &self.0 else { return };
+        let mut all = self.all();
+        for kind in [kind, ""] {
+            all.insert(kind.to_owned(), folder.to_owned());
+        }
+        let kept = serde_json::to_string_pretty(&all).map_err(io::Error::from);
+        if let Err(error) = kept.and_then(|text| {
+            std::fs::create_dir_all(file.parent().unwrap_or(file))?;
+            std::fs::write(file, text)
+        }) {
+            tracing::warn!("cannot keep {}: {error}", file.display());
+        }
+    }
+}
+
+x11rb::atom_manager! {
+    Atoms: AtomsCookie {
+        WM_PROTOCOLS,
+        _NET_CLIENT_LIST,
+        _NET_MOVERESIZE_WINDOW,
+        _NET_WM_PID,
+        _NET_WM_PING,
+    }
+}
+
+/// BAE for as long as a dialog is open, when it answers nobody.
+struct Open {
+    server: Option<Server>,
+    /// What each of BAE's windows takes part in, to be told again.
+    protocols: Vec<(u32, Vec<u32>)>,
+}
+
+/// The X server, asked about the window `owner` of BAE's.
+struct Server {
+    connection: RustConnection,
+    root: u32,
+    owner: u32,
+    atoms: Atoms,
+}
+
+impl Open {
+    /// A desktop asks a window whether it is still alive, KDE when it is to be closed: BAE would be
+    /// said not to respond, and be offered to be ended with all that is not saved. Nobody asks a
+    /// window that does not say that it answers.
+    fn over(owner: Option<u32>) -> Self {
+        let server = owner.and_then(Server::reached);
+        let mut protocols = Vec::new();
+        for (server, window) in server.iter().flat_map(|s| s.windows().map(move |w| (s, w))) {
+            let all = server.numbers(window, server.atoms.WM_PROTOCOLS);
+            let ping = server.atoms._NET_WM_PING;
+            if all.contains(&ping) {
+                let others: Vec<_> = all.iter().copied().filter(|p| *p != ping).collect();
+                server.set_protocols(window, &others);
+                protocols.push((window, all));
+            }
+        }
+        Open { server, protocols }
+    }
+
+    /// Whether the dialog is there by now: a window of `process`, or another's that belongs to
+    /// BAE's. (Nobody knows without the server: then it is taken to be.)
+    fn has_one_of(&self, process: u32) -> bool {
+        let Some(server) = &self.server else {
+            return true;
+        };
+        let all = server.numbers(server.root, server.atoms._NET_CLIENT_LIST);
+        let mut others = all.into_iter().filter(|window| !server.is_baes(*window));
+        let dialog = others.find(|window| {
+            server.numbers(*window, server.atoms._NET_WM_PID) == [process]
+                || server.numbers(*window, AtomEnum::WM_TRANSIENT_FOR.into()) == [server.owner]
+        });
+        if let Some(dialog) = dialog {
+            server.tie(dialog);
+            server.center(dialog);
+        }
+        dialog.is_some()
+    }
+}
+
+impl Drop for Open {
+    fn drop(&mut self) {
+        if let Some(server) = &self.server {
+            for (window, protocols) in &self.protocols {
+                server.set_protocols(*window, protocols);
+            }
+        }
+        // The rest of this round, and the next.
+        MEANWHILE.set(2);
+    }
+}
+
+impl Server {
+    fn reached(owner: u32) -> Option<Self> {
+        let (connection, screen) = RustConnection::connect(None).ok()?;
+        let root = connection.setup().roots.get(screen)?.root;
+        let atoms = Atoms::new(&connection).ok()?.reply().ok()?;
+        Some(Server {
+            connection,
+            root,
+            owner,
+            atoms,
+        })
+    }
+
+    /// BAE's windows, the floating ones too.
+    fn windows(&self) -> impl Iterator<Item = u32> {
+        let all = self.numbers(self.root, self.atoms._NET_CLIENT_LIST);
+        all.into_iter().filter(|window| self.is_baes(*window))
+    }
+
+    /// (The numbers a program gives its windows begin alike.)
+    fn is_baes(&self, window: u32) -> bool {
+        (window ^ self.owner) & !self.connection.setup().resource_id_mask == 0
+    }
+
+    /// Has `dialog` belong to BAE's window. (It does so by itself, but for a `kdialog` that was
+    /// built without X11 and passes `--attach` over.)
+    fn tie(&self, dialog: u32) {
+        let (name, owner) = (AtomEnum::WM_TRANSIENT_FOR, [self.owner]);
+        self.set(dialog, name.into(), AtomEnum::WINDOW, &owner);
+    }
+
+    /// Puts `dialog` in the middle of BAE's window. (It comes in the middle of the screen the
+    /// pointer is on, by a size it had before.)
+    fn center(&self, dialog: u32) -> Option<()> {
+        let x11 = &self.connection;
+        let size = |window| x11.get_geometry(window).ok()?.reply().ok();
+        let (own, window) = (size(dialog)?, size(self.owner)?);
+        let corner = x11.translate_coordinates(self.owner, self.root, 0, 0);
+        let corner = corner.ok()?.reply().ok()?;
+        let middle = |corner: i16, all: u16, own: u16| {
+            i32::from(corner) + (i32::from(all) - i32::from(own)) / 2
+        };
+        let left = middle(corner.dst_x, window.width, own.width);
+        let top = middle(corner.dst_y, window.height, own.height);
+        // (Left and top are of what is in its frame. The desktop keeps it on the screen.)
+        let given = u32::from(Gravity::STATIC) | 1 << 8 | 1 << 9 | 1 << 12;
+        let place = [given, left.cast_unsigned(), top.cast_unsigned(), 0, 0];
+        let place = ClientMessageEvent::new(32, dialog, self.atoms._NET_MOVERESIZE_WINDOW, place);
+        let desktop = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
+        x11.send_event(false, self.root, desktop, place).ok()?;
+        x11.flush().ok()
+    }
+
+    fn numbers(&self, window: u32, property: u32) -> Vec<u32> {
+        let asked = (self.connection).get_property(
+            false,
+            window,
+            property,
+            AtomEnum::ANY,
+            0,
+            u32::from(u16::MAX),
+        );
+        let answer = asked.ok().and_then(|asked| asked.reply().ok());
+        answer
+            .and_then(|answer| Some(answer.value32()?.collect()))
+            .unwrap_or_default()
+    }
+
+    fn set_protocols(&self, window: u32, protocols: &[u32]) {
+        self.set(window, self.atoms.WM_PROTOCOLS, AtomEnum::ATOM, protocols);
+    }
+
+    fn set(&self, window: u32, property: u32, kind: AtomEnum, numbers: &[u32]) {
+        let (x11, replace) = (&self.connection, PropMode::REPLACE);
+        let set = x11.change_property32(replace, window, property, kind, numbers);
+        if let Some(error) = set.ok().and_then(|set| set.check().err()) {
+            tracing::debug!("the X server refuses: {error}");
+        }
+    }
+}
+
+thread_local! {
+    /// For how many more rounds of the event loop there may be events from when a dialog was open.
+    /// BAE gets them all when the dialog is closed, and would do then what was clicked before.
+    static MEANWHILE: Cell<u8> = const { Cell::new(0) };
+}
+
+/// The event loop is about to read what there is for BAE's windows, `window` among them.
+pub(super) fn events_come(window: Option<&Window>) {
+    let rounds = MEANWHILE.get();
+    if rounds == 2
+        && let Some(window) = window
+    {
+        // (The X server's answer comes behind all it had for BAE before.)
+        let _ = window.outer_position();
+    }
+    MEANWHILE.set(rounds.saturating_sub(1));
+}
+
+/// Whether `event` is a click, a key or the like from when a dialog was open: as with the dialogs
+/// of other systems, BAE does not hear of those. (It does of what was let go, and that a window is
+/// to be closed: at a log-out the desktop closes the dialog and BAE's windows at once.)
+pub(super) fn is_of_meanwhile(event: &WindowEvent) -> bool {
+    MEANWHILE.get() > 0
+        && match event {
+            WindowEvent::MouseInput { state, .. } => *state == ElementState::Pressed,
+            WindowEvent::KeyboardInput { event, .. } => event.state == ElementState::Pressed,
+            WindowEvent::MouseWheel { .. } | WindowEvent::Ime(Ime::Commit(_)) => true,
+            _ => false,
+        }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn a_dialog() -> FileDialog {
+        FileDialog {
+            owner: Some(0x2a00007),
+            ..FileDialog::new()
+        }
+    }
+
+    /// A program that does `script`, in place of `kdialog`.
+    fn stand_in(folder: &Path, script: &str) -> PathBuf {
+        let program = folder.join("kdialog");
+        // (Written by another process: a file this one has open for writing cannot be started
+        // while a test beside this one starts a program.)
+        let written = Command::new("/bin/sh")
+            .args([
+                "-c",
+                "printf '%s' \"$1\" > \"$2\" && chmod 755 \"$2\"",
+                "sh",
+            ])
+            .arg(format!("#!/bin/sh\n{script}\n"))
+            .arg(&program)
+            .status();
+        assert!(written.unwrap().success());
+        program
+    }
+
+    fn shown(program: &Path, wanted: Wanted, start: &Path) -> Option<Vec<PathBuf>> {
+        a_dialog().shown_by(program.as_os_str(), wanted, start, COMES_WITHIN, |_| true)
+    }
+
+    #[test]
+    fn kdialog_is_for_a_window_of_x11s_on_kdes_wayland() {
+        let wayland = OsStr::new("wayland-0");
+        assert!(portal_falls_behind(Some(7), wayland, "KDE"));
+        assert!(portal_falls_behind(Some(7), wayland, "cachyos:KDE"));
+        // A window of Wayland's, an X11 session, another desktop: the portal's dialog stays in
+        // front, or nothing is known that does.
+        assert!(!portal_falls_behind(None, wayland, "KDE"));
+        assert!(!portal_falls_behind(Some(7), OsStr::new(""), "KDE"));
+        assert!(!portal_falls_behind(Some(7), wayland, "GNOME"));
+        assert!(!portal_falls_behind(Some(7), wayland, ""));
+    }
+
+    #[test]
+    fn kdialog_is_told_the_whole_request() {
+        let words = |dialog: &FileDialog, wanted| {
+            let words = dialog.arguments(wanted, Path::new("/home/me/My Films"));
+            words.into_iter().map(|w| w.into_string().unwrap())
+        };
+        let open = a_dialog()
+            .set_title("-Open\nProject")
+            .add_filter("After Effects Project (.aep, .aet)", &["aep", "aet"])
+            .add_filter("A|B\\n;;C\0", &["*"]);
+        let kinds = "After Effects Project (.aep, .aet) (*.aep *.aet)|A/B/n;C  (*)";
+        let attach = ["--attach", "44040199"];
+        assert!(words(&open, Wanted::File).eq(attach.into_iter().chain([
+            "--title=-Open Project",
+            "--icon=io.github.felixdad.bae",
+            "--getopenfilename",
+            "--",
+            "/home/me/My Films/",
+            kinds,
+        ])));
+        assert!(words(&open, Wanted::Files).eq(attach.into_iter().chain([
+            "--title=-Open Project",
+            "--icon=io.github.felixdad.bae",
+            "--multiple",
+            "--separate-output",
+            "--getopenfilename",
+            "--",
+            "/home/me/My Films/",
+            kinds,
+        ])));
+        let save = a_dialog().set_file_name("A/B 50%.bae");
+        let save = save.with_a_title(Wanted::NewFile);
+        assert!(words(&save, Wanted::NewFile).eq(attach.into_iter().chain([
+            "--title=Save As",
+            "--icon=io.github.felixdad.bae",
+            "--getsavefilename",
+            "--",
+            "/home/me/My Films/A-B 50%.bae",
+        ])));
+        assert!(words(&open, Wanted::Folder).eq(attach.into_iter().chain([
+            "--title=-Open Project",
+            "--icon=io.github.felixdad.bae",
+            "--getexistingdirectory",
+            "--",
+            "/home/me/My Films/",
+        ])));
+    }
+
+    #[test]
+    fn the_answer_is_what_was_chosen_or_nothing_or_no_dialog() {
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path();
+        let films = ["Über uns.bae", "two\nlines.bae", "b.bae"].map(|name| folder.join(name));
+        for film in &films {
+            std::fs::write(film, "").unwrap();
+        }
+        let says = |text: &str| stand_in(folder, &format!("printf '%s' '{text}'"));
+        let here = folder.display();
+
+        let all = says(&format!(
+            "{here}/Über uns.bae\n{here}/two\nlines.bae\n{here}/b.bae\n"
+        ));
+        assert_eq!(shown(&all, Wanted::Files, folder), Some(films.to_vec()));
+        // A new file has a folder, a chosen one is there.
+        let new = says(&format!("{here}/new.bae\n"));
+        assert_eq!(
+            shown(&new, Wanted::NewFile, folder),
+            Some(vec![folder.join("new.bae")])
+        );
+        assert_eq!(shown(&new, Wanted::File, folder), None);
+        let chosen = shown(&says(&format!("{here}/\n")), Wanted::Folder, folder).unwrap();
+        assert_eq!(chosen[0].as_os_str(), folder.as_os_str());
+        let nowhere = says("smb://server/films\n");
+        assert_eq!(shown(&nowhere, Wanted::Folder, folder), None);
+
+        // Closed, or its program ended by somebody: nothing chosen, and no second dialog.
+        for script in ["exit 1", "kill -TERM $$", "kill -KILL $$"] {
+            let closed = stand_in(folder, script);
+            let nothing = Some(Vec::new());
+            assert_eq!(shown(&closed, Wanted::File, folder), nothing, "{script}");
+        }
+        // It could not show one, or is not there.
+        for script in ["exit 0", "exit 127", "kill -ABRT $$"] {
+            let failed = stand_in(folder, script);
+            assert_eq!(shown(&failed, Wanted::File, folder), None, "{script}");
+        }
+        assert_eq!(shown(&folder.join("none"), Wanted::File, folder), None);
+    }
+
+    /// Nothing keeps BAE from coming back: not a dialog that never comes, nor a program that the
+    /// dialog leaves behind.
+    #[test]
+    fn a_dialog_that_hangs_does_not_hold_bae() {
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path();
+        let began = Instant::now();
+        let hangs = stand_in(folder, "exec sleep 60");
+        let soon = Duration::from_millis(300);
+        let dialog = a_dialog();
+        let chosen = dialog.shown_by(hangs.as_os_str(), Wanted::File, folder, soon, |_| false);
+        assert_eq!(chosen, None);
+
+        let here = folder.display();
+        let leaves = stand_in(folder, &format!("sleep 60 &\necho '{here}/'"));
+        let chosen = shown(&leaves, Wanted::Folder, folder);
+        assert_eq!(chosen, Some(vec![folder.to_owned()]));
+        assert!(began.elapsed() < Duration::from_secs(20));
+    }
+
+    /// What BAE's thread holds back (for its own end) or has for its own libraries is not the
+    /// dialog's.
+    #[test]
+    fn the_dialogs_program_starts_afresh() {
+        let folder = tempfile::tempdir().unwrap();
+        let script = "grep SigBlk /proc/self/status; echo \"$QT_QPA_PLATFORM\"";
+        let program = stand_in(folder.path(), script);
+        // SAFETY: a set of this thread's own.
+        unsafe {
+            let mut all = std::mem::zeroed();
+            libc::sigfillset(&mut all);
+            libc::pthread_sigmask(libc::SIG_BLOCK, &all, std::ptr::null_mut());
+        }
+        let (_, said, _) = run(Command::new(program), COMES_WITHIN, |_| true).unwrap();
+        let said = String::from_utf8(said).unwrap();
+        assert_eq!(said, "SigBlk:\t0000000000000000\nxcb\n");
+    }
+
+    #[test]
+    fn a_dialog_starts_where_the_last_one_for_such_files_was() {
+        let folder = tempfile::tempdir().unwrap();
+        let [films, music, given] = ["films", "music", "given"].map(|n| folder.path().join(n));
+        for folder in [&films, &music, &given] {
+            std::fs::create_dir(folder).unwrap();
+        }
+        let places = Places(Some(folder.path().join("state/dialog-folders.json")));
+        let movies = a_dialog().add_filter("Movies", &["mov", "mp4"]);
+        let sounds = a_dialog().add_filter("Sounds", &["wav"]);
+        let start = |dialog: &FileDialog, wanted| dialog.start(wanted, &places);
+        let home = bae_platform::dirs::home_dir().unwrap();
+        assert_eq!(start(&movies, Wanted::File), home);
+
+        places.note(&movies.kind(Wanted::Files), &films);
+        assert_eq!(start(&movies, Wanted::File), films);
+        // Others begin with the last one of all.
+        assert_eq!(start(&sounds, Wanted::File), films);
+        places.note(&sounds.kind(Wanted::File), &music);
+        assert_eq!(start(&movies, Wanted::File), films);
+        assert_eq!(start(&sounds, Wanted::File), music);
+        assert_eq!(start(&movies, Wanted::Folder), music);
+        // The folder asked for goes before it, or what is left of it.
+        let asked = movies.clone().set_directory(given.join("gone"));
+        assert_eq!(start(&asked, Wanted::NewFile), given);
+        // One that is gone with all around it is none.
+        places.note(&movies.kind(Wanted::File), Path::new("/no/such/disk/films"));
+        assert_eq!(start(&movies, Wanted::File), home);
+    }
+
+    /// Clicks and keys that BAE's windows got while a dialog was open do nothing after it.
+    #[test]
+    fn what_was_clicked_beside_a_dialog_is_not_done_after_it() {
+        let click = |state| WindowEvent::MouseInput {
+            device_id: winit::event::DeviceId::dummy(),
+            state,
+            button: winit::event::MouseButton::Left,
+        };
+        let press = click(ElementState::Pressed);
+        events_come(None);
+        assert!(!is_of_meanwhile(&press));
+
+        drop(Open::over(None));
+        // (An event of this round may have opened the dialog: more of them may follow.)
+        assert!(is_of_meanwhile(&press));
+        events_come(None);
+        assert!(is_of_meanwhile(&press));
+        // What was let go, and what is of the window itself, it hears of.
+        assert!(!is_of_meanwhile(&click(ElementState::Released)));
+        assert!(!is_of_meanwhile(&WindowEvent::Focused(true)));
+        assert!(!is_of_meanwhile(&WindowEvent::CloseRequested));
+        events_come(None);
+        assert!(!is_of_meanwhile(&press));
+    }
+}

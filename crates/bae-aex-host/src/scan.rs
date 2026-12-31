@@ -501,6 +501,27 @@ fn is_plugin(path: &Path) -> bool {
     }
 }
 
+/// The plug-ins for Windows in `folders`, which nothing runs on Linux: only their names are read.
+/// Without those that come with After Effects, for whose effects BAE has its own.
+#[cfg(target_os = "linux")]
+pub fn for_windows(folders: &[PathBuf]) -> Vec<PathBuf> {
+    let mut all = Walked {
+        is_one: |path| {
+            let extension = path.extension();
+            extension.is_some_and(|e| e.eq_ignore_ascii_case("aex"))
+        },
+        ..Walked::default()
+    };
+    for folder in folders {
+        walk(folder, 0, &mut all);
+    }
+    let mut seen = std::collections::HashSet::new();
+    let theirs = |path: &PathBuf| with_adobes_own(path) || is_cineware(path);
+    (all.files.into_iter())
+        .filter(|path| !theirs(path) && seen.insert(path.clone()))
+        .collect()
+}
+
 /// Whether AE passes over a folder of that name, which is how users switch plug-ins off.
 /// (Tried with AE 26.2.1: `(off)` and `~off` are; `off (1)`, `off)` and `¬off`, which its
 /// guide has too, are not.)
@@ -513,6 +534,8 @@ const DEEPEST: usize = 20;
 
 /// What is in a folder and those in it.
 struct Walked {
+    /// Whether a file is one.
+    is_one: fn(&Path) -> bool,
     /// The plug-in files.
     files: Vec<PathBuf>,
     /// Folders that could not be looked into, and aliases that lead nowhere.
@@ -528,6 +551,7 @@ struct Walked {
 impl Default for Walked {
     fn default() -> Self {
         Walked {
+            is_one: is_plugin,
             files: Vec::new(),
             shut: Vec::new(),
             followed: Default::default(),
@@ -568,7 +592,7 @@ fn walk(dir: &Path, depth: usize, out: &mut Walked) {
         if switched_off(name) {
             continue;
         }
-        if is_plugin(&path) {
+        if (out.is_one)(&path) {
             out.files.push(path);
         } else if is_dir && depth < DEEPEST && !leads_back(&path) {
             walk(&path, depth + 1, out);
@@ -595,7 +619,7 @@ fn follow(alias: &Path, depth: usize, out: &mut Walked) {
         });
         return;
     };
-    if is_plugin(&to) {
+    if (out.is_one)(&to) {
         out.files.push(to);
     } else if to.is_dir() && depth < DEEPEST && out.followed.insert(to.clone()) {
         walk(&to, depth + 1, out);
@@ -670,6 +694,8 @@ pub const NO_EFFECT: &str = "no PiPL";
 /// The reason a plug-in for other computers is not used: Windows' of 32 bits, or a Mac's of
 /// the other kind.
 pub const NO_CODE: &str = "it has no code for this computer";
+/// The reason none of After Effects' plug-ins is used on Linux.
+pub const NOT_ON_LINUX: &str = "BAE runs no plug-ins of After Effects on Linux";
 
 /// Whether the plug-in file is one of Cineware's (`Cineware_AE_Effect.aex`,
 /// next to its exporter and others), by its name.
@@ -957,6 +983,40 @@ mod preset_tests {
 #[cfg(test)]
 mod folder_tests {
     use super::*;
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn plug_ins_for_windows_are_found_but_for_those_after_effects_comes_with() {
+        let root = tempfile::tempdir().unwrap();
+        let ae = "Adobe After Effects 2026/Support Files/Plug-ins";
+        let theirs = [
+            "Glow.aex",
+            "Vendor/Deep/WARP.AEX",
+            &format!("{ae}/Vendor/Fuse.aex"),
+        ];
+        let theirs = theirs.map(|file| root.path().join(file));
+        let others = [
+            "(Vendor)/Off.aex",
+            "~old/Off.aex",
+            "Vendor/readme.txt",
+            &format!("{ae}/Effects/Bilateral.aex"),
+            &format!("{ae}/MAXON CINEWARE AE/Cineware_AE_Effect.aex"),
+        ];
+        let others = others.map(|file| root.path().join(file));
+        for file in theirs.iter().chain(&others) {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "").unwrap();
+        }
+        // (One folder in another, and one that is not there.)
+        let folders = ["", "Vendor", "none"].map(|folder| root.path().join(folder));
+        let mut found = for_windows(&folders);
+        found.sort();
+        let mut theirs = theirs.to_vec();
+        theirs.sort();
+        assert_eq!(found, theirs);
+        // Nothing starts them: they are no plug-ins that BAE would load here.
+        assert_eq!(count(root.path()), 0);
+    }
 
     /// A plug-in file of this system, empty.
     #[cfg(any(windows, target_os = "macos"))]
