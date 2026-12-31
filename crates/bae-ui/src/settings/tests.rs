@@ -241,6 +241,7 @@ fn dependent_controls_gray_out() {
 /// After Effects greyed when the host says so (After Effects not installed,
 /// or already the default).
 #[test]
+#[cfg(any(target_os = "macos", windows))]
 fn file_association_shows_the_default_app_and_greys_buttons() {
     let mut dialog = SettingsDialog::default().with_host_buttons(&[
         "startup_repair.aep_set_bae",

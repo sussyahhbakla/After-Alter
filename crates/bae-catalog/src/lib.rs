@@ -192,10 +192,11 @@ pub fn shown_title(title: &str) -> &str {
         "Save a Copy As 23.x..." => return "Save a Copy As 23.x... (Test)",
         _ => {}
     }
-    if cfg!(target_os = "macos") {
-        mac_title(title)
-    } else {
-        title
+    match title {
+        // (No system but the two has one name for what shows files.)
+        "Reveal in Explorer" if !cfg!(any(target_os = "macos", windows)) => "Show in Folder",
+        title if cfg!(target_os = "macos") => mac_title(title),
+        title => title,
     }
 }
 

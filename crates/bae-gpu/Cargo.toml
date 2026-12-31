@@ -43,7 +43,8 @@ wgpu-hal = { workspace = true, features = ["dx12"] }
 windows = { workspace = true, features = ["Win32_Devices_Display", "Win32_Foundation", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi", "Win32_Graphics_Dxgi_Common", "Win32_Graphics_Gdi", "Win32_Storage_FileSystem", "Win32_System_Threading"] }
 
 [target.'cfg(not(any(target_vendor = "apple", windows)))'.dependencies]
-wgpu-hal.workspace = true
+wgpu = { workspace = true, features = ["vulkan"] }
+wgpu-hal = { workspace = true, features = ["vulkan"] }
 
 [dev-dependencies]
 # wgsl_text test: the minified WGSL parses to the same module (the naga wgpu links).

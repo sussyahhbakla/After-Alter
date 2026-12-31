@@ -708,9 +708,9 @@ impl Codec {
     }
 
     /// Read here on this system: ProRes only where there is no system
-    /// decoder (Windows); macOS decodes it with VideoToolbox.
+    /// decoder; macOS decodes it with VideoToolbox.
     fn here(self) -> bool {
-        self != Codec::ProRes || cfg!(windows)
+        self != Codec::ProRes || !cfg!(target_vendor = "apple")
     }
 }
 
@@ -739,7 +739,7 @@ impl MediaFormat for AnimationFormat {
         sniff_iso_bmff(header)
     }
 
-    /// Only movies with an Animation or PNG track, or ProRes on Windows; the
+    /// Only movies with an Animation or PNG track, or ProRes (not on macOS); the
     /// system readers open the rest (Media Foundation decodes none of them).
     fn accepts(&self, path: &Path) -> bool {
         mp4::read_moov(path)
@@ -769,8 +769,8 @@ impl MediaFormat for AnimationFormat {
 ///
 /// QuickTime PNG movies (`png `, every sample a PNG file) read here too: RGBA
 /// 8 or 16 bit as the PNGs are, straight alpha unless AE's `ALFA` label says
-/// premultiplied. So do ProRes movies on Windows ([`crate::prores`]): RGBA 16
-/// bit, alpha as for PNG.
+/// premultiplied. So do ProRes movies except on macOS ([`crate::prores`]):
+/// RGBA 16 bit, alpha as for PNG.
 pub struct AnimationSource {
     info: MediaInfo,
     display: crate::orientation::Display,

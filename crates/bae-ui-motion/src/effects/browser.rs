@@ -125,15 +125,19 @@ impl Default for Options {
     }
 }
 
-const FOLDERS: &str = if cfg!(windows) {
+const FOLDERS: &str = if cfg!(target_os = "macos") {
+    "Finder Folders"
+} else if cfg!(windows) {
     "Explorer Folders"
 } else {
-    "Finder Folders"
+    "Folders"
 };
-const REVEAL: &str = if cfg!(windows) {
+const REVEAL: &str = if cfg!(target_os = "macos") {
+    "Reveal in Finder"
+} else if cfg!(windows) {
     "Reveal in Explorer"
 } else {
-    "Reveal in Finder"
+    "Show in Folder"
 };
 
 /// The Animation menu omits the ellipsis in Chinese. The panel menu includes it in both languages.

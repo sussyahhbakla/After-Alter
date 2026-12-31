@@ -14,7 +14,7 @@
 | 窗口与菜单 | winit；原生菜单栏用 muda | 标准做法，体积小 | — |
 | 协同数据结构 | Loro（Rust 实现的 CRDT） | 支持树、Map、List、版本向量、历史回溯、增量同步、按用户撤销 | Automerge、Yjs (yrs) |
 | 表达式 | 常见写法编译成 Rust 执行，其余 QuickJS（rquickjs） | AE 表达式就是 JavaScript；QuickJS 只有约 1MB；AE 预设里 83% 的表达式（ES3 写法里 88%，含文字和表达式选择器）走编译路径，每个快 5–10 倍，结果和 QuickJS 逐项一致 | V8（几十 MB）、Boa |
-| 视频编解码 | 系统框架：macOS 用 VideoToolbox / AVFoundation，Windows 用 Media Foundation；FFmpeg 作为可选的按需下载插件 | 硬件加速，且不增加安装包体积 | 内置 FFmpeg（体积和许可） |
+| 视频编解码 | 系统框架：macOS 用 VideoToolbox / AVFoundation，Windows 用 Media Foundation；FFmpeg 作为可选的按需下载插件。Linux 没有系统框架：读用这个插件，写用系统里装的 `ffmpeg` 程序 | 硬件加速，且不增加安装包体积 | 内置 FFmpeg（体积和许可） |
 | 图像格式 | image / zune（PNG、JPEG、WebP）、exr、psd | 纯 Rust | OpenImageIO |
 | 音频 | symphonia 解码 + cpal 播放 | 纯 Rust | — |
 | 色彩 | 自研 bae-color：常用变换在 GPU 上实现，并能读取 OCIO 配置的常用子集 | OpenColorIO 体积大、构建成本高 | 链接 OCIO C++ 库 |
@@ -296,6 +296,8 @@ Stage ──► bae-anim 在时间 t 求值 ──► EvaluatedComp（这一帧�
 
 - macOS 12 及以上，Apple Silicon 优先，兼容 Intel。按架构分别打包，不做 universal 包（体积会翻倍）。
 - Windows 10 21H2 及以上 / Windows 11，x64，D3D12。D3D12 的着色器编译器固定用 FXC（Windows 自带的 `d3dcompiler_47.dll`，`bae_gpu::dx12_compiler`），不用 wgpu 默认的 `Auto`：`Auto` 会加载 `PATH` 上第一个 `dxcompiler.dll`，别的软件装的旧版 DXC 会在编译时让进程崩溃（0xc000001d）。`WGPU_DX12_COMPILER` 仍可覆盖，用于测试。随应用发布 DXC 会增加安装包体积，以后按着色器性能需要再评估。FXC 会把循环里用 `&=` 累计比较结果的写法编错，见 `docs/plugins/wgsl.md`“循环里累计真假”。
+- Windows 10 21H2 及以上 / Windows 11，x64，D3D12。D3D12 的着色器编译器固定用 FXC（Windows 自带的 `d3dcompiler_47.dll`，`bae_gpu::dx12_compiler`），不用 wgpu 默认的 `Auto`：`Auto` 会加载 `PATH` 上第一个 `dxcompiler.dll`，别的软件装的旧版 DXC 会在编译时让进程崩溃（0xc000001d）。`WGPU_DX12_COMPILER` 仍可覆盖，用于测试。随应用发布 DXC 会增加安装包体积，以后按着色器性能需要再评估。
+- Linux，x64，Vulkan，X11 和 Wayland；glibc 2.35 及以上（Ubuntu 22.04 起）。菜单栏画在窗口里（`bae_ui::menu_bar`），文件窗口走 xdg-desktop-portal，不依赖 GTK。没有 AE 插件和 CEP 面板：Adobe 没有 Linux 版的 AE。Windows 和 macOS 仍是主力，Linux 包只在打包时和改到它时检查（`docs/spec/ci.md`）。
 - 将来的 iOS/Android：`bae-model`、`bae-anim`、`bae-sync`、`bae-render`、`bae-color` 不能依赖桌面专属 API。平台相关代码只能放在 `bae-platform`、`bae-gpu` 和 `bae-media` 的平台模块里。
 
 ## 13. 目录结构

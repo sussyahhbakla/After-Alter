@@ -481,7 +481,7 @@ pub(super) fn modes_in(nodes: &[Node]) -> Vec<(&'static str, String)> {
 /// AE's title of a catalog item on this platform.
 pub(crate) fn menu_title(title: &'static str) -> &'static str {
     match title {
-        "Reveal in Explorer" if cfg!(target_os = "macos") => "Reveal in Finder",
+        "Reveal in Explorer" => catalog::shown_title(title),
         t => t,
     }
 }

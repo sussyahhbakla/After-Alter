@@ -1224,6 +1224,12 @@ impl OutputModule {
                 dialog::at_x(ui, 315.0);
                 dialog::fixed_check(ui, false, tr("Include Source XMP Metadata"));
             });
+            // Said when the format is chosen, not when its render starts.
+            if let Some(why) = render_queue::cannot_encode(self.o.format) {
+                ui.add_space(6.0);
+                let text = egui::RichText::new(tr(why)).color(bae_ui::theme::color::TEXT_STRONG);
+                ui.add(egui::Label::new(text).wrap());
+            }
         });
         ui.add_space(13.0);
         let video = !audio_only(self.o.format);

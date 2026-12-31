@@ -31,7 +31,7 @@ impl Progress {
     }
 
     /// Waits a moment for somebody else's download of `path`.
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(any(all(windows, target_arch = "x86_64"), target_os = "linux"))]
     pub(super) fn follow(&self, path: &Path) -> io::Result<()> {
         self.have.store(size(path), Relaxed);
         std::thread::sleep(Duration::from_millis(200));

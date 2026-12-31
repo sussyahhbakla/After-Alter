@@ -75,6 +75,16 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "Reveal generated report in Explorer when finished",
         "完成时在资源管理器中显示生成的报告",
     ),
+    #[cfg(not(any(target_os = "macos", windows)))]
+    (
+        "Show collected project in folder when finished",
+        "完成时在文件夹中显示收集的项目",
+    ),
+    #[cfg(not(any(target_os = "macos", windows)))]
+    (
+        "Show generated report in folder when finished",
+        "完成时在文件夹中显示生成的报告",
+    ),
     ("Comments...", "注释..."),
     ("Comments", "注释"),
     ("Collect...", "收集..."),
@@ -256,12 +266,23 @@ impl CollectFilesDialog {
                     self.reduce = reduce;
                 }
             });
-            let reveal = match (self.report_only, cfg!(windows)) {
-                (false, false) => "Reveal collected project in Finder when finished",
-                (false, true) => "Reveal collected project in Explorer when finished",
-                (true, false) => "Reveal generated report in Finder when finished",
-                (true, true) => "Reveal generated report in Explorer when finished",
+            let [project, report] = if cfg!(target_os = "macos") {
+                [
+                    "Reveal collected project in Finder when finished",
+                    "Reveal generated report in Finder when finished",
+                ]
+            } else if cfg!(windows) {
+                [
+                    "Reveal collected project in Explorer when finished",
+                    "Reveal generated report in Explorer when finished",
+                ]
+            } else {
+                [
+                    "Show collected project in folder when finished",
+                    "Show generated report in folder when finished",
+                ]
             };
+            let reveal = if self.report_only { report } else { project };
             bae_ui::widgets::checkbox(ui, &mut self.reveal, tr(reveal));
             ui.add_space(6.0);
             match self.summary.filter(|(s, _)| *s == self.sources) {

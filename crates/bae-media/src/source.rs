@@ -113,6 +113,10 @@ pub enum MediaError {
     /// The system cannot decode the requested HEVC video.
     #[error("This H.265 (HEVC) video needs a decoder that this computer does not have.")]
     HevcDecoderUnavailable,
+    /// The movie cannot be written on this computer: why, and what to do about
+    /// it (English; the UI has it in the user's language).
+    #[error("{0}")]
+    NoEncoder(&'static str),
     /// The operation was cancelled (render queue).
     #[error("cancelled")]
     Canceled,

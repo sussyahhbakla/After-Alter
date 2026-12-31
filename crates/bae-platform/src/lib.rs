@@ -235,8 +235,27 @@ fn beep() {
     unsafe { MessageBeep(MB_OK) };
 }
 
+/// The desktop theme's sound for something that is done, where its player is
+/// installed.
+#[cfg(target_os = "linux")]
+fn beep() {
+    use std::process::{Command, Stdio};
+    let play = || {
+        // (Waited for: it would stay in the list of processes.)
+        let _ = Command::new("canberra-gtk-play")
+            .args(["-i", "complete"])
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status();
+    };
+    let _ = std::thread::Builder::new()
+        .name("bae-alert-sound".into())
+        .spawn(play);
+}
+
 /// Other systems have none.
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 fn beep() {}
 
 /// explorer.exe's argument selecting `path`: `/select,"<path>"`.

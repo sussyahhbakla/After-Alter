@@ -214,7 +214,7 @@ impl std::fmt::Debug for MappedFrame {
 impl MappedFrame {
     #[cfg(feature = "media")]
     fn write_to(self, encoder: &mut dyn bae_media::Encoder) -> Result<Duration, RenderError> {
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         {
             let staging = self.staging.as_ref().expect("present until consumed");
             let view = staging
@@ -231,7 +231,7 @@ impl MappedFrame {
                 )
                 .map_err(media_error)?
             {
-                // The encoder consumed shared Metal storage directly.
+                // The encoder took the rows where they are mapped.
                 return Ok(Duration::ZERO);
             }
         }
@@ -1985,6 +1985,7 @@ fn media_error(error: bae_media::MediaError) -> RenderError {
             codec,
             size: [width, height],
         },
+        bae_media::MediaError::NoEncoder(why) => RenderError::NoEncoder(why),
         error => RenderError::Other(error.to_string()),
     }
 }

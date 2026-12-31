@@ -46,8 +46,10 @@ const ANY: u8 = u8::MAX;
 pub(crate) fn reveal_project_title() -> &'static str {
     if cfg!(target_os = "macos") {
         "Reveal Project in Finder"
-    } else {
+    } else if cfg!(windows) {
         "Reveal Project in Explorer"
+    } else {
+        "Show Project in Folder"
     }
 }
 

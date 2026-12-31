@@ -85,6 +85,10 @@ pub enum Os {
     Both,
     Mac,
     Windows,
+    /// The two After Effects is made for.
+    WithAe,
+    /// The others.
+    WithoutAe,
 }
 
 impl Os {
@@ -93,7 +97,9 @@ impl Os {
         match self {
             Os::Both => true,
             Os::Mac => cfg!(target_os = "macos"),
-            Os::Windows => !cfg!(target_os = "macos"),
+            Os::Windows => cfg!(windows),
+            Os::WithAe => cfg!(any(target_os = "macos", windows)),
+            Os::WithoutAe => !Os::WithAe.current(),
         }
     }
 }

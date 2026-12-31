@@ -18,10 +18,12 @@
 
 mod aex_dialog;
 pub(crate) mod builtin_scripts;
-#[cfg(any(target_os = "macos", windows))]
 mod caps_lock;
 mod cep_cut;
 #[cfg(any(target_os = "macos", windows))]
+mod cep_views;
+#[cfg(not(any(target_os = "macos", windows)))]
+#[path = "cep_views_stub.rs"]
 mod cep_views;
 #[cfg(any(target_os = "macos", windows))]
 mod dialog_area;
@@ -44,6 +46,8 @@ mod native_menus;
 mod numpad;
 #[cfg(target_os = "macos")]
 mod open_documents;
+#[cfg(not(any(target_os = "macos", windows)))]
+mod plain_menu;
 mod play_report;
 mod pointer_size;
 mod project_read;
@@ -72,8 +76,10 @@ mod win_save;
 mod win_stuck;
 mod window_state;
 
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 pub(crate) use dialogs::in_a_window;
+#[cfg(not(any(target_os = "macos", windows)))]
+use plain_menu as muda;
 
 // The menu acceptance tests check the same labels as the native menu.
 #[cfg(all(test, any(target_os = "macos", windows)))]
@@ -333,6 +339,7 @@ enum UserEvent {
     AexDialog(Box<Result<bae_aex::effect::dialog::Changes, String>>),
     /// An AE plug-in waits for a script to be run ([`bae_aex::effect::scripts`]): that is
     /// done with the idle time after every event.
+    #[cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
     AexScript,
     /// An AE plug-in's answer to a change of the user's, and the undo step of it.
     AexAnswer(
@@ -552,6 +559,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         }
     };
     let proxy = event_loop.create_proxy();
+    #[cfg(any(target_os = "macos", windows))]
     {
         let proxy = proxy.clone();
         muda::MenuEvent::set_event_handler(Some(move |event| {
@@ -823,6 +831,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         pressed_in: None,
         dragging: false,
         native_menus: Vec::new(),
+        #[cfg(not(any(target_os = "macos", windows)))]
+        menu_bar: Default::default(),
         native_menu_shown: None,
         repaint_at: None,
         heard: None,
@@ -940,7 +950,10 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         tracing::error!("event loop error: {error}");
         return ExitCode::FAILURE;
     }
+    #[cfg(any(target_os = "macos", windows))]
     muda::MenuEvent::set_event_handler(None::<fn(muda::MenuEvent)>);
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    bae_platform::process::end_without_clean_up();
     #[cfg(windows)]
     {
         leaving::step("the windows", TAKEN_DOWN_WITHIN);
@@ -1178,6 +1191,9 @@ struct Shell {
     /// System menus asked for in the last frame by popups too big for their
     /// floating panel window (`bae_ui::native_menu`), shown in `about_to_wait`.
     native_menus: Vec<bae_ui::native_menu::Request>,
+    /// The menu bar drawn in the window.
+    #[cfg(not(any(target_os = "macos", windows)))]
+    menu_bar: bae_ui::menu_bar::MenuBar,
     /// The popup whose system menu was shown, its viewport and the paths of
     /// the menu's lines by id number, until its menu event comes.
     native_menu_shown: Option<(egui::Id, egui::ViewportId, Vec<Vec<usize>>)>,
@@ -4733,6 +4749,15 @@ impl Shell {
         let document = &self.document;
         let resources = self.app.resources();
         let mut invocations = Vec::new();
+        // Not during a full-screen preview, as on Windows.
+        #[cfg(not(any(target_os = "macos", windows)))]
+        let (mut menu_bar, mut chosen) = {
+            let preview = resources
+                .get::<bae_ui_motion::SharedSession>()
+                .is_some_and(|session| session.lock().fullscreen_preview());
+            let menu = self.menu.as_ref().filter(|_| !preview);
+            (menu.map(|menu| (menu, &mut self.menu_bar)), None)
+        };
         let opening = self.reading.as_ref().map(|job| job.path.as_path());
         let events = input.events.len();
         // What a command can be done to changes with a click or a key, not with a move.
@@ -4756,7 +4781,21 @@ impl Shell {
             frame.begin();
         }
         let output = view.egui_ctx.run_ui(input, |ui| {
-            invocations = workspace.ui(ui, status, document, resources);
+            #[cfg(not(any(target_os = "macos", windows)))]
+            if let Some((menu, bar)) = &mut menu_bar {
+                let (strip, mut below) = bae_ui::menu_bar::row(ui);
+                let shown = bar.show(ui, strip, *menu);
+                chosen = chosen.take().or(shown.chosen);
+                invocations = bar.rest(&ui.ctx().clone(), || {
+                    workspace.ui(&mut below, status, document, resources)
+                });
+            } else {
+                invocations = workspace.ui(ui, status, document, resources);
+            }
+            #[cfg(any(target_os = "macos", windows))]
+            {
+                invocations = workspace.ui(ui, status, document, resources);
+            }
             // A project dropped where no panel took it opens (#866).
             if let Some(path) = bae_ui_motion::import::untaken_project_drop(ui.ctx()) {
                 invocations.extend(open_files_invocation(&[path]));
@@ -4768,6 +4807,12 @@ impl Shell {
                 bae_ui::color_picker::aim_in_window(ui.ctx());
             }
         });
+        #[cfg(not(any(target_os = "macos", windows)))]
+        if let Some(id) = chosen {
+            let id = muda::MenuId::new(id);
+            let event = UserEvent::Menu(muda::MenuEvent { id }, None);
+            let _ = self.proxy.send_event(event);
+        }
         self.ui_passes += 1;
         let ui_took = before_ui.elapsed();
         let causes = view.egui_ctx.repaint_causes();
@@ -4788,7 +4833,7 @@ impl Shell {
         };
         self.native_menus
             .extend(bae_ui::native_menu::take_requests(&view.egui_ctx));
-        #[cfg(target_os = "macos")]
+        #[cfg(any(target_os = "macos", target_os = "linux"))]
         {
             menu::sync_title_theme(&view.window);
             for window in self.floats.borrow().windows() {

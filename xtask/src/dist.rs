@@ -32,7 +32,8 @@ Usage: cargo xtask dist [--target <triple>] [--no-build] [--official] [--for-try
 Builds `bae` in release mode and packages it into <target-dir>/dist/:
   macOS    BAE.app (ad-hoc signed, not notarized) and BAE-<version>-<arch>-macos.dmg
   Windows  BAE-<version>-<arch>-windows.zip (bae.exe, LICENSE, README.md)
-Both include ThirdPartyNotices/ (licenses of bundled third-party assets).
+  Linux    BAE-<version>-<arch>-linux.tar.gz (bae, install.sh, icon, list entry, file types)
+All include ThirdPartyNotices/ (licenses of bundled third-party assets).
 What is packed is written into files.json. --official says there that it is BAE's own, for whoever
 publishes it: such a copy brings itself up to date. Without it, or where somebody changed a file
 later, BAE asks first and keeps that copy.
@@ -187,9 +188,9 @@ pub fn run(args: Vec<String>) -> Result<()> {
     let ws = Workspace::load()?;
     let budgets = Budgets::load(&ws)?;
     let target = Target::resolve(build.target)?;
-    if !target.is_macos() && !target.is_windows() {
+    if !target.is_macos() && !target.is_windows() && !target.is_linux() {
         bail!(
-            "`dist` packages macOS and Windows targets only, not `{}`",
+            "`dist` packages macOS, Windows and Linux targets only, not `{}`",
             target.triple
         );
     }
@@ -214,17 +215,17 @@ pub fn run(args: Vec<String>) -> Result<()> {
     if !trying && takes_other_releases(&fs::read(&binary)?) {
         bail!("{} was built with them: {FOR_TRYING}", binary.display());
     }
-    let runner = ws.existing_release_binary_named(&target, AEX_RUNNER_BIN)?;
-    let binaries = Binaries {
-        app: &binary,
-        runner: &runner,
-    };
     if target.is_windows() {
         check_exe_resources(&binary)?;
     }
     let dist = ws.target_directory.join("dist");
     fs::create_dir_all(&dist).with_context(|| format!("failed to create {}", dist.display()))?;
     let (unpacked, archive) = if target.is_macos() {
+        let runner = ws.existing_release_binary_named(&target, AEX_RUNNER_BIN)?;
+        let binaries = Binaries {
+            app: &binary,
+            runner: &runner,
+        };
         let name = format!("{BUNDLE_NAME}-{version}-{}-macos", target.arch());
         let stage = dist.join(&name);
         recreate_dir(&stage)?;
@@ -260,7 +261,14 @@ pub fn run(args: Vec<String>) -> Result<()> {
                 .arg(&dmg),
         )?;
         (app, dmg)
+    } else if target.is_linux() {
+        package_linux(&ws, &binary, &version, &target, &dist)?
     } else {
+        let runner = ws.existing_release_binary_named(&target, AEX_RUNNER_BIN)?;
+        let binaries = Binaries {
+            app: &binary,
+            runner: &runner,
+        };
         let shaders = if cfg!(windows) {
             let dir = tempfile::tempdir_in(&dist)?;
             util::run(
@@ -450,6 +458,77 @@ fn package_windows(
     let zip = dist.join(format!("{name}.zip"));
     zip_dir(&stage, &zip, stamp)?;
     Ok((stage, zip))
+}
+
+/// What the Linux package has besides the program and its licences: from
+/// `assets/`, and where it is in the package.
+const LINUX_FILES: &[(&str, &str)] = &[
+    ("linux/install.sh", "install.sh"),
+    (
+        "linux/io.github.felixdad.bae.desktop",
+        "share/applications/io.github.felixdad.bae.desktop",
+    ),
+    (
+        "linux/io.github.felixdad.bae.xml",
+        "share/mime/packages/io.github.felixdad.bae.xml",
+    ),
+    (
+        "icons/app/bae.svg",
+        "share/icons/hicolor/scalable/apps/bae.svg",
+    ),
+];
+
+/// Builds `dist/BAE-<version>-<arch>-linux/` and archives it as `.tar.gz`.
+fn package_linux(
+    ws: &Workspace,
+    app_binary: &Path,
+    version: &str,
+    target: &Target,
+    dist: &Path,
+) -> Result<(PathBuf, PathBuf)> {
+    let name = format!("{BUNDLE_NAME}-{version}-{}-linux", target.arch());
+    let stage = dist.join(&name);
+    recreate_dir(&stage)?;
+    copy_file(app_binary, &stage.join(APP_BIN))?;
+    for doc in ["LICENSE", "README.md"] {
+        copy_file(&ws.workspace_root.join(doc), &stage.join(doc))?;
+    }
+    copy_third_party_notices(ws, &stage)?;
+    for (from, to) in LINUX_FILES {
+        let to = stage.join(to);
+        let folder = to.parent().expect("a file in the package");
+        fs::create_dir_all(folder)
+            .with_context(|| format!("failed to create {}", folder.display()))?;
+        copy_file(&ws.workspace_root.join("assets").join(from), &to)?;
+    }
+    for program in [APP_BIN, "install.sh"] {
+        make_executable(&stage.join(program))?;
+    }
+    fs::create_dir_all(stage.join("Plug-ins"))?;
+    fs::create_dir_all(stage.join("Scripts/ScriptUI Panels"))?;
+
+    let archive = dist.join(format!("{name}.tar.gz"));
+    util::run(
+        Command::new("tar")
+            .args(["--owner=0", "--group=0", "--numeric-owner", "-czf"])
+            .arg(&archive)
+            .arg("-C")
+            .arg(dist)
+            .arg(&name),
+    )?;
+    Ok((stage, archive))
+}
+
+#[cfg(unix)]
+fn make_executable(path: &Path) -> Result<()> {
+    use std::os::unix::fs::PermissionsExt as _;
+    fs::set_permissions(path, fs::Permissions::from_mode(0o755))
+        .with_context(|| format!("failed to make {} executable", path.display()))
+}
+
+#[cfg(not(unix))]
+fn make_executable(path: &Path) -> Result<()> {
+    bail!("{} has to be packed on Linux", path.display())
 }
 
 /// In the folder beside `bae.exe` that BAE looks for plug-ins in first
@@ -1328,5 +1407,64 @@ mod tests {
                 "shaders/fxc/v1/test.dxbc",
             ]
         );
+    }
+
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn linux_package_layout() {
+        let tmp = scratch_dir("linux");
+        let binary = tmp.join("bae");
+        fs::write(&binary, "#!/bin/sh\necho it runs\n").unwrap();
+        let target = Target {
+            triple: "x86_64-unknown-linux-gnu".into(),
+            explicit: false,
+        };
+        let (stage, archive) =
+            package_linux(&test_workspace(&tmp), &binary, "0.2.5", &target, &tmp).unwrap();
+        assert_eq!(file_name(&stage), "BAE-0.2.5-x86_64-linux");
+        assert_eq!(file_name(&archive), "BAE-0.2.5-x86_64-linux.tar.gz");
+        assert!(stage.join("ThirdPartyNotices/ufbx.txt").is_file());
+
+        // As somebody gets it: unpacked, installed, started, removed.
+        let user = tmp.join("a user");
+        fs::create_dir_all(&user).unwrap();
+        let tar = |c: &mut Command| assert!(c.status().unwrap().success());
+        tar(Command::new("tar")
+            .arg("-xzf")
+            .arg(&archive)
+            .arg("-C")
+            .arg(&user));
+        let install = |arguments: &[&str]| {
+            let done = Command::new(user.join("BAE-0.2.5-x86_64-linux/install.sh"))
+                .args(arguments)
+                .env("PREFIX", user.join("prefix"))
+                .status();
+            assert!(done.unwrap().success());
+        };
+        install(&[]);
+        install(&[]);
+        let program = user.join("prefix/bin/bae");
+        let said = Command::new(&program).output().unwrap().stdout;
+        assert_eq!(said, b"it runs\n");
+        let entry = user.join("prefix/share/applications/io.github.felixdad.bae.desktop");
+        let entry = fs::read_to_string(entry).unwrap();
+        let exec = format!("Exec=\"{}\" %F", user.join("prefix/lib/bae/bae").display());
+        assert!(entry.contains(&exec), "{entry}");
+        assert!(entry.contains("Comment[zh_CN]="), "{entry}");
+        let types = user.join("prefix/share/mime/packages/io.github.felixdad.bae.xml");
+        let types = fs::read_to_string(types).unwrap();
+        for ending in ["*.bae\"", "*.baez\"", "*.aep\""] {
+            assert!(types.contains(ending), "{ending}");
+        }
+        let kinds = entry.lines().find_map(|l| l.strip_prefix("MimeType="));
+        for kind in kinds.unwrap().split_terminator(';') {
+            assert!(types.contains(&format!("type=\"{kind}\"")), "{kind}");
+        }
+
+        let own = user.join("prefix/lib/bae/Plug-ins/mine.txt");
+        fs::write(&own, "mine").unwrap();
+        install(&["--remove"]);
+        assert!(!program.exists() && own.is_file());
+        fs::remove_dir_all(&tmp).unwrap();
     }
 }

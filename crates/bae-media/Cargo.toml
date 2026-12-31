@@ -41,6 +41,12 @@ tracing.workspace = true
 weezl.workspace = true
 zune-jpeg.workspace = true
 
+# Linux: the decoder component is checked before it is unpacked; movies are written by a
+# process that gets its sound through a pipe.
+[target.'cfg(target_os = "linux")'.dependencies]
+libc.workspace = true
+sha2 = { version = "0.11.1", default-features = false }
+
 [target.'cfg(windows)'.dependencies]
 zip.workspace = true
 sha2 = { version = "0.11.1", default-features = false }
@@ -78,6 +84,11 @@ objc2-av-foundation = { workspace = true, features = ["AVAssetWriter", "AVAssetW
 [dev-dependencies]
 # Test fixtures are generated in code: JPEG / WebP encoders (tests only).
 image = { workspace = true, features = ["jpeg", "tiff", "webp"] }
+
+[features]
+# Linux: the tests that read and write movies run too. They need the decoder component in
+# `BAE_HOME` (or FFmpeg 8 in the system) and `ffmpeg` (docs/BUILDING.md).
+movie-tests = []
 
 [lints]
 workspace = true

@@ -39,7 +39,7 @@ enum For {
 /// A download on its thread.
 #[derive(Clone, Debug, Default)]
 struct Installing {
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(any(all(windows, target_arch = "x86_64"), target_os = "linux"))]
     progress: Arc<component::Progress>,
     /// Whether the component is there now.
     done: Arc<OnceLock<bool>>,
@@ -143,7 +143,7 @@ impl DecoderDialog {
         }
     }
 
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(any(all(windows, target_arch = "x86_64"), target_os = "linux"))]
     fn download(&mut self, ctx: &egui::Context) {
         let installing = Installing::default();
         let (progress, done) = (installing.progress.clone(), installing.done.clone());
@@ -183,12 +183,12 @@ impl DecoderDialog {
     /// False: closed.
     pub(crate) fn ui(&mut self, ctx: &egui::Context, cx: &mut PanelContext<'_>) -> bool {
         if let Some(&ok) = self.installing.as_ref().and_then(|i| i.done.get()) {
-            #[cfg(all(windows, target_arch = "x86_64"))]
+            #[cfg(any(all(windows, target_arch = "x86_64"), target_os = "linux"))]
             let canceled = self
                 .installing
                 .as_ref()
                 .is_some_and(|i| i.progress.canceled());
-            #[cfg(not(all(windows, target_arch = "x86_64")))]
+            #[cfg(not(any(all(windows, target_arch = "x86_64"), target_os = "linux")))]
             let canceled = false;
             self.installing = None;
             if ok {
@@ -227,7 +227,9 @@ impl DecoderDialog {
                     "For H.265 alone, the “HEVC Video Extensions” from the Microsoft Store work too.",
                 ));
             }
-            if let Some(path) = component::directory() {
+            if cfg!(target_os = "linux") {
+                ui.label(tr("Or install FFmpeg 8 with your package manager (CachyOS, Arch: sudo pacman -S ffmpeg), then click Retry."));
+            } else if let Some(path) = component::directory() {
                 let (folder, files) = match cfg!(windows) {
                     true => (
                         "bin",
@@ -283,7 +285,7 @@ impl DecoderDialog {
     }
 
     /// Download decoder component, or how far it is.
-    #[cfg(all(windows, target_arch = "x86_64"))]
+    #[cfg(any(all(windows, target_arch = "x86_64"), target_os = "linux"))]
     fn offer(&mut self, ui: &mut egui::Ui, ctx: &egui::Context) {
         const MB: f64 = 1_000_000.0;
         let total = component::DOWNLOAD as f64;
@@ -312,12 +314,12 @@ impl DecoderDialog {
         });
         ctx.request_repaint_after(std::time::Duration::from_millis(200));
     }
-    #[cfg(not(all(windows, target_arch = "x86_64")))]
-    #[allow(clippy::needless_pass_by_ref_mut)] // (Windows downloads.)
+    #[cfg(not(any(all(windows, target_arch = "x86_64"), target_os = "linux")))]
+    #[allow(clippy::needless_pass_by_ref_mut)] // (Windows and Linux download.)
     fn offer(&mut self, _: &mut egui::Ui, _: &egui::Context) {}
 
     fn cancel(&self) {
-        #[cfg(all(windows, target_arch = "x86_64"))]
+        #[cfg(any(all(windows, target_arch = "x86_64"), target_os = "linux"))]
         if let Some(installing) = &self.installing {
             installing.progress.cancel();
         }

@@ -1,6 +1,6 @@
 //! A movie packed as only the part that is used (`file:trim_start`) sounds as it
 //! did before: the same samples at the same time, copied or encoded again.
-#![cfg(any(windows, target_os = "macos"))]
+#![cfg(any(windows, target_os = "macos", feature = "movie-tests"))]
 
 use std::path::Path;
 

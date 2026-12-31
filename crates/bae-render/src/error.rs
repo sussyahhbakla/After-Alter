@@ -167,6 +167,10 @@ pub enum RenderError {
         /// Frame width and height.
         size: [u32; 2],
     },
+    /// The movie cannot be written on this computer: why, and what to do about
+    /// it (English; the UI has it in the user's language).
+    #[error("{0}")]
+    NoEncoder(&'static str),
     /// The graphics driver made no pipeline of an effect's shader: the layer is
     /// drawn without the effect ([`crate::effect::effect_failed`]).
     #[error("{0}")]

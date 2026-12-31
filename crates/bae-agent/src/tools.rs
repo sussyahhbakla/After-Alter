@@ -291,7 +291,31 @@ pub fn input_schema(schema: &Json) -> Arc<serde_json::Map<String, Json>> {
         map.insert("type".into(), "object".into());
         map.insert("properties".into(), Json::Object(Default::default()));
     }
+    any_as_object(&mut map);
     Arc::new(map)
+}
+
+/// Writes "any value" for a property as `{}` instead of `true`. Both mean the
+/// same in JSON Schema, but some MCP clients take only objects there
+/// (`@modelcontextprotocol/sdk`) and refuse the whole list of tools.
+fn any_as_object(schema: &mut serde_json::Map<String, Json>) {
+    if let Some(Json::Object(properties)) = schema.get_mut("properties") {
+        for value in properties.values_mut() {
+            if *value == Json::Bool(true) {
+                *value = Json::Object(Default::default());
+            }
+        }
+    }
+    for value in schema.values_mut() {
+        match value {
+            Json::Object(nested) => any_as_object(nested),
+            Json::Array(schemas) => schemas
+                .iter_mut()
+                .filter_map(Json::as_object_mut)
+                .for_each(any_as_object),
+            _ => {}
+        }
+    }
 }
 
 fn schema_of<T: JsonSchema>(id: &'static str) -> Arc<serde_json::Map<String, Json>> {
@@ -598,6 +622,33 @@ mod tests {
         let mut r = CommandRegistry::with_builtins();
         crate::register_commands(&mut r);
         r
+    }
+
+    #[test]
+    fn every_property_is_described_by_an_object() {
+        fn look(name: &str, schema: &Json) {
+            match schema {
+                Json::Object(map) => {
+                    if let Some(Json::Object(properties)) = map.get("properties") {
+                        for (property, value) in properties {
+                            assert!(value.is_object(), "{name}: {property} is {value}");
+                        }
+                    }
+                    map.values().for_each(|v| look(name, v));
+                }
+                Json::Array(schemas) => schemas.iter().for_each(|v| look(name, v)),
+                _ => {}
+            }
+        }
+        let mut any = serde_json::json!({
+            "type": "object",
+            "properties": { "value": true, "list": { "items": { "properties": { "x": true } } } }
+        });
+        any_as_object(any.as_object_mut().unwrap());
+        look("made up", &any);
+        for tool in catalog(&registry(), Permission::AnyLayer) {
+            look(&tool.name, &Json::Object((*tool.input_schema).clone()));
+        }
     }
 
     #[test]

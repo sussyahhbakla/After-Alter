@@ -861,6 +861,16 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "The decoder is downloading. You can go on working.",
         "解码组件在后台下载，可以接着做别的。",
     ),
+    ("Installing the decoder component…", "正在安装解码组件…"),
+    (
+        "BAE downloads the LGPL build of FFmpeg 8.1 from BtbN on GitHub ({size} MB), checks it and imports again.",
+        "BAE 会从 GitHub 上的 BtbN 下载 FFmpeg 8.1 的 LGPL 版（{size} MB），校验后自动重新导入。",
+    ),
+    (
+        "Without a connection: download this file elsewhere, then choose it.",
+        "不能联网时：在别处下载这个文件，再选中它。",
+    ),
+    ("Choose downloaded file…", "选择下载好的文件…"),
     ("Retry", "重试"),
     ("Skip unavailable files", "跳过无法读取的文件"),
     ("Relink Assets", "批量重新链接素材"),

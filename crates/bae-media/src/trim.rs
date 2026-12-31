@@ -189,7 +189,7 @@ pub fn plan_trim(
 }
 
 /// The sound of a part of a movie, for the encoder that writes its frames again.
-#[cfg(any(windows, target_vendor = "apple"))]
+#[cfg(any(windows, target_vendor = "apple", target_os = "linux"))]
 pub(crate) struct PartSound {
     mix: crate::mix::AudioMix,
     settings: crate::export::AudioEncodeSettings,
@@ -200,7 +200,7 @@ pub(crate) struct PartSound {
     end: i64,
 }
 
-#[cfg(any(windows, target_vendor = "apple"))]
+#[cfg(any(windows, target_vendor = "apple", target_os = "linux"))]
 impl PartSound {
     /// How far the sound goes ahead of the picture: a writer that interleaves
     /// them takes no more frames before it has it.

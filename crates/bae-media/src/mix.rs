@@ -433,7 +433,7 @@ impl AudioMix {
     }
 
     /// The sound of the file at `path`, as a layer of it has it.
-    #[cfg(any(windows, target_vendor = "apple", test))]
+    #[cfg(any(windows, target_vendor = "apple", target_os = "linux", test))]
     pub(crate) fn of_file(path: PathBuf) -> Self {
         Self::of_footage(Footage {
             path,

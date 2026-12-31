@@ -104,6 +104,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "Reveal in Explorer when finished",
         "完成时在资源管理器中显示",
     ),
+    #[cfg(not(any(target_os = "macos", windows)))]
+    ("Show in folder when finished", "完成时在文件夹中显示"),
     ("Packaged with warnings:", "已打包，但有警告:"),
     (NOT_FOUND, "找不到、没有放进去的素材:"),
     (" and {n} more", " 等，另有 {n} 个"),
@@ -412,10 +414,12 @@ impl PackageProjectDialog {
             }
             super::no_history_note(ui);
             ui.add_space(6.0);
-            let reveal = if cfg!(windows) {
+            let reveal = if cfg!(target_os = "macos") {
+                "Reveal in Finder when finished"
+            } else if cfg!(windows) {
                 "Reveal in Explorer when finished"
             } else {
-                "Reveal in Finder when finished"
+                "Show in folder when finished"
             };
             bae_ui::widgets::checkbox(ui, &mut self.reveal, tr(reveal));
             ui.add_space(6.0);

@@ -157,7 +157,105 @@ mod system {
     }
 }
 
-#[cfg(not(any(target_os = "macos", windows)))]
+#[cfg(target_os = "linux")]
+mod system {
+    use std::process::{Child, Command, Stdio};
+
+    /// `systemd-inhibit` holds an idle and sleep lock while the `cat` it runs
+    /// waits for the end of its input, a pipe only BAE has the other end of. So
+    /// the lock goes with BAE, also where BAE crashed or was ended.
+    #[derive(Debug)]
+    pub struct Request(Child);
+
+    impl Request {
+        pub fn new(reason: &str) -> Option<Self> {
+            Self::with(Command::new("systemd-inhibit").args([
+                "--what=idle:sleep",
+                "--who=BAE",
+                &format!("--why={reason}"),
+                "--mode=block",
+                "cat",
+            ]))
+        }
+
+        fn with(command: &mut Command) -> Option<Self> {
+            command
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .ok()
+                .map(Self)
+        }
+    }
+
+    impl Drop for Request {
+        fn drop(&mut self) {
+            drop(self.0.stdin.take());
+            let _ = self.0.wait();
+        }
+    }
+
+    #[cfg(test)]
+    mod tests {
+        use super::*;
+        use std::io::{BufRead as _, BufReader};
+        use std::time::{Duration, Instant};
+
+        fn runs(pid: u32) -> bool {
+            // (One nobody waited for yet has ended as well.)
+            std::fs::read_to_string(format!("/proc/{pid}/stat")).is_ok_and(|s| !s.contains(") Z "))
+        }
+
+        #[test]
+        fn the_lock_ends_with_its_request() {
+            let request = Request::with(&mut Command::new("cat")).unwrap();
+            let pid = request.0.id();
+            assert!(runs(pid));
+            drop(request);
+            assert!(!runs(pid));
+        }
+
+        /// Stands for a BAE that is killed: run by the test below.
+        #[test]
+        #[ignore = "waits to be killed"]
+        fn holds_a_lock() {
+            let request = Request::with(&mut Command::new("cat")).unwrap();
+            println!("held by {}", request.0.id());
+            std::thread::sleep(Duration::from_secs(60));
+        }
+
+        #[test]
+        fn the_lock_ends_with_a_killed_program() {
+            let mut program = Command::new(std::env::current_exe().unwrap())
+                .args(["--ignored", "--nocapture", "holds_a_lock"])
+                .stdout(Stdio::piped())
+                .spawn()
+                .unwrap();
+            let said = BufReader::new(program.stdout.take().unwrap());
+            let holder: u32 = said
+                .lines()
+                .find_map(|l| l.ok()?.split_once("held by ")?.1.trim().parse().ok())
+                .expect("the program holds a lock");
+            assert!(runs(holder));
+            // SIGKILL: nothing of the program's runs after it.
+            program.kill().unwrap();
+            program.wait().unwrap();
+            let start = Instant::now();
+            while runs(holder) {
+                assert!(start.elapsed() < Duration::from_secs(10), "still held");
+                std::thread::sleep(Duration::from_millis(20));
+            }
+        }
+
+        #[test]
+        fn a_missing_program_is_said() {
+            assert!(Request::with(&mut Command::new("no-such-program-of-bae")).is_none());
+        }
+    }
+}
+
+#[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
 mod system {
     #[derive(Debug)]
     pub struct Request;

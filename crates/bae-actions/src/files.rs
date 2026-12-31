@@ -35,6 +35,27 @@ pub struct SaveRequest {
     pub file_name: String,
 }
 
+impl SaveRequest {
+    /// The chosen `path`, with the first of the offered extensions if it has none of them. The
+    /// panels of macOS and Windows add it themselves, a Linux desktop's and Android's do not.
+    #[must_use]
+    pub fn with_extension(&self, path: PathBuf) -> PathBuf {
+        let offered = || self.filters.iter().flat_map(|(_, extensions)| extensions);
+        let has = path.extension().and_then(|has| has.to_str());
+        let fits = |e: &String| e == "*" || has.is_some_and(|has| has.eq_ignore_ascii_case(e));
+        match offered().next() {
+            Some(first) if !offered().any(fits) => {
+                // (`Path::with_extension` would take the ".2" of "take 1.2" for one.)
+                let mut path = path.into_os_string();
+                path.push(".");
+                path.push(first);
+                path.into()
+            }
+            _ => path,
+        }
+    }
+}
+
 /// Files and footage options confirmed together in the import panel.
 pub struct ImportSelection {
     pub paths: Vec<PathBuf>,
@@ -140,5 +161,28 @@ impl SharedFilePicker {
 impl std::fmt::Debug for SharedFilePicker {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.write_str("SharedFilePicker")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_saved_file_has_one_of_the_offered_extensions() {
+        let named = |extensions: &[&str], name: &str| {
+            let filter = |e: &&str| (String::new(), vec![(*e).to_owned()]);
+            let request = SaveRequest {
+                filters: extensions.iter().map(filter).collect(),
+                ..Default::default()
+            };
+            request.with_extension(name.into())
+        };
+        let movies = ["mov", "mp4"];
+        assert_eq!(named(&movies, "film"), PathBuf::from("film.mov"));
+        assert_eq!(named(&movies, "take 1.2"), PathBuf::from("take 1.2.mov"));
+        assert_eq!(named(&movies, "film.MP4"), PathBuf::from("film.MP4"));
+        assert_eq!(named(&["*"], "film"), PathBuf::from("film"));
+        assert_eq!(named(&[], "film"), PathBuf::from("film"));
     }
 }

@@ -244,14 +244,14 @@ BAE_GROUPS = {
         },
     ),
     "startup_repair": (
-        'Item::Group("File Association", &['
+        'Item::Only(Os::WithAe, &Item::Group("File Association", &['
         'Item::Info("Opens After Effects Projects (.aep):", "<AepDefaultApp>"), '
         'Item::Row(&[Item::Button("startup_repair.aep_set_bae", "Set to BAE"), '
         'Item::Button("startup_repair.aep_restore_ae", "Restore to After Effects")]), '
         'Item::Only(Os::Windows, &Item::Info("Windows requires changing default apps in the '
         'system settings.", "")), '
         'Item::Only(Os::Windows, &Item::Info("In the page that opens, click .aep and choose an '
-        'app.", ""))])',
+        'app.", ""))]))',
         {
             "File Association": "文件关联",
             "Opens After Effects Projects (.aep):": "打开 After Effects 项目 (.aep) 的应用:",
@@ -449,7 +449,12 @@ def item(page, c):
         if cid == "reveal_preferences_in_explorer":
             tr("Reveal Preferences in Finder", "在访达中显示首选项")
             mac = f"Item::Button({s(bid)}, {s('Reveal Preferences in Finder')})"
-            return f"Item::Only(Os::Windows, &{b}), Item::Only(Os::Mac, &{mac})"
+            tr("Show Preferences in Folder", "在文件夹中显示首选项")
+            folder = f"Item::Button({s(bid)}, {s('Show Preferences in Folder')})"
+            return (
+                f"Item::Only(Os::Windows, &{b}), Item::Only(Os::Mac, &{mac}), "
+                f"Item::Only(Os::WithoutAe, &{folder})"
+            )
         return b
     if t == "readonly_text":
         value = str(c.get("default", ""))

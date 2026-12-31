@@ -18,11 +18,13 @@ pub fn folders(home: &Path, app_data: Option<&Path>) -> Vec<PathBuf> {
         ];
         out.extend(app_data.map(|d| d.join(r"Adobe\CEP\extensions")));
         out
-    } else {
+    } else if cfg!(target_os = "macos") {
         vec![
             PathBuf::from("/Library/Application Support/Adobe/CEP/extensions"),
             home.join("Library/Application Support/Adobe/CEP/extensions"),
         ]
+    } else {
+        Vec::new()
     }
 }
 

@@ -1,5 +1,5 @@
 //! The same encoded frame must be presented in display coordinates on both paths.
-#![cfg(any(windows, target_vendor = "apple"))]
+#![cfg(any(windows, target_vendor = "apple", feature = "movie-tests"))]
 mod common;
 
 use bae_media::{CpuFrame, FrameRequest, MediaFormats, MediaGpu, OpenOptions};

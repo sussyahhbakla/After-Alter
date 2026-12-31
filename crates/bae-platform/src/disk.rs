@@ -146,7 +146,42 @@ pub fn on_network_volume(path: &Path) -> bool {
             _ => false,
         }
     }
-    #[cfg(not(any(target_os = "macos", windows)))]
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::ffi::OsStrExt;
+        let Ok(c) = std::ffi::CString::new(path.as_os_str().as_bytes()) else {
+            return false;
+        };
+        // SAFETY: a zeroed statfs is a valid out parameter; `c` outlives the call.
+        let mut fs: libc::statfs = unsafe { std::mem::zeroed() };
+        // SAFETY: `c` is a NUL-terminated path, `fs` a valid buffer.
+        if unsafe { libc::statfs(c.as_ptr(), &mut fs) } != 0 {
+            return false;
+        }
+        // Linux <linux/magic.h> constants for common network/remote filesystems.
+        const NFS_SUPER_MAGIC: i64 = 0x6969;
+        const SMB_SUPER_MAGIC: i64 = 0x517b;
+        const SMB2_SUPER_MAGIC: i64 = 0xfe53_4d42;
+        const CIFS_SUPER_MAGIC: i64 = 0xff53_4d42;
+        const FUSE_SUPER_MAGIC: i64 = 0x6573_5546;
+        const V9FS_MAGIC: i64 = 0x0102_1997;
+        const AFS_SUPER_MAGIC: i64 = 0x5346_414f;
+        const CEPH_SUPER_MAGIC: i64 = 0x00c3_6400;
+        #[allow(clippy::unnecessary_cast)]
+        let magic = fs.f_type as i64;
+        matches!(
+            magic,
+            NFS_SUPER_MAGIC
+                | SMB_SUPER_MAGIC
+                | SMB2_SUPER_MAGIC
+                | CIFS_SUPER_MAGIC
+                | FUSE_SUPER_MAGIC
+                | V9FS_MAGIC
+                | AFS_SUPER_MAGIC
+                | CEPH_SUPER_MAGIC
+        )
+    }
+    #[cfg(not(any(target_os = "macos", windows, target_os = "linux")))]
     {
         let _ = path;
         false

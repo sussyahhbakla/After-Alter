@@ -85,8 +85,10 @@ const SOLID_ICON: &[crate::context_menu::Entry] = {
         Off("License..."),
         Off(if cfg!(target_os = "macos") {
             "Reveal in Finder"
-        } else {
+        } else if cfg!(windows) {
             "Reveal in Explorer"
+        } else {
+            "Show in Folder"
         }),
         Off("Reveal in Bridge"),
         Sub("Reveal in Composition", &[]),
@@ -1046,8 +1048,10 @@ mod tests {
             (
                 if cfg!(target_os = "macos") {
                     "在 Finder 中显示"
-                } else {
+                } else if cfg!(windows) {
                     "在资源管理器中显示"
+                } else {
+                    "在文件夹中显示"
                 },
                 false,
             ),

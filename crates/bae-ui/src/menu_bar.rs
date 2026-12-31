@@ -418,8 +418,10 @@ impl Drawn<'_> {
             self.lines(ui, lines, level, size);
             return;
         }
+        // (A popup has 400 points for what scrolls in it, if nothing else is said.)
         ScrollArea::vertical()
             .max_height(room)
+            .min_scrolled_height(room)
             .show(ui, |ui| self.lines(ui, lines, level, size));
     }
 
@@ -817,6 +819,17 @@ mod tests {
         assert!(first.y > 0.0 && first.y < 400.0, "{first:?}");
         assert_eq!(w.click(first).as_deref(), Some("0.0"));
         assert!(!w.bar.is_open());
+    }
+
+    #[test]
+    fn a_menu_that_scrolls_takes_all_the_room() {
+        let mut w = Window::new(600.0);
+        w.size.y = 900.0;
+        w.click(w.place("File"));
+        w.point(w.place("More"));
+        w.frame(Vec::new());
+        let menu = w.bar.submenus[0];
+        assert!(menu.height() > 850.0 && menu.bottom() <= 900.0, "{menu:?}");
     }
 
     #[test]

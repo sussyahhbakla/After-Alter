@@ -22,7 +22,7 @@
 //! case come the decoder setups the platform reported (Windows: transforms,
 //! and whether frames were decoded on the GPU).
 
-#![cfg(any(target_vendor = "apple", windows))]
+#![cfg(any(target_vendor = "apple", windows, feature = "movie-tests"))]
 
 mod common;
 

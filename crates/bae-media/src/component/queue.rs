@@ -1,7 +1,7 @@
 //! One persistent decoder per active playhead. Queue decoder-owned images,
 //! not RGB copies. A seek invalidates both the queue and the in-flight read.
 use super::reader::{Image, Reader};
-use crate::{FrameRate, MediaError, library::READ_AHEAD_SKIP};
+use crate::{FrameRate, MediaError, VideoInfo, library::READ_AHEAD_SKIP};
 use parking_lot::{Condvar, Mutex};
 use std::{
     collections::VecDeque,
@@ -65,6 +65,9 @@ struct Decoder {
     /// The frame after the one that was asked for last: only that is read on to.
     next: Option<i64>,
     rate: FrameRate,
+    /// Pictures are counted from here on: how much longer the first one is shown (writers put
+    /// the sound encoder's delay there), in seconds.
+    wait: f64,
     /// Some frames have no picture or several (recorded screens, telephones): the second one of
     /// a frame is looked for.
     uneven: bool,
@@ -81,7 +84,7 @@ struct Decoder {
 }
 impl Decoder {
     /// Rates as the file has them: its pictures by its length, and the one that fits them all.
-    fn new(reader: Reader, rate: FrameRate) -> Self {
+    fn new(reader: Reader, rate: FrameRate, wait: f64) -> Self {
         let stream = reader.stream();
         let even = |of: f64| (rate.as_f64() / of - 1.0).abs() < 1e-3;
         Self {
@@ -89,6 +92,7 @@ impl Decoder {
             reader,
             next: Some(0),
             rate,
+            wait,
             last: None,
             ahead: None,
             ended: false,
@@ -116,7 +120,8 @@ impl Decoder {
         loop {
             let from = (index - back).max(0);
             (self.last, self.ahead, self.ended) = (None, None, false);
-            self.reader.seek(from as f64 * self.frame_seconds())?;
+            self.reader
+                .seek(from as f64 * self.frame_seconds() + self.wait)?;
             let decoded = self.read_on(index)?;
             if self.last.is_some() || from == 0 {
                 return Ok(decoded);
@@ -137,7 +142,10 @@ impl Decoder {
                 break;
             }
             decoded = true;
-            let seconds = self.reader.seconds();
+            let seconds = self.reader.seconds().map(|at| match at >= 0.0 {
+                true => (at - self.wait).max(0.0),
+                false => at,
+            });
             #[cfg(test)]
             let seconds = seconds.filter(|_| !self.timeless);
             let frame = match seconds {
@@ -163,7 +171,7 @@ impl Decoder {
     fn in_software(&mut self, index: i64) -> Result<Image, MediaError> {
         let path = &self.reader.path;
         let reader = Reader::open(path, 0, false, self.reader.cancel.clone())?;
-        *self = Self::new(reader, self.rate);
+        *self = Self::new(reader, self.rate, self.wait);
         self.advance(index).map(|(image, _)| image)
     }
     fn read(&mut self, index: i64) -> Result<Image, MediaError> {
@@ -221,9 +229,9 @@ impl Decoder {
 }
 
 impl Queue {
-    pub fn new(reader: Reader, rate: FrameRate, count: Option<u64>) -> Self {
+    pub fn new(reader: Reader, video: &VideoInfo, wait: f64) -> Self {
         let cancel = reader.cancel.clone();
-        let decoder = Decoder::new(reader, rate);
+        let decoder = Decoder::new(reader, video.frame_rate.unwrap(), wait);
         Self {
             shared: Arc::new(Shared {
                 state: Mutex::new(State {
@@ -239,7 +247,7 @@ impl Queue {
             }),
             worker: None,
             decoder: Some(decoder),
-            count,
+            count: video.frame_count,
         }
     }
     pub fn cancel(&self) -> Arc<AtomicBool> {

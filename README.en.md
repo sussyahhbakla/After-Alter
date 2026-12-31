@@ -236,7 +236,7 @@ On Windows, if you see "Windows protected your PC", click More info, then Run an
 - Some CC effects match AE only when AE is installed, because BAE then renders them with AE's own plug-ins. Without AE, BAE's own versions look noticeably different.
 - `wiggle()` and `random()` move by the same amount and at the same pace as in AE, but the exact value on a given frame differs.
 - Floating panels on Windows are still drawn inside the main window.
-- No Intel Mac or Linux builds yet.
+- No Intel Mac build yet. The Linux build (x64) is new: no After Effects plug-ins and extension panels, the first import of a video downloads a decoder of about 49 MB, and exporting MP4 and ProRes needs FFmpeg installed.
 
 ## Reporting a problem
 

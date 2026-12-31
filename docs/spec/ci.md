@@ -11,6 +11,7 @@
 | `package / macOS arm64`、`package / Windows x64` | `.github/workflows/ci.yml` | 手动运行并选择 `packages_only`，或推送 `v*` 标签（标签打在全量通过的提交上，不再跑一遍测试）。生成 DMG 与 Windows ZIP |
 | `window / paste_keys`、`window / press_keys`、`window / use_mouse` | `.github/workflows/ci.yml` | 出安装包的那两种运行，安装包编好以后。拿包里的 `bae.exe` 开真窗口，真的按键、真的用鼠标（`tools/windows/README.md`）：粘贴，最常用的 25 个快捷键，最常用的 23 件鼠标操作。三台机器同时跑，约 10 分钟 |
 | `window-full / us`、`window-full / pinyin` | `.github/workflows/window-full.yml` | 只有手动运行，大版本前跑一次。填出安装包那次运行的编号，按全部快捷键：美式键盘在时间轴和合成面板各一遍，微软拼音开着一遍，约 40 分钟 |
+| `linux / package / Linux x64`、`linux / start / ubuntu-…` | `.github/workflows/linux.yml` | 出安装包的那两种运行里，和 Windows、macOS 的包一起。PR 只有改到 Linux 自己的文件时才单独跑（文件清单在 `linux.yml` 开头），不是合并的条件。包在最老的 Ubuntu 上编，再到三个版本的 Ubuntu 上照用户的做法安装、开窗口、开菜单、退出（`tools/linux/start_check.sh`） |
 
 - 快检查每次都会出结论：没有改到任何 crate 的 PR（纯文档等）也会跑这个 job，只是跳过编译，结论是 success，不会是 skipped。
 - 合并脚本以 PR 当前 head 的最新快检查为准，只有 success 才进入合并队列。新推送或 update-branch 会触发新的快检查，取代上一次运行。
@@ -45,27 +46,11 @@ macOS 上测试步骤失败时，另把测试开始后系统写下的崩溃报�
 Windows 和 macOS 的机器少，排队久。改完先在 `ubuntu-latest` 上跑一遍，过了再占它们：
 
 ```
-sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev libgtk-3-dev libxdo-dev libfontconfig1-dev
-cargo clippy --workspace --exclude bae --exclude bae-shell --exclude bae-aex-runner --all-targets --locked -- -D warnings
+sudo apt-get update && sudo apt-get install -y libasound2-dev libudev-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev
+cargo clippy --workspace --exclude bae-aex-runner --all-targets --locked -- -D warnings
 ```
 
-`bae`、`bae-shell`（用到 `wry`、`rfd`）和 `bae-aex-runner` 只能在 Windows 和 macOS 上编译，上面这句查不到它们，也查不到 `#[cfg(windows)]`、`#[cfg(target_os = "macos")]` 里的代码；用下面的办法查。只在这两个系统上用到的函数要加条件编译，不然 Linux 上会报没用到。
-
-### 只给 Windows、macOS 的代码，也能在 Linux 上查
-
-clippy 只查不链接，所以换个目标就行，不需要苹果的开发包，也不需要 Windows 的。有些依赖的编译脚本要编 C 或 Objective-C，让它们用 `tools/ci/no_cc.sh`：它什么都不编，只生成空的输出文件。
-
-```
-rustup target add aarch64-apple-darwin x86_64-pc-windows-msvc
-for t in aarch64_apple_darwin x86_64_pc_windows_msvc; do for v in CC CXX AR RANLIB; do export "${v}_$t=$PWD/tools/ci/no_cc.sh"; done; done
-mkdir -p /tmp/no-sdk; export SDKROOT=/tmp/no-sdk MACOSX_DEPLOYMENT_TARGET=11.0
-cargo clippy --keep-going --locked --target aarch64-apple-darwin -p bae-shell --all-targets --no-deps -- -D warnings
-cargo clippy --keep-going --locked --target x86_64-pc-windows-msvc -p bae-shell --all-targets --no-deps -- -D warnings
-```
-
-- 能查出：类型、调用、借用、条件编译和 clippy 的全部规则，测试代码也在内。
-- 查不出：链接错误、系统里有没有那个函数、运行起来对不对。测试跑不了，画面和鼠标要在真机上看。
-- 改了好几个 crate 时把它们都写上（`-p`）。去掉 `-D warnings` 先跑一遍，能一次列出所有问题：带着它时，前一个 crate 有一句警告就停，后面的都查不到。
+`bae-aex-runner` 只能在 Windows 和 macOS 上编译，它的 clippy 仍在那边查；`#[cfg(windows)]`、`#[cfg(target_os = "macos")]` 里的代码也一样。只在这两个系统上用到的函数要加条件编译，不然 Linux 上会报没用到。
 
 ## 改 CI 的规矩
 

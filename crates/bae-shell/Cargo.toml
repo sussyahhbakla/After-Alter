@@ -60,7 +60,6 @@ half.workspace = true
 png.workspace = true
 # accesskit: VoiceOver / Narrator / UI Automation see the labelled widgets (issue #116).
 egui-winit = { workspace = true, features = ["accesskit"] }
-muda.workspace = true
 # After Effects' workspace files (already in the tree via bae-cep).
 roxmltree = "0.21.2"
 serde.workspace = true
@@ -74,9 +73,16 @@ winit.workspace = true
 bae-anim.workspace = true
 
 [target.'cfg(any(target_os = "macos", windows))'.dependencies]
+# The system's menus; elsewhere the menu bar is drawn in the window.
+muda.workspace = true
 rfd.workspace = true
 # CEP panels (`shell::cep_views`): the system WebView, no bundled browser.
 wry.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+# Native file dialogs through xdg-desktop-portal (no GTK dependency; zbus/wayland
+# are already in the tree through accesskit_unix and winit).
+rfd = { workspace = true, features = ["xdg-portal", "wayland"] }
 
 # Save As on Windows drives IFileSaveDialog itself (`shell::win_save`, issue #126).
 # Same 0.62 line wgpu-hal already links; only the shell dialog bindings are added.

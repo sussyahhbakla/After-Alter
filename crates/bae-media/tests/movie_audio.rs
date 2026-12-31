@@ -1,5 +1,5 @@
 //! Exercise the native muxer and reopen its AAC track with the normal source decoder.
-#![cfg(any(windows, target_os = "macos"))]
+#![cfg(any(windows, target_os = "macos", feature = "movie-tests"))]
 use bae_media::audio::time_to_sample;
 use bae_media::export::AudioEncodeSettings;
 use bae_media::{
@@ -17,7 +17,7 @@ fn movie_has_decodable_audio_aligned_with_ntsc_frames() {
     let dir = tempfile::tempdir().unwrap();
     #[cfg(windows)]
     let tracks = [("mp4", "aac")];
-    #[cfg(target_os = "macos")]
+    #[cfg(not(windows))]
     let tracks = [("mp4", "aac"), ("mov", "aac"), ("mov", "pcm_s24le")];
     for (ext, codec) in tracks {
         let path = dir.path().join(format!("audio.{ext}"));

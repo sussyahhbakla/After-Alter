@@ -7,6 +7,8 @@
 //! macOS: a release has no table of where its functions begin (0.09 MiB). Debuggers use it for a
 //! program without symbols; BAE's crash records are offsets, whose names and lines come from the
 //! dSYM kept beside each release (`tools/crash/symbolize.py`), with the table or without.
+//!
+//! Linux: functions with the same code are linked once, as Windows' linker does by itself.
 
 use std::path::PathBuf;
 use std::{env, fs};
@@ -38,6 +40,12 @@ fn main() {
         append_version(&mut resources, major, minor, patch);
         fs::write(&output, resources).expect("write application resources");
         println!("cargo:rustc-link-arg-bins={}", output.display());
+    }
+    // (Only x86-64 has a linker by default that can: rustc's own, LLD.)
+    let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
+    let release = env::var("PROFILE").is_ok_and(|profile| profile == "release");
+    if target_os == "linux" && target_arch == "x86_64" && release {
+        println!("cargo:rustc-link-arg-bins=-Wl,--icf=all");
     }
 }
 

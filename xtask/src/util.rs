@@ -123,18 +123,14 @@ impl Workspace {
         cmd
     }
 
-    /// `cargo build --release -p bae --locked [--target <triple>]`.
+    /// `cargo build --release -p bae --locked [--target <triple>]`
+    /// (plus `bae-aex-runner` on macOS and Windows).
     pub fn build_release_app(&self, target: &Target) -> Result<()> {
         let mut cmd = self.cargo();
-        cmd.args([
-            "build",
-            "--release",
-            "--locked",
-            "-p",
-            APP_PACKAGE,
-            "-p",
-            AEX_RUNNER_BIN,
-        ]);
+        cmd.args(["build", "--release", "--locked", "-p", APP_PACKAGE]);
+        if !target.is_linux() {
+            cmd.args(["-p", AEX_RUNNER_BIN]);
+        }
         target.add_arg(&mut cmd);
         if let Some(config) = self.short_paths(target)? {
             cmd.args(["--config", &config]);
@@ -244,6 +240,10 @@ impl Target {
 
     pub fn is_macos(&self) -> bool {
         self.triple.contains("-apple-darwin")
+    }
+
+    pub fn is_linux(&self) -> bool {
+        self.triple.contains("-linux")
     }
 
     /// First component of the triple (`aarch64`, `x86_64`).

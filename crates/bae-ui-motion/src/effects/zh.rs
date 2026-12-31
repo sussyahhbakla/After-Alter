@@ -90,6 +90,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ("Alphabetical", "按字母顺序"),
     ("Explorer Folders", "资源管理器文件夹"),
     ("Finder Folders", "查找程序文件夹"),
+    #[cfg(not(any(target_os = "macos", windows)))]
+    ("Folders", "文件夹"),
     ("Category", "类别"),
     ("Version", "版本"),
     ("Effect Manager", "效果管理器"),

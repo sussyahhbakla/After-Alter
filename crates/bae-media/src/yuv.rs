@@ -413,8 +413,8 @@ pub(crate) fn to_rgba_half(
 /// 10-bit 4:2:0 (P010, [`YuvLayout`] with `bits` 10) of an opaque
 /// `Rgba16Float` frame: limited range YCbCr with `color`'s matrix (by the
 /// frame's size when untagged), each chroma sample the mean of its 2 × 2
-/// pixels. What Windows' encoders take for HEVC Main 10.
-#[cfg_attr(not(windows), allow(dead_code))] // Windows encoding; tested everywhere
+/// pixels. What Windows' and Linux' encoders take for HEVC Main 10.
+#[cfg_attr(not(any(windows, target_os = "linux")), allow(dead_code))] // tested everywhere
 pub(crate) fn p010_from_rgba_half(frame: &crate::CpuFrame, color: &ColorInfo) -> Vec<u8> {
     debug_assert_eq!(frame.format, PixelFormat::Rgba16Float);
     let (w, h) = (frame.width as usize, frame.height as usize);
@@ -491,7 +491,10 @@ pub(crate) fn p010_from_rgba_half(frame: &crate::CpuFrame, color: &ColorInfo) ->
 }
 
 /// Where [`nv12_from_bgra`] writes: two planes and their row strides.
-#[cfg_attr(not(target_vendor = "apple"), allow(dead_code))]
+#[cfg_attr(
+    not(any(target_vendor = "apple", target_os = "linux")),
+    allow(dead_code)
+)]
 pub(crate) struct Nv12<'a> {
     pub luma: &'a mut [u8],
     pub luma_stride: usize,
@@ -505,7 +508,10 @@ pub(crate) struct Nv12<'a> {
 /// which leaves the movie about half a level darker. Chroma is sited as
 /// decoders assume it, at the left pixel of each pair and between the two
 /// rows. `width` and `height` are even. Large frames take a few threads.
-#[cfg_attr(not(target_vendor = "apple"), allow(dead_code))]
+#[cfg_attr(
+    not(any(target_vendor = "apple", target_os = "linux")),
+    allow(dead_code)
+)]
 pub(crate) fn nv12_from_bgra(
     bytes: &[u8],
     stride: usize,
@@ -562,14 +568,20 @@ pub(crate) fn nv12_from_bgra(
 }
 
 /// B, G, R weights of [`nv12_from_bgra`], in 1/65536 of a code.
-#[cfg_attr(not(target_vendor = "apple"), allow(dead_code))]
+#[cfg_attr(
+    not(any(target_vendor = "apple", target_os = "linux")),
+    allow(dead_code)
+)]
 struct NvWeights {
     y: [i32; 3],
     cb: [i32; 3],
     cr: [i32; 3],
 }
 
-#[cfg_attr(not(target_vendor = "apple"), allow(dead_code))]
+#[cfg_attr(
+    not(any(target_vendor = "apple", target_os = "linux")),
+    allow(dead_code)
+)]
 impl NvWeights {
     fn new((kr, kb): (f32, f32)) -> Self {
         let (kr, kb) = (f64::from(kr), f64::from(kb));

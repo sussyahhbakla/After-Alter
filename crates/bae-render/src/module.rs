@@ -663,13 +663,12 @@ fn run(
             format.name()
         );
     }
-    // (Linux has no system encoder.)
     if matches!(
         format,
         ExportFormat::QuickTimeH264 | ExportFormat::QuickTimeHevc
-    ) && !cfg!(any(windows, target_os = "macos"))
+    ) && !cfg!(any(windows, target_os = "macos", target_os = "linux"))
     {
-        anyhow::bail!("{} export needs macOS or Windows", format.name());
+        anyhow::bail!("{} export needs macOS, Windows or Linux", format.name());
     }
     let out_pattern = m.get_one::<PathBuf>("out").cloned().unwrap_or_else(|| {
         PathBuf::from(if sequence && format.is_image() {

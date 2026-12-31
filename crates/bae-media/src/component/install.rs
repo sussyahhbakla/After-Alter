@@ -1,25 +1,48 @@
-//! Windows component installation is opt-in. Verify the entire archive before
+//! Component installation is opt-in. Verify the entire archive before
 //! parsing it, stage only the four shared libraries and legal notice,
 //! then publish the directory in one rename.
 use super::download::{self, Progress};
 use sha2::{Digest, Sha256};
 use std::{
     fs,
-    io::{self, Read, Write},
+    io::{self, Read},
     path::Path,
     time::Duration,
 };
 
-// BtbN's retained 2026-11-30 Windows x64 shared LGPL release, FFmpeg 8.1.3.
+// BtbN's retained 2026-11-30 shared LGPL release, FFmpeg 8.1.3.
 // Pin the asset itself, never the rotating "latest" build.
 // (Not over GitHub's API: that answers an address 60 times an hour, and going on after a
 // broken line is a request.)
-const URL: &str = concat!(
-    "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/",
-    "autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-win64-lgpl-shared-8.1.zip",
-);
-const LENGTH: u64 = 81_589_449;
-const DIGEST: &str = "ee25bbe9f737686b2184ff119cada3f3db3371e73d9a5839c63feaee84537d4e";
+macro_rules! release {
+    ($file:literal) => {
+        concat!(
+            "https://github.com/FFmpeg-Builds/FFmpeg-Builds/releases/download/",
+            "autobuild-2026-11-30-12-45/ffmpeg-n8.1.3-1018-g945159fc5b-",
+            $file,
+        )
+    };
+}
+#[cfg(windows)]
+mod archive {
+    pub const URL: &str = release!("win64-lgpl-shared-8.1.zip");
+    pub const LENGTH: u64 = 81_589_449;
+    pub const DIGEST: &str = "ee25bbe9f737686b2184ff119cada3f3db3371e73d9a5839c63feaee84537d4e";
+}
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+mod archive {
+    pub const URL: &str = release!("linux64-lgpl-shared-8.1.tar.xz");
+    pub const LENGTH: u64 = 48_784_172;
+    pub const DIGEST: &str = "179ac9ed630bb93420b17fd21a4c790cf32e10e6a171ea40decff096d103f727";
+}
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+mod archive {
+    pub const URL: &str = release!("linuxarm64-lgpl-shared-8.1.tar.xz");
+    pub const LENGTH: u64 = 42_190_804;
+    pub const DIGEST: &str = "beee96a1bfa055d68367d582e1d260b81c74ae3b9cdc2685d97f47df89e50cc9";
+}
+use archive::{DIGEST, LENGTH, URL};
+#[cfg(windows)]
 const FILES: &[&str] = &[
     "bin/avcodec-62.dll",
     "bin/avutil-60.dll",
@@ -53,7 +76,9 @@ fn verify(path: &Path) -> io::Result<()> {
     Ok(())
 }
 
+#[cfg(windows)]
 fn unpack(path: &Path, output: &Path) -> io::Result<()> {
+    use std::io::Write as _;
     verify(path)?;
     let archive = bae_model::project::open_zip(fs::File::open(path)?);
     let mut archive = archive.map_err(io::Error::other)?;
@@ -73,6 +98,28 @@ fn unpack(path: &Path, output: &Path) -> io::Result<()> {
     Ok(())
 }
 
+/// The system's `tar` reads the `.tar.xz`. (`lib…so.62` is a link to the file
+/// with the whole version in its name: both come along.)
+#[cfg(target_os = "linux")]
+fn unpack(path: &Path, output: &Path) -> io::Result<()> {
+    verify(path)?;
+    fs::create_dir_all(output)?;
+    let status = std::process::Command::new("tar")
+        .arg("-xJf")
+        .arg(path)
+        .arg("-C")
+        .arg(output)
+        .args(["--strip-components=1", "--no-same-owner", "--wildcards"])
+        .args(["*/lib/libavutil.so.60*", "*/lib/libswresample.so.6*"])
+        .args(["*/lib/libavcodec.so.62*", "*/lib/libavformat.so.62*"])
+        .arg("*/LICENSE.txt")
+        .status()?;
+    match status.success() {
+        true => Ok(()),
+        false => Err(io::Error::other("Cannot unpack the decoder archive")),
+    }
+}
+
 /// The size of the download.
 pub const DOWNLOAD: u64 = LENGTH;
 
@@ -90,7 +137,7 @@ pub fn install(progress: &Progress) -> io::Result<()> {
         super::directory().ok_or_else(|| io::Error::other("Missing component directory"))?;
     let parent = output.parent().unwrap();
     fs::create_dir_all(parent)?;
-    let archive = parent.join(format!("ffmpeg-{}.zip.part", &DIGEST[..12]));
+    let archive = parent.join(format!("ffmpeg-{}.part", &DIGEST[..12]));
     // One download at a time writes that file: another import's, or another BAE's, waits.
     let one = fs::File::create(parent.join("download.lock"))?;
     while let Err(error) = one.try_lock() {
@@ -138,5 +185,11 @@ mod tests {
         let output = temp.path().join("ffmpeg");
         assert!(unpack(&file, &output).is_err());
         assert!(!output.exists());
+    }
+    #[test]
+    #[ignore = "downloads the component into BAE_HOME"]
+    fn the_component_is_downloaded_and_loads() {
+        install(&Progress::default()).unwrap();
+        assert!(super::super::installed());
     }
 }

@@ -3,6 +3,8 @@
 //! panel only claims its area; the shell (`shell::cep_views`) shows the
 //! extension's page there in the system WebView and answers the page.
 
+#![cfg_attr(not(any(target_os = "macos", windows)), allow(dead_code))]
+
 use bae_model::ColdSort as _;
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;

@@ -752,6 +752,28 @@ mod platform {
     }
 }
 
+/// From here on the process ends without the C library's clean-up. The graphics
+/// driver takes itself down in it, under threads that still make pipelines: that
+/// is a segmentation fault in NVIDIA's (#2675), and waiting for the threads would
+/// hold up quitting. BAE leaves nothing to the clean-up.
+#[cfg(all(target_os = "linux", target_env = "gnu"))]
+pub fn end_without_clean_up() {
+    use std::ffi::{c_int, c_void};
+    unsafe extern "C" {
+        /// glibc: `function` is called with the exit status, the last one first.
+        fn on_exit(
+            function: unsafe extern "C" fn(c_int, *mut c_void),
+            argument: *mut c_void,
+        ) -> c_int;
+    }
+    unsafe extern "C" fn end(status: c_int, _: *mut c_void) {
+        // SAFETY: ends the process.
+        unsafe { libc::_exit(status) }
+    }
+    // SAFETY: `end` fits what glibc calls and needs no argument.
+    unsafe { on_exit(end, std::ptr::null_mut()) };
+}
+
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;

@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+  <mime-type type="application/x-bae-project">
+    <comment>BAE project</comment>
+    <comment xml:lang="zh_CN">BAE 项目</comment>
+    <sub-class-of type="application/zip"/>
+    <icon name="bae"/>
+    <glob pattern="*.bae"/>
+  </mime-type>
+  <mime-type type="application/x-bae-package">
+    <comment>BAE project package</comment>
+    <comment xml:lang="zh_CN">BAE 项目包</comment>
+    <sub-class-of type="application/zip"/>
+    <icon name="bae"/>
+    <glob pattern="*.baez"/>
+  </mime-type>
+  <mime-type type="application/x-after-effects-project">
+    <comment>After Effects project</comment>
+    <comment xml:lang="zh_CN">After Effects 项目</comment>
+    <glob pattern="*.aep"/>
+  </mime-type>
+</mime-info>

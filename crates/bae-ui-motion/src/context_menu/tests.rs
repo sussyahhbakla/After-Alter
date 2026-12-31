@@ -369,7 +369,7 @@ fn system_menu_lines_are_the_drawn_ones() {
             if s.starts_with("Layer Styles > ") {
                 *s = "Layer Styles".into();
             }
-            if s == "Reveal Project in Finder" || s == "Reveal Project in Explorer" {
+            if s == "Reveal Project in Finder" || s == super::reveal_project_title() {
                 *s = "Reveal Project".into();
             }
         }

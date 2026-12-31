@@ -37,10 +37,12 @@ fn releases() -> Vec<String> {
 impl Product {
     /// BAE with its window, as `version`.
     pub fn bae(version: &str) -> Self {
-        let package = match cfg!(windows) {
-            true => format!("BAE-{{version}}-{}-windows.zip", std::env::consts::ARCH),
-            false => format!("BAE-{{version}}-{}-macos.dmg", std::env::consts::ARCH),
+        let system = match std::env::consts::OS {
+            "windows" => "windows.zip",
+            "macos" => "macos.dmg",
+            _ => "linux.tar.gz",
         };
+        let package = format!("BAE-{{version}}-{}-{system}", std::env::consts::ARCH);
         Product {
             name: "BAE".into(),
             version: Version::parse(version).unwrap_or(Version(0, 0, 0)),

@@ -54,6 +54,8 @@ pub(crate) fn unpack(
             unpack::zip(package, &place.fresh(), product.inside.as_deref(), u64::MAX).map_err(of)?
         }
         Some("dmg") => from_image(package, place).map_err(of)?,
+        // `….tar.gz`: Linux, which has the program for it.
+        Some("gz") => from_tar(package, &place.fresh()).map_err(of)?,
         _ => return Err(Problem::NoPackage),
     }
     let root = place.new_root();
@@ -107,6 +109,20 @@ pub(crate) fn unpack(
         why: None,
     };
     place.set_state(&state).map_err(of)
+}
+
+/// Everything is in one folder in the package.
+fn from_tar(package: &Path, to: &Path) -> io::Result<()> {
+    let done = Command::new("tar")
+        .args(["--strip-components=1", "--no-same-owner", "-xzf"])
+        .arg(package)
+        .arg("-C")
+        .arg(to)
+        .output()?;
+    match done.status.success() {
+        true => Ok(()),
+        false => Err(io::Error::other(String::from_utf8_lossy(&done.stderr))),
+    }
 }
 
 /// Whether the new program starts on this computer and is the version it should be.

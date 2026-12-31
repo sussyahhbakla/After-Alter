@@ -4,6 +4,11 @@
 //! mono with parametric stereo), AAC with more than two channels or in another
 //! profile, and whatever else the system plays.
 
+#![cfg_attr(
+    not(any(target_vendor = "apple", windows)),
+    allow(dead_code, clippy::needless_pass_by_ref_mut)
+)]
+
 use std::path::Path;
 
 #[cfg(target_vendor = "apple")]

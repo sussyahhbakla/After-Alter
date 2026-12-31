@@ -54,7 +54,7 @@
 
 ### 4. 跨平台与工程交接
 
-- 首发 Windows（x64）和 macOS（Apple Silicon 优先，兼容 Intel）。
+- 首发 Windows（x64）和 macOS（Apple Silicon 优先，兼容 Intel）。Linux（x64）有安装包，由外部贡献者起头（用户 2026-12-27 定：“如果有人做了兼容就合并进来打包就行”）；Windows 和 macOS 不为它让步。
 - Android 和 iOS 以后再做，现在不做；但核心模块不能写死桌面假设（见架构文档）。
 - 支持与 AE / Ai 工程互转：能导入 AE 工程和 Ai 文件，也能导回去，交给只用 AE/Ai 的人。
 

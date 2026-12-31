@@ -42,6 +42,11 @@ max_mib = 42.0
 [app.targets."x86_64-pc-windows-msvc"]
 max_mib = 51.0
 
+# Linux ELF links Vulkan/SPIR-V, X11+Wayland and AT-SPI/zbus (58.19 MiB stripped;
+# 26.58 MiB as tar.gz).
+[app.targets."x86_64-unknown-linux-gnu"]
+max_mib = 60.0
+
 # 解压后的应用包：macOS 的 BAE.app，Windows 的程序及依赖目录。
 # Windows 从 40 调到 52 MiB（2026-11-23）：要装得下 50 MiB 的 bae.exe，另留 2 MiB 给其他文件
 # （0.0.1 时只多 0.02 MiB）。macOS 从 40 调到 42 MiB（2026-12-22）：装得下 40 MiB 的程序，另留 2 MiB；
@@ -57,6 +62,9 @@ max_mib = 44.0
 
 [app-bundle.targets."x86_64-pc-windows-msvc"]
 max_mib = 53.0
+
+[app-bundle.targets."x86_64-unknown-linux-gnu"]
+max_mib = 62.0
 
 # 压缩后的安装包。目前用 dist 产出的 zip 计量，以后换成 dmg / 安装器。
 # 检查方：cargo xtask dist（目前只报告）

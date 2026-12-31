@@ -2878,6 +2878,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("Reveal Project in Finder", "在 Finder 中显示项目"),
     ("Reveal Project in Explorer", "在资源管理器中显示项目"),
+    #[cfg(not(any(target_os = "macos", windows)))]
+    ("Show Project in Folder", "在文件夹中显示项目"),
     ("New Comp from Selection", "基于所选项新建合成"),
     ("Replace with Precomp", "替换为预合成"),
     ("Reveal in Composition", "在合成中显示"),
