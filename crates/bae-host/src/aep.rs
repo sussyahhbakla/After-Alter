@@ -278,6 +278,31 @@ pub fn write_ae_copy(
         return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists))
             .with_context(|| path.display().to_string());
     }
+    ae_copy(what, source, without, path, to, Destination::Copy, phase)
+}
+
+/// The same over the AE project that is there. A backup of that one is kept.
+pub fn write_ae_copy_over(
+    what: Saving<'_>,
+    source: Option<&AepSource>,
+    without: bool,
+    path: &Path,
+    to: Option<aep::Older>,
+    phase: &dyn Fn(u8),
+) -> anyhow::Result<Vec<String>> {
+    let there = Destination::Project(None);
+    ae_copy(what, source, without, path, to, there, phase)
+}
+
+fn ae_copy(
+    what: Saving<'_>,
+    source: Option<&AepSource>,
+    without: bool,
+    path: &Path,
+    to: Option<aep::Older>,
+    destination: Destination<'_>,
+    phase: &dyn Fn(u8),
+) -> anyhow::Result<Vec<String>> {
     let whole = if let Some(to) = to {
         let (mut whole, copy) = for_older(what, source, without, path, to, phase)?;
         whole.bytes = copy.bytes;
@@ -287,7 +312,7 @@ pub fn write_ae_copy(
         made(what, source, without, path, &effects, phase)?
     };
     whole.write_luts(path)?;
-    let (_, notes) = whole.save(path, source, &whole.bytes, Destination::Copy)?;
+    let (_, notes) = whole.save(path, source, &whole.bytes, destination)?;
     Ok(saved_notes(
         notes,
         whole.anew,
