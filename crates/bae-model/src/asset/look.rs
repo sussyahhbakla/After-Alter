@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant, SystemTime};
 
 use super::{AssetFile, AssetResolver, matches};
-use crate::PrimPath;
+use crate::{PrimPath, file_key};
 
 /// Folder entries looked at before giving up, as [`AssetResolver::resolve`].
 const MOST: usize = 20_000;
@@ -23,8 +23,8 @@ pub struct FolderLook {
     /// The folders read, and when each had changed last. Also those that could
     /// not be read: a disk that is away has no time, and one when it is back.
     folders: Vec<(PathBuf, Option<SystemTime>)>,
-    /// The files with the names sought (in lower case), in the order they
-    /// were come across.
+    /// The files with the names sought ([`file_key`]), in the order they were
+    /// come across.
     named: HashMap<String, Vec<PathBuf>>,
     /// The folders are read once more: what came in just after they were read
     /// may have left the time as it was. (Windows' clock moves every 16 ms, a
@@ -64,7 +64,7 @@ impl FolderLook {
         }
         // A file still being copied gets its size without its folder changing.
         let there = |file: &AssetFile| {
-            let named = self.named.get(&file.file_name().to_ascii_lowercase())?;
+            let named = self.named.get(&file_key(file.file_name()))?;
             named.iter().find(|path| matches(path, file, &|| false))
         };
         let found = self.files.iter();
@@ -81,7 +81,7 @@ impl FolderLook {
         self.folders.clear();
         self.named.clear();
         let names = self.files.iter();
-        let names = names.map(|(_, file)| file.file_name().to_ascii_lowercase());
+        let names = names.map(|(_, file)| file_key(file.file_name()));
         let names: HashSet<String> = names.collect();
         let mut budget = MOST;
         for root in self.roots.clone() {
@@ -112,7 +112,7 @@ impl FolderLook {
             let Ok(kind) = entry.file_type() else {
                 continue;
             };
-            let name = entry.file_name().to_string_lossy().to_ascii_lowercase();
+            let name = file_key(&entry.file_name().to_string_lossy());
             if kind.is_dir() {
                 // (Written to with every edit while a project is open.)
                 if !(name.starts_with('.') && name.ends_with(crate::project::TEAM_SUFFIX)) {

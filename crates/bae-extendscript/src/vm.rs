@@ -260,6 +260,10 @@ pub struct Vm {
     pub timer: Instant,
     /// `$.includePath` directories (`#includepath`).
     pub include_path: Vec<std::path::PathBuf>,
+    /// The script file a path means, if it is there, and its text. Whoever embeds the engine
+    /// may know more: other spellings of the name, old encodings.
+    pub find_script: fn(&std::path::Path) -> Option<std::path::PathBuf>,
+    pub read_script: fn(&std::path::Path) -> std::io::Result<String>,
     reentry: u32,
     /// Set from another thread to stop the running script.
     pub interrupt: Arc<AtomicBool>,
@@ -393,6 +397,11 @@ impl Vm {
             env: std::collections::HashMap::new(),
             timer: Instant::now(),
             include_path: Vec::new(),
+            find_script: |path| path.is_file().then(|| path.to_owned()),
+            read_script: |path| {
+                let text = std::fs::read(path)?;
+                Ok(String::from_utf8_lossy(&text).into_owned())
+            },
             file: Rc::from(""),
             throw_line: 0,
         };
