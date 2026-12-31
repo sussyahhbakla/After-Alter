@@ -11,7 +11,7 @@ The Essential Graphics panel collects the important controls of a composition in
 2. Choose `Composition > Open in Essential Graphics`.
 3. In the Timeline, open the text layer and drag its property **Source Text** into the panel.
 4. Put "Name tag" five times into another composition.
-5. In that composition, open one of the five layers in the Timeline. In the group **Essential Properties** is its text. Type the first name. Do the same with the other layers.
+5. In that composition, open one of the five layers in the Timeline. In the group **Essential Properties** is its text. Type the first name and press `Enter`. Do the same with the other layers.
 
 The composition "Name tag" itself does not change. If you change its look, all five name tags change with it.
 

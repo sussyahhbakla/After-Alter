@@ -67,7 +67,7 @@ This counts for all scripts. Saving the project and rendering are always allowed
 | "This script needs a native library of its own, …" | The script brings a program part for Windows or the Mac (`.dll`). It cannot run here |
 | "The script uses more memory than a script may (2 GB)." | Use it on fewer layers at a time |
 
-A script that starts Windows programs, or looks for files in folders of Windows, cannot do that part here.
+Scripts that were made for Windows only: see [BetterEffects on Linux](linux.md#scripts).
 
 ## Write your own
 

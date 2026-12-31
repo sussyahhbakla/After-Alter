@@ -124,6 +124,8 @@ Here:
 3. On the left, check what you want. On the right you see for each part how it is now and how it will be.
 4. Click **Import**.
 
+<!-- picture: the window Import from After Effects, with the parts at the left and the old and new values at the right -->
+
 | Part | What comes over |
 | --- | --- |
 | Preferences | What you changed in After Effects is checked. What still has After Effects' default is listed below, unchecked. |
