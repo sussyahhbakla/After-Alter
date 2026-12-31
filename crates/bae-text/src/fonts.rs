@@ -193,6 +193,9 @@ pub(crate) struct StandIn {
     pub(crate) capitals: [bool; 2],
     /// How much wider and higher it has to be to be as large.
     pub(crate) size: [f64; 2],
+    /// Each of its letters is as wide as it should be, or the user's fontconfig says so.
+    #[cfg(target_os = "linux")]
+    pub(crate) as_wide: bool,
 }
 
 /// The installed fonts as last scanned again ([`reload_system_fonts`]), and
