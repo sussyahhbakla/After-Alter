@@ -1,0 +1,60 @@
+{
+  "id": "org.bae.halftone",
+  "kind": "effect",
+  "name": {
+    "en": "Halftone",
+    "zh-CN": "半调网点"
+  },
+  "summary": {
+    "en": "Prints the picture as dots, like a newspaper or a comic.",
+    "zh-CN": "把画面印成网点，像报纸和漫画。"
+  },
+  "about": {
+    "en": "The dots grow with the darkness of the picture. Print with one ink on paper, keep the colours of the picture, or print with four inks (CMYK), each at its own angle. Size and angle can be animated.",
+    "zh-CN": "网点随画面的明暗变大变小。可以单色印在纸上，可以保留画面的颜色，也可以用四色印刷（CMYK），每种墨有自己的角度。大小和角度都能做动画。"
+  },
+  "author": {
+    "name": "BAE"
+  },
+  "license": "Apache-2.0",
+  "repository": "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/halftone",
+  "category": "stylize",
+  "shelves": [
+    "effect/stylize"
+  ],
+  "tags": [
+    "print",
+    "comic",
+    "newspaper",
+    "dots",
+    "cmyk",
+    "retro",
+    "印刷",
+    "漫画",
+    "报纸",
+    "网点",
+    "复古"
+  ],
+  "cover": {
+    "url": "pictures/org.bae.halftone-3421f331.jpg",
+    "size": 166487,
+    "sha256": "3421f3313b2ed8bec5cc342a845bec9a5157ee9dba65203768c7c1821cacea5c"
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "published": "2026-12-27",
+      "package": {
+        "url": "packages/org.bae.halftone-1.0.0.baeplugin",
+        "size": 172725,
+        "sha256": "0266f8a6f227b8c0cbf0c3cf00f623edbde903de3f28bcaa81250b63a2937ee2"
+      },
+      "fingerprint": "748b900226296711f82556709cbe3c3b87542d68b6a534d3ba8873492b50fce0",
+      "level": "content",
+      "changes": {
+        "en": "First version.",
+        "zh-CN": "第一版。"
+      }
+    }
+  ]
+}

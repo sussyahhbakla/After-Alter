@@ -1,0 +1,62 @@
+{
+ "format": "bae-animation-preset",
+ "version": 1,
+ "effects": [
+  {
+   "match_name": "ADBE Slider Control",
+   "name": "Duration 时长",
+   "values": {
+    "param:0001": {
+     "type": "float",
+     "value": 1.6
+    }
+   }
+  }
+ ],
+ "contents": [
+  {
+   "container": "animators",
+   "tree": {
+    "name": "bae_text",
+    "prim_type": "TextAnimator",
+    "attrs": {
+     "animator:opacity": {
+      "value": {
+       "type": "float",
+       "value": 0.0
+      }
+     },
+     "name": {
+      "value": {
+       "type": "string",
+       "value": "BAE"
+      }
+     }
+    },
+    "children": [
+     {
+      "name": "range",
+      "prim_type": "TextSelector",
+      "attrs": {
+       "start": {
+        "expression": {
+         "source": "var t = clamp((time - inPoint) / Math.max(effect(\"Duration 时长\")(1), 0.001), 0, 1);\nt * 100"
+        },
+        "value": {
+         "type": "float",
+         "value": 0.0
+        }
+       },
+       "smoothness": {
+        "value": {
+         "type": "float",
+         "value": 0.0
+        }
+       }
+      }
+     }
+    ]
+   }
+  }
+ ]
+}

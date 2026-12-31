@@ -1,0 +1,11 @@
+[plugin]
+name = "图层编号"
+description = "把选中的图层从上到下改名成 1、2、3。"
+
+[command.number]
+name = "图层编号"
+
+[market]
+about = "选中图层，运行它。最上面的变成 1。撤销一步就能退回。"
+changes = "第一版。"
+tags = ["改名", "编号", "图层"]

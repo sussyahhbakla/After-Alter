@@ -1,0 +1,126 @@
+# What reading the code says of an answer that is there but not whole: owner (or group), name (`*`: all of the owner's), kind, what it is.
+# pretends: says that it is done, and is not. nothing: the same, and nothing is lost by it. part: some of it. other: not what AE says. none: not there.
+AEGP Register Suite	AEGP_RegisterCommandHook	part	通用插件的会叫；效果自己登记的不叫（日志说一次）
+AEGP Register Suite	AEGP_RegisterUpdateMenuHook	part	通用插件的会叫；效果自己登记的不叫（日志说一次）
+AEGP Register Suite	AEGP_RegisterArtisan	pretends	收下，三维渲染器不出现在合成设置里（日志写一句）
+AEGP Register Suite	AEGP_RegisterInteractiveArtisan	pretends	收下，三维渲染器不出现在合成设置里（日志写一句）
+AEGP Register Suite	AEGP_RegisterIO	pretends	收下，它认识的文件格式导入不了、导不出（日志写一句）
+AEGP File Import Manager Suite	AEGP_RegisterImportFlavor	pretends	收下，这种文件导入不了（日志写一句）
+AEGP File Import Manager Suite	AEGP_RegisterImportFlavorFileTypes	pretends	收下，这种文件导入不了
+AEGP File Import Manager Suite	AEGP_RegisterImportFlavorImportCallbacks	pretends	收下，这种文件导入不了，回调永远不会被叫
+AEGP Register Suite	AEGP_RegisterTracker	pretends	收下，跟踪器不出现（日志写一句）
+AEGP Register Suite	AEGP_RegisterVersionHook	nothing	收下不用；只影响“关于”里的文字和预设的译名
+AEGP Register Suite	AEGP_RegisterAboutStringHook	nothing	收下不用；只影响“关于”里的文字和预设的译名
+AEGP Register Suite	AEGP_RegisterAboutHook	nothing	收下不用；只影响“关于”里的文字和预设的译名
+AEGP Register Suite	AEGP_RegisterPresetLocalizationString	nothing	收下不用；只影响“关于”里的文字和预设的译名
+AEGP Render Queue Suite	AEGP_GetRenderQueueState	other	准备和绘制时读取本帧的队列状态。AE 26.2.1 在脚本取帧和队列输出时均返回错误 3，未写入状态
+AEGP Register Suite	AEGP_RegisterIdleHook	part	效果自己登记的、常驻的通用插件登记的都会跑；只为借接口而启动的通用插件不跑
+AEGP Command Suite	AEGP_InsertMenuCommand	part	通用插件的命令在 BAE 同一个菜单里；效果自己加的不显示（日志说一次）
+AEGP Workspace Panel Suite	AEGP_RegisterCreatePanelHook	part	通用插件的面板是浮在 BAE 上面的窗口，不能停靠；效果自己登记的不显示（日志说一次）
+AEGP Utility Suite	AEGP_StartQuietErrors	nothing	插件进程本来就不弹错误框
+AEGP Utility Suite	AEGP_EndQuietErrors	nothing	插件进程本来就不弹错误框
+AEGP Utility Suite	AEGP_PaintPalSetForeColor	part	插件自己记得住，绘画和字符面板里的颜色不变（日志说一次）
+AEGP Utility Suite	AEGP_PaintPalSetBackColor	part	插件自己记得住，绘画和字符面板里的颜色不变（日志说一次）
+AEGP Utility Suite	AEGP_CharPalSetFillColor	part	插件自己记得住，绘画和字符面板里的颜色不变（日志说一次）
+AEGP Utility Suite	AEGP_CharPalSetStrokeColor	part	插件自己记得住，绘画和字符面板里的颜色不变（日志说一次）
+AEGP Utility Suite	AEGP_ShowHideAllFloaters	pretends	面板不隐藏（日志说一次 BAE 还没有）
+AEGP Utility Suite	AEGP_UpdateFontList	nothing	BAE 自己会看到新装的字体
+AEGP Memory Suite	AEGP_SetMemReportingOn	nothing	不统计，数量答 0；只给调试用
+AEGP Memory Suite	AEGP_GetMemStats	nothing	不统计，数量答 0；只给调试用
+PF AE Adv App Suite	PF_InfoDrawText	part	点、拖、悬停自绘控件时显示在信息面板里；别的时候日志说一次还没有
+PF AE Adv App Suite	PF_InfoDrawColor	part	点、拖、悬停自绘控件时显示在信息面板里；别的时候日志说一次还没有
+PF AE Adv App Suite	PF_InfoDrawText3	part	点、拖、悬停自绘控件时显示在信息面板里；别的时候日志说一次还没有
+PF AE Adv App Suite	PF_InfoDrawText3Plus	part	点、拖、悬停自绘控件时显示在信息面板里；别的时候日志说一次还没有
+PF AE Adv App Suite	PF_AppendInfoText	part	点、拖、悬停自绘控件时显示在信息面板里；别的时候日志说一次还没有
+PF AE Adv App Suite	PF_SetProjectDirty	nothing	BAE 自己知道工程变没变、窗口要不要重画
+PF AE Adv App Suite	PF_RefreshAllWindows	nothing	BAE 自己知道工程变没变、窗口要不要重画
+PF AE Adv App Suite	PF_SaveBackgroundState	pretends	不把 BAE 带到前面（日志说一次 BAE 还没有）
+PF AE Adv App Suite	PF_ForceForeground	pretends	不把 BAE 带到前面（日志说一次 BAE 还没有）
+PF AE Adv App Suite	PF_RestoreBackgroundState	pretends	不把 BAE 带到前面（日志说一次 BAE 还没有）
+PF AE Adv App Suite	PF_SaveProject	part	报错；AE 存盘
+PF AE Adv Item Suite	PF_TouchActiveItem	nothing	
+PF AE Adv Item Suite	PF_EffectIsActiveOrEnabled	other	永远答“开着”
+PF AE App Suite	PF_CreateNewAppProgressDialog	pretends	进度窗口不出现，插件照样往下做（日志说一次 BAE 还没有）
+PF AE App Suite	PF_AppProgressDialogUpdate	pretends	进度窗口不出现，永远答“没有取消”
+AE Plugin Helper Suite	PF_GetCurrentTool	other	永远答“选取工具”
+AE Plugin Helper Suite2	PF_GetCurrentExtendedTool	other	永远答“选取工具”
+AE Plugin Helper Suite2	PF_SetCurrentExtendedTool	pretends	工具不变（日志说一次 BAE 还没有）
+AE Plugin Helper Suite2	PF_ParseClipboard	nothing	
+PF AE Channel Suite	PF_GetLayerChannelCount	other	永远答“没有附加通道”（EXR、RPF 的深度、法线、物体编号）
+PF AE Channel Suite	PF_GetLayerChannelIndexedRefAndDesc	other	永远答“没有附加通道”（EXR、RPF 的深度、法线、物体编号）
+PF AE Channel Suite	PF_GetLayerChannelTypedRefAndDesc	other	永远答“没有附加通道”（EXR、RPF 的深度、法线、物体编号）
+PF GPU Device Suite	PurgeDeviceMemory	nothing	没有要清、要锁的
+PF GPU Device Suite	PurgeHostMemory	nothing	没有要清、要锁的
+PF GPU Device Suite	AcquireExclusiveDeviceAccess	nothing	没有要清、要锁的
+PF GPU Device Suite	ReleaseExclusiveDeviceAccess	nothing	没有要清、要锁的
+AEGP Layer Suite	AEGP_SetLayerFlag	part	22 个开关里能改 20 个；不能把图层变成空对象，“每个子图层分开渲染”BAE 没有
+PF Color Settings Suite	AEGP_GetNewWorkingSpaceColorProfile	part	OCIO 的工程一律答 Rec. 709（AE 也这样）
+command	PF_Cmd_TRANSLATE_PARAMS_TO_PREFS	nothing	手册写明停用
+command	PF_Cmd_ARBITRARY_CALLBACK	part	六样里会问：释放、压平、还原、插值；不问：新建、复制、比较、转文字、读文字（BAE 直接复制字节）
+command	PF_Cmd_COMPLETELY_GENERAL	part	同一个图层上的 AE 插件之间能互相叫；别的图层、常驻插件不行
+command	PF_Cmd_SMART_RENDER_GPU	part	Metal、CUDA 有；DirectX 12、OpenCL 没有，那样的插件走处理器
+event	PF_Event_KEYDOWN_OBSOLETE	nothing	手册写明停用
+out_flags	PF_OutFlag_WORKS_IN_PLACE	nothing	不看也对：BAE 总是按“要压平”处理
+out_flags	PF_OutFlag_SEQUENCE_DATA_NEEDS_FLATTENING	nothing	不看也对：BAE 总是按“要压平”处理
+out_flags	PF_OutFlag_PiPL_OVERRIDES_OUTDATA_OUTFLAGS	nothing	不看也对：BAE 总是按“要压平”处理
+out_flags2	PF_OutFlag2_DOESNT_NEED_EMPTY_PIXELS	nothing	读了没用上，只影响快慢
+out_flags2	PF_OutFlag2_PRESERVES_FULLY_OPAQUE_PIXELS	nothing	读了没用上，只影响快慢
+out_flags2	PF_OutFlag2_SUPPORTS_DIRECTX_RENDERING	pretends	读了没用上：没有 DirectX 12
+out_flags2	PF_OutFlag2_I_AM_THREADSAFE	nothing	停用的，或者只给 Premiere
+out_flags2	PF_OutFlag2_AE13_5_THREADSAFE	nothing	停用的，或者只给 Premiere
+out_flags2	PF_OutFlag2_CAN_COMBINE_WITH_DESTINATION	nothing	停用的，或者只给 Premiere
+out_flags2	PF_OutFlag2_I_USE_COLORSPACE_ENUMERATION	nothing	停用的，或者只给 Premiere
+out_flags2	PF_OutFlag2_PPRO_DO_NOT_CLONE_SEQUENCE_DATA_FOR_RENDER	nothing	停用的，或者只给 Premiere
+arbitrary data function	PF_Arbitrary_COMPARE_FUNC	part	不问，按字节比
+arbitrary data function	PF_Arbitrary_COPY_FUNC	part	不问，按压平的字节复制
+arbitrary data function	PF_Arbitrary_NEW_FUNC	part	不问，按压平的字节复制
+arbitrary data function	PF_Arbitrary_PRINT_SIZE_FUNC	none	不问：复制成文字时没有这个参数
+arbitrary data function	PF_Arbitrary_PRINT_FUNC	none	不问：复制成文字时没有这个参数
+arbitrary data function	PF_Arbitrary_SCAN_FUNC	none	不问：复制成文字时没有这个参数
+parameter flag	PF_ParamFlag_LAYER_PARAM_IS_TRACKMATTE	pretends	读了没用上（Premiere 用）
+parameter flag	PF_ParamFlag_unused1	nothing	
+parameter type	PF_Param_CUSTOM	none	停用的
+parameter UI flag	PF_PUI_RADIO_BUTTON	part	认，但画成下拉菜单
+change flag	PF_ChangeFlag_SET_TO_VARY	nothing	手册写明没做
+change flag	PF_ChangeFlag_SET_TO_CONSTANT	nothing	手册写明没做
+get_callback_addr	PF_Callback_OBSOLETE0	nothing	
+get_platform_data	PF_PlatData_RES_REFNUM	none	报“没有”；老 Mac 才用
+get_platform_data	PF_PlatData_SP_PLUG_REF	none	报“没有”；老 Mac 才用
+callback	abort	other	永远答“继续”：用户取消时插件不会停（BAE 直接不要这一帧）
+callback	progress	nothing	BAE 没有单帧的进度条
+callback	app	none	报错并写日志
+callback	get_batch_func_is_deprecated	nothing	手册写明停用
+callback	info_draw_color	part	点、拖、悬停自绘控件时显示在信息面板里；别的时候日志说一次还没有
+callback	info_draw_text	part	点、拖、悬停自绘控件时显示在信息面板里；别的时候日志说一次还没有
+callback	begin_sampling	nothing	不用准备
+callback	end_sampling	nothing	不用准备
+callback	checkin_layer_pixels	nothing	
+AEGP Comp Suite	AEGP_SetShowLayerNameOrSourceName	part	插件自己记得住，合成面板的栏不变（日志说一次）
+AEGP Comp Suite	AEGP_SetShowBlendModes	part	插件自己记得住，合成面板的栏不变（日志说一次）
+AEGP Effect Suite	AEGP_AddEffectMask	part	BAE 的效果只能限在一张蒙版里，第二张拒绝；不给那个属性的流
+AEGP Effect Suite	AEGP_SetEffectMask	part	BAE 的效果只能限在一张蒙版里；不给那个属性的流
+AEGP Render Options Suite	AEGP_SetFieldRender	part	记得住，画的时候不看
+AEGP Render Options Suite	AEGP_GetFieldRender	part	记得住，画的时候不看
+AEGP Render Options Suite	AEGP_SetRenderGuideLayers	part	记得住，画的时候不看
+AEGP Render Options Suite	AEGP_GetRenderGuideLayers	part	记得住，画的时候不看
+AEGP Render Options Suite	AEGP_SetRenderQuality	part	记得住，画的时候不看
+AEGP Render Options Suite	AEGP_GetRenderQuality	part	记得住，画的时候不看
+AEGP Render Suite	AEGP_RenderAndCheckoutLayerFrame	part	画帧时只能要自己合成里的图层，分辨率要和这一帧一样；不画帧时都行
+event	PF_Event_KEYDOWN	part	点过插件自己画的控件或手柄以后，按键先给它，它不要的才是 BAE 的快捷键；AE 只要选中效果就给
+event	PF_Event_IDLE	part	一秒 20 次，连着 8 次没反应改成两次，再 6 次没反应就停，动一下它又开始；AE 一直一秒 30 次
+event out_flags	PF_EO_ALWAYS_UPDATE	nothing	拖的时候 BAE 每次都重画
+event out_flags	PF_EO_HANDLED_EVENT	part	按键看；点画面里的手柄不看（离手柄近的都算插件的）
+out_flags	PF_OutFlag_REFRESH_UI	part	点控件、改参数、弹窗口时看；画帧时不看
+out_flags	PF_OutFlag_AUDIO_FLOAT_ONLY	nothing	一律给 32 位浮点立体声，AE 也这样
+out_flags	PF_OutFlag_AUDIO_IIR	nothing	和别的声音效果一样给，AE 也这样
+AEGP Camera Suite	AEGP_SetCameraFilmSize	part	插件自己记得住，BAE 的摄像机没有这一项（日志说一次）
+AEGP Camera Suite	AEGP_GetCamera	nothing	只有三维渲染器问得着，别人问 AE 也拒绝
+PF Color Settings Suite	AEGP_GetBlendingTables	nothing	只有三维渲染器问得着，别人问 AE 也拒绝
+PF Color Settings Suite	AEGP_XformWorkingToViewColorSpace	part	BAE 的合成面板照工作空间显示，照抄一份
+AEGP Item View Suite	AEGP_GetItemViewPlaybackTime	part	播放时不问插件，所以永远答“没在播放”
+AEGP Render Suite	AEGP_RenderNewItemSoundData	part	画帧时不给
+AEGP Item Suite	AEGP_RenderNewItemSoundData	part	画帧时不给
+AEGP Render Suite	AEGP_CheckinRenderedFrame	nothing	我们试的那样 AE 也拒绝
+AEGP Render Suite	AEGP_RenderAndCheckoutLayerFrame_Async	part	这一条命令完了就画，画好叫它；不是另外同时画
+AEGP Render Asyc Manager Suite	AEGP_CheckoutOrRender_ItemFrame_AsyncManager	part	当场画好再给，不是先给旧的
+AEGP Render Asyc Manager Suite	AEGP_CheckoutOrRender_LayerFrame_AsyncManager	part	当场画好再给，不是先给旧的

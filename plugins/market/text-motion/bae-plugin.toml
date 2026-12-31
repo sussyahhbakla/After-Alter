@@ -1,0 +1,78 @@
+schema_version = 1
+
+[plugin]
+id = "org.bae.text-motion"
+version = "1.0.0"
+api = "1.0"
+name = "Text Motion"
+description = "10 presets that animate a text letter by letter."
+authors = ["BAE"]
+license = "Apache-2.0"
+
+[market]
+category = "text"
+tags = ["text", "typewriter", "letters", "title", "kinetic", "typography"]
+cover = "images/cover.jpg"
+about = "For text layers. The words stay text: type others and the animation is still right. It begins where the layer begins. How long it takes and how far the letters move are two sliders in Effect Controls."
+changes = "First version."
+repository = "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/text-motion"
+
+[[preset]]
+id = "typewriter"
+name = "Typewriter"
+file = "presets/typewriter.baepreset"
+description = "Letter by letter, at once."
+
+[[preset]]
+id = "rise"
+name = "Letters Rise"
+file = "presets/rise.baepreset"
+description = "The letters come up one after the other."
+
+[[preset]]
+id = "drop"
+name = "Letters Drop"
+file = "presets/drop.baepreset"
+description = "The letters come down one after the other."
+
+[[preset]]
+id = "pop"
+name = "Letters Pop"
+file = "presets/pop.baepreset"
+description = "The letters grow one after the other."
+
+[[preset]]
+id = "focus"
+name = "Letters Focus"
+file = "presets/focus.baepreset"
+description = "The letters become sharp one after the other."
+
+[[preset]]
+id = "spin"
+name = "Letters Turn In"
+file = "presets/spin.baepreset"
+description = "The letters turn upright one after the other."
+
+[[preset]]
+id = "random"
+name = "Letters at Random"
+file = "presets/random.baepreset"
+description = "The letters appear in no order."
+
+[[preset]]
+id = "words"
+name = "Words Rise"
+file = "presets/words.baepreset"
+description = "The words come up one after the other."
+
+[[preset]]
+id = "tracking"
+name = "Letters Gather"
+file = "presets/tracking.baepreset"
+description = "Wide apart at first, then where they belong."
+
+[[preset]]
+id = "wave"
+name = "Wave"
+file = "presets/wave.baepreset"
+description = "A wave runs through the letters again and again."

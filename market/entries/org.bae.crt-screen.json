@@ -1,0 +1,60 @@
+{
+  "id": "org.bae.crt-screen",
+  "kind": "effect",
+  "name": {
+    "en": "CRT Screen",
+    "zh-CN": "显像管屏幕"
+  },
+  "summary": {
+    "en": "An old television: scanlines, phosphor dots, a curved glass.",
+    "zh-CN": "老电视的画面：扫描线、荧光点、弧面玻璃。"
+  },
+  "about": {
+    "en": "Bends the picture as the glass of a tube does, draws the scanlines and the red, green and blue dots of the phosphor, lets bright places glow and shifts the colours at the edges. Every part has its own amount.",
+    "zh-CN": "像显像管的玻璃那样把画面弯起来，画出扫描线和红绿蓝荧光点，亮的地方发光，边缘带一点色差。每一样都能单独调多少。"
+  },
+  "author": {
+    "name": "BAE"
+  },
+  "license": "Apache-2.0",
+  "repository": "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/crt-screen",
+  "category": "stylize",
+  "shelves": [
+    "effect/stylize"
+  ],
+  "tags": [
+    "crt",
+    "tv",
+    "scanlines",
+    "retro",
+    "vhs",
+    "monitor",
+    "电视",
+    "扫描线",
+    "显像管",
+    "复古",
+    "显示器"
+  ],
+  "cover": {
+    "url": "pictures/org.bae.crt-screen-47f78fe7.jpg",
+    "size": 82501,
+    "sha256": "47f78fe7816fad6daf6073b7c79ae3778e595ce244c2eb02d42469849b9c2600"
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "published": "2026-12-27",
+      "package": {
+        "url": "packages/org.bae.crt-screen-1.0.0.baeplugin",
+        "size": 87972,
+        "sha256": "ae883e289bf5f3bfc465137c9750ffe3aeb9149b3d00180de54cea5dcfc666ac"
+      },
+      "fingerprint": "5e7d860c16313a7b44b040e3a21effb3da4d710433df5369958d455313eb7f21",
+      "level": "content",
+      "changes": {
+        "en": "First version.",
+        "zh-CN": "第一版。"
+      }
+    }
+  ]
+}

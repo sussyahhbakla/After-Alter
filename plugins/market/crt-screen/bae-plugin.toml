@@ -1,0 +1,119 @@
+schema_version = 1
+
+[plugin]
+id = "org.bae.crt-screen"
+version = "1.0.0"
+api = "1.0"
+name = "CRT Screen"
+description = "An old television: scanlines, phosphor dots, a curved glass."
+authors = ["BAE"]
+license = "Apache-2.0"
+
+[market]
+category = "stylize"
+tags = ["crt", "tv", "scanlines", "retro", "vhs", "monitor"]
+cover = "images/cover.jpg"
+about = "Bends the picture as the glass of a tube does, draws the scanlines and the red, green and blue dots of the phosphor, lets bright places glow and shifts the colours at the edges. Every part has its own amount."
+changes = "First version."
+repository = "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/crt-screen"
+
+[[effect]]
+id = "crt-screen"
+name = "CRT Screen"
+category = "Stylize"
+implementation = "wgsl"
+keywords = ["crt", "tv", "scanlines", "retro", "vhs", "monitor"]
+flags = ["non-param-vary"]
+shader = "shaders/crt_screen.wgsl"
+style = "compute"
+
+[effect.roi]
+extent = "input"
+whole_input = true
+
+[[effect.param]]
+id = 1
+key = "curve"
+type = "float"
+name = "Curvature"
+default = 25.0
+range = [0.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 2
+key = "lines"
+type = "float"
+name = "Scanlines"
+default = 55.0
+range = [0.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 3
+key = "pitch"
+type = "float"
+name = "Line Height"
+default = 6.0
+range = [2.0, 64.0]
+slider = [3.0, 20.0]
+precision = 1
+display = "pixels"
+
+[[effect.param]]
+id = 4
+key = "mask"
+type = "float"
+name = "Phosphor Dots"
+default = 35.0
+range = [0.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 5
+key = "glow"
+type = "float"
+name = "Glow"
+default = 45.0
+range = [0.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 6
+key = "shift"
+type = "float"
+name = "Color Shift"
+default = 3.0
+range = [0.0, 60.0]
+slider = [0.0, 20.0]
+precision = 1
+display = "pixels"
+
+[[effect.param]]
+id = 7
+key = "dark"
+type = "float"
+name = "Dark Corners"
+default = 45.0
+range = [0.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 8
+key = "flicker"
+type = "float"
+name = "Flicker"
+default = 10.0
+range = [0.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.pass]]
+entry = "tube"
+reads = ["input"]
+writes = "output"

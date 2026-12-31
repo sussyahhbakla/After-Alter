@@ -1,0 +1,60 @@
+{
+  "id": "org.bae.prism-split",
+  "kind": "effect",
+  "name": {
+    "en": "Prism Split",
+    "zh-CN": "棱镜色散"
+  },
+  "summary": {
+    "en": "Splits the light into its colours along a line or from a point.",
+    "zh-CN": "沿一条线或从一个点把光分成七彩。"
+  },
+  "about": {
+    "en": "Unlike shifting red and blue, it goes through the whole spectrum, so edges get a soft rainbow. Straight in one direction, or outwards from a point as in a lens, with the middle left sharp.",
+    "zh-CN": "不只是把红蓝错开，而是走过整个光谱，边缘是柔和的彩虹。可以朝一个方向，也可以像镜头那样从一个点向外，中间保持清楚。"
+  },
+  "author": {
+    "name": "BAE"
+  },
+  "license": "Apache-2.0",
+  "repository": "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/prism-split",
+  "category": "stylize",
+  "shelves": [
+    "effect/stylize"
+  ],
+  "tags": [
+    "chromatic",
+    "aberration",
+    "rgb split",
+    "glitch",
+    "spectrum",
+    "lens",
+    "色散",
+    "色差",
+    "故障",
+    "光谱",
+    "镜头"
+  ],
+  "cover": {
+    "url": "pictures/org.bae.prism-split-f46684f7.jpg",
+    "size": 29254,
+    "sha256": "f46684f71af95b2db37dd995785169c1113807ce50c24ac8a59074a482b6c1c8"
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "published": "2026-12-27",
+      "package": {
+        "url": "packages/org.bae.prism-split-1.0.0.baeplugin",
+        "size": 35601,
+        "sha256": "29a0c13599647ff065e06e4ca2406658020b0c1ceb3cef1d068741a369166b35"
+      },
+      "fingerprint": "42f43641259d86d8246688bb5b5b8d2477441a94fcbed87b8c4efc417ce9bde9",
+      "level": "content",
+      "changes": {
+        "en": "First version.",
+        "zh-CN": "第一版。"
+      }
+    }
+  ]
+}

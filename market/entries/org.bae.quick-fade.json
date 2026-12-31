@@ -1,0 +1,62 @@
+{
+  "id": "org.bae.quick-fade",
+  "kind": "script",
+  "name": {
+    "en": "Quick Fade",
+    "zh-CN": "快速淡入淡出"
+  },
+  "summary": {
+    "en": "Fades the selected layers in, out, or both.",
+    "zh-CN": "给选中的图层加淡入、淡出，或者两头都加。"
+  },
+  "about": {
+    "en": "Half a second of opacity keyframes at the start or the end of each selected layer, eased. The opacity the layer has stays what it fades to. What was there before in that half second is replaced.",
+    "zh-CN": "在每个选中图层的开头或结尾加半秒的不透明度关键帧，带缓动。图层原来的不透明度不变，就是淡到的那个值；这半秒里原有的关键帧会被替换。"
+  },
+  "author": {
+    "name": "BAE"
+  },
+  "license": "Apache-2.0",
+  "repository": "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/quick-fade",
+  "category": "workflow",
+  "shelves": [
+    "script/keyframe"
+  ],
+  "tags": [
+    "fade",
+    "opacity",
+    "in",
+    "out",
+    "dissolve",
+    "淡入",
+    "淡出",
+    "不透明度",
+    "渐显",
+    "渐隐"
+  ],
+  "cover": {
+    "url": "pictures/org.bae.quick-fade-d5055524.jpg",
+    "size": 10660,
+    "sha256": "d505552407f61792f6db1cda108b5d45b6ae73a123773a371e2649516c4f79ab"
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "published": "2026-12-27",
+      "package": {
+        "url": "packages/org.bae.quick-fade-1.0.0.baeplugin",
+        "size": 11792,
+        "sha256": "65002a8d65be8a6ac32313b0d3ca6bdbf7f932aabec6ef60b9990c3e8127c8e8"
+      },
+      "fingerprint": "a8690e7ed80a727fb1f03335120f8991ed938c68392b74deae70daa43edf25af",
+      "level": "script",
+      "permissions": [
+        "project:write"
+      ],
+      "changes": {
+        "en": "First version.",
+        "zh-CN": "第一版。"
+      }
+    }
+  ]
+}

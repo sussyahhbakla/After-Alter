@@ -1,0 +1,21 @@
+[plugin]
+name = "漏光"
+description = "暖色的光在画面上飘过，像胶片漏光。"
+
+[market]
+about = "像从相机侧面漏进来的光，自己会动，换一个“变化”就是另一道。按光的方式加到画面上，不会发灰。"
+changes = "第一版。"
+tags = ["胶片", "漏光", "光斑", "暖色", "婚礼"]
+
+[effect.light-leak]
+name = "漏光"
+keywords = ["胶片", "漏光", "光斑", "暖色", "婚礼"]
+
+[effect.light-leak.params]
+strength = "强度"
+near = "颜色"
+far = "第二种颜色"
+side = "来自"
+reach = "范围"
+speed = "速度"
+variation = "变化"

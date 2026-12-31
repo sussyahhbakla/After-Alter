@@ -1,0 +1,22 @@
+[plugin]
+name = "显像管屏幕"
+description = "老电视的画面：扫描线、荧光点、弧面玻璃。"
+
+[market]
+about = "像显像管的玻璃那样把画面弯起来，画出扫描线和红绿蓝荧光点，亮的地方发光，边缘带一点色差。每一样都能单独调多少。"
+changes = "第一版。"
+tags = ["电视", "扫描线", "显像管", "复古", "显示器"]
+
+[effect.crt-screen]
+name = "显像管屏幕"
+keywords = ["电视", "扫描线", "显像管", "复古", "显示器"]
+
+[effect.crt-screen.params]
+curve = "弯曲"
+lines = "扫描线"
+pitch = "线高"
+mask = "荧光点"
+glow = "发光"
+shift = "色差"
+dark = "暗角"
+flicker = "闪烁"

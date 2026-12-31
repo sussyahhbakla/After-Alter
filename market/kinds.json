@@ -1,0 +1,1735 @@
+[
+ {
+  "id": "picture",
+  "name": {
+   "en": "Picture",
+   "zh-CN": "画面"
+  },
+  "kinds": [
+   {
+    "id": "effect",
+    "name": {
+     "en": "Effect",
+     "zh-CN": "效果"
+    },
+    "categories": [
+     {
+      "id": "3d-channel",
+      "name": {
+       "en": "3D Channel",
+       "zh-CN": "3D 通道"
+      }
+     },
+     {
+      "id": "audio",
+      "name": {
+       "en": "Audio",
+       "zh-CN": "音频"
+      }
+     },
+     {
+      "id": "blur-sharpen",
+      "name": {
+       "en": "Blur & Sharpen",
+       "zh-CN": "模糊和锐化"
+      }
+     },
+     {
+      "id": "channel",
+      "name": {
+       "en": "Channel",
+       "zh-CN": "通道"
+      }
+     },
+     {
+      "id": "color-correction",
+      "name": {
+       "en": "Color Correction",
+       "zh-CN": "颜色校正"
+      }
+     },
+     {
+      "id": "distort",
+      "name": {
+       "en": "Distort",
+       "zh-CN": "扭曲"
+      }
+     },
+     {
+      "id": "expression-controls",
+      "name": {
+       "en": "Expression Controls",
+       "zh-CN": "表达式控制"
+      }
+     },
+     {
+      "id": "generate",
+      "name": {
+       "en": "Generate",
+       "zh-CN": "生成"
+      }
+     },
+     {
+      "id": "immersive-video",
+      "name": {
+       "en": "Immersive Video",
+       "zh-CN": "沉浸式视频"
+      }
+     },
+     {
+      "id": "keying",
+      "name": {
+       "en": "Keying",
+       "zh-CN": "抠像"
+      }
+     },
+     {
+      "id": "matte",
+      "name": {
+       "en": "Matte",
+       "zh-CN": "遮罩"
+      }
+     },
+     {
+      "id": "noise-grain",
+      "name": {
+       "en": "Noise & Grain",
+       "zh-CN": "杂色和颗粒"
+      }
+     },
+     {
+      "id": "perspective",
+      "name": {
+       "en": "Perspective",
+       "zh-CN": "透视"
+      }
+     },
+     {
+      "id": "simulation",
+      "name": {
+       "en": "Simulation",
+       "zh-CN": "模拟"
+      }
+     },
+     {
+      "id": "stylize",
+      "name": {
+       "en": "Stylize",
+       "zh-CN": "风格化"
+      }
+     },
+     {
+      "id": "text",
+      "name": {
+       "en": "Text",
+       "zh-CN": "文本"
+      }
+     },
+     {
+      "id": "time",
+      "name": {
+       "en": "Time",
+       "zh-CN": "时间"
+      }
+     },
+     {
+      "id": "transition",
+      "name": {
+       "en": "Transition",
+       "zh-CN": "过渡"
+      }
+     },
+     {
+      "id": "utility",
+      "name": {
+       "en": "Utility",
+       "zh-CN": "实用工具"
+      }
+     }
+    ]
+   },
+   {
+    "id": "transition",
+    "name": {
+     "en": "Transition",
+     "zh-CN": "转场"
+    },
+    "categories": [
+     {
+      "id": "dissolve",
+      "name": {
+       "en": "Dissolve",
+       "zh-CN": "溶解"
+      }
+     },
+     {
+      "id": "wipe",
+      "name": {
+       "en": "Wipe",
+       "zh-CN": "擦除"
+      }
+     },
+     {
+      "id": "push",
+      "name": {
+       "en": "Push",
+       "zh-CN": "推拉"
+      }
+     },
+     {
+      "id": "morph",
+      "name": {
+       "en": "Morph",
+       "zh-CN": "变形"
+      }
+     },
+     {
+      "id": "light",
+      "name": {
+       "en": "Light",
+       "zh-CN": "光效"
+      }
+     },
+     {
+      "id": "glitch",
+      "name": {
+       "en": "Glitch",
+       "zh-CN": "故障"
+      }
+     }
+    ]
+   },
+   {
+    "id": "lut",
+    "name": {
+     "en": "LUT",
+     "zh-CN": "LUT"
+    },
+    "categories": [
+     {
+      "id": "look",
+      "name": {
+       "en": "Look",
+       "zh-CN": "风格"
+      }
+     },
+     {
+      "id": "film",
+      "name": {
+       "en": "Film",
+       "zh-CN": "胶片"
+      }
+     },
+     {
+      "id": "camera",
+      "name": {
+       "en": "Camera",
+       "zh-CN": "相机还原"
+      }
+     },
+     {
+      "id": "black-white",
+      "name": {
+       "en": "Black & White",
+       "zh-CN": "黑白"
+      }
+     },
+     {
+      "id": "technical",
+      "name": {
+       "en": "Technical",
+       "zh-CN": "技术转换"
+      }
+     }
+    ]
+   },
+   {
+    "id": "palette",
+    "name": {
+     "en": "Colors and gradients",
+     "zh-CN": "配色和渐变"
+    },
+    "categories": [
+     {
+      "id": "colors",
+      "name": {
+       "en": "Colors",
+       "zh-CN": "配色"
+      }
+     },
+     {
+      "id": "linear-gradient",
+      "name": {
+       "en": "Linear gradient",
+       "zh-CN": "线性渐变"
+      }
+     },
+     {
+      "id": "radial-gradient",
+      "name": {
+       "en": "Radial gradient",
+       "zh-CN": "径向渐变"
+      }
+     },
+     {
+      "id": "brand",
+      "name": {
+       "en": "Brand colors",
+       "zh-CN": "品牌色"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "animation",
+  "name": {
+   "en": "Animation",
+   "zh-CN": "动画"
+  },
+  "kinds": [
+   {
+    "id": "preset",
+    "name": {
+     "en": "Animation preset",
+     "zh-CN": "动画预设"
+    },
+    "categories": [
+     {
+      "id": "in",
+      "name": {
+       "en": "In",
+       "zh-CN": "入场"
+      }
+     },
+     {
+      "id": "out",
+      "name": {
+       "en": "Out",
+       "zh-CN": "出场"
+      }
+     },
+     {
+      "id": "emphasis-loop",
+      "name": {
+       "en": "Emphasis and loops",
+       "zh-CN": "强调和循环"
+      }
+     },
+     {
+      "id": "text",
+      "name": {
+       "en": "Text",
+       "zh-CN": "文字"
+      }
+     },
+     {
+      "id": "shape",
+      "name": {
+       "en": "Shape",
+       "zh-CN": "形状"
+      }
+     },
+     {
+      "id": "camera",
+      "name": {
+       "en": "Camera",
+       "zh-CN": "摄像机"
+      }
+     },
+     {
+      "id": "background",
+      "name": {
+       "en": "Background",
+       "zh-CN": "背景"
+      }
+     },
+     {
+      "id": "rig",
+      "name": {
+       "en": "Rig",
+       "zh-CN": "绑定"
+      }
+     }
+    ]
+   },
+   {
+    "id": "easing",
+    "name": {
+     "en": "Easing curve",
+     "zh-CN": "缓动曲线"
+    },
+    "categories": [
+     {
+      "id": "common",
+      "name": {
+       "en": "Common",
+       "zh-CN": "常用"
+      }
+     },
+     {
+      "id": "elastic",
+      "name": {
+       "en": "Elastic",
+       "zh-CN": "弹性"
+      }
+     },
+     {
+      "id": "overshoot",
+      "name": {
+       "en": "Overshoot",
+       "zh-CN": "回弹"
+      }
+     },
+     {
+      "id": "bounce",
+      "name": {
+       "en": "Bounce",
+       "zh-CN": "弹跳"
+      }
+     },
+     {
+      "id": "mechanical",
+      "name": {
+       "en": "Mechanical",
+       "zh-CN": "机械"
+      }
+     },
+     {
+      "id": "natural",
+      "name": {
+       "en": "Natural",
+       "zh-CN": "手感"
+      }
+     }
+    ]
+   },
+   {
+    "id": "expression",
+    "name": {
+     "en": "Expression",
+     "zh-CN": "表达式"
+    },
+    "categories": [
+     {
+      "id": "loop",
+      "name": {
+       "en": "Loop",
+       "zh-CN": "循环"
+      }
+     },
+     {
+      "id": "random",
+      "name": {
+       "en": "Random and wiggle",
+       "zh-CN": "随机和抖动"
+      }
+     },
+     {
+      "id": "follow",
+      "name": {
+       "en": "Follow and delay",
+       "zh-CN": "跟随和延迟"
+      }
+     },
+     {
+      "id": "text",
+      "name": {
+       "en": "Text",
+       "zh-CN": "文字"
+      }
+     },
+     {
+      "id": "math",
+      "name": {
+       "en": "Math",
+       "zh-CN": "数学"
+      }
+     },
+     {
+      "id": "data",
+      "name": {
+       "en": "Data",
+       "zh-CN": "数据"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "text-graphics",
+  "name": {
+   "en": "Text and graphics",
+   "zh-CN": "文字和图形"
+  },
+  "kinds": [
+   {
+    "id": "font",
+    "name": {
+     "en": "Font",
+     "zh-CN": "字体"
+    },
+    "categories": [
+     {
+      "id": "sans",
+      "name": {
+       "en": "Sans serif",
+       "zh-CN": "黑体"
+      }
+     },
+     {
+      "id": "serif",
+      "name": {
+       "en": "Serif",
+       "zh-CN": "宋体"
+      }
+     },
+     {
+      "id": "rounded",
+      "name": {
+       "en": "Rounded",
+       "zh-CN": "圆体"
+      }
+     },
+     {
+      "id": "brush-script",
+      "name": {
+       "en": "Brush script",
+       "zh-CN": "楷书和书法"
+      }
+     },
+     {
+      "id": "handwriting",
+      "name": {
+       "en": "Handwriting",
+       "zh-CN": "手写"
+      }
+     },
+     {
+      "id": "display",
+      "name": {
+       "en": "Display",
+       "zh-CN": "标题"
+      }
+     },
+     {
+      "id": "mono",
+      "name": {
+       "en": "Monospaced",
+       "zh-CN": "等宽"
+      }
+     },
+     {
+      "id": "icon",
+      "name": {
+       "en": "Icon font",
+       "zh-CN": "图标字体"
+      }
+     }
+    ]
+   },
+   {
+    "id": "text-style",
+    "name": {
+     "en": "Text style",
+     "zh-CN": "文字样式"
+    },
+    "categories": [
+     {
+      "id": "title",
+      "name": {
+       "en": "Title",
+       "zh-CN": "标题"
+      }
+     },
+     {
+      "id": "subtitle",
+      "name": {
+       "en": "Subtitle",
+       "zh-CN": "字幕"
+      }
+     },
+     {
+      "id": "fancy",
+      "name": {
+       "en": "Fancy text",
+       "zh-CN": "花字"
+      }
+     },
+     {
+      "id": "lower-third",
+      "name": {
+       "en": "Lower third",
+       "zh-CN": "人名条"
+      }
+     }
+    ]
+   },
+   {
+    "id": "graphic",
+    "name": {
+     "en": "Graphic",
+     "zh-CN": "图形"
+    },
+    "categories": [
+     {
+      "id": "icon",
+      "name": {
+       "en": "Icon",
+       "zh-CN": "图标"
+      }
+     },
+     {
+      "id": "shape",
+      "name": {
+       "en": "Shape",
+       "zh-CN": "形状"
+      }
+     },
+     {
+      "id": "frame",
+      "name": {
+       "en": "Frame",
+       "zh-CN": "边框"
+      }
+     },
+     {
+      "id": "arrow",
+      "name": {
+       "en": "Arrows and callouts",
+       "zh-CN": "箭头和标注"
+      }
+     },
+     {
+      "id": "chart",
+      "name": {
+       "en": "Chart parts",
+       "zh-CN": "图表零件"
+      }
+     }
+    ]
+   },
+   {
+    "id": "brush",
+    "name": {
+     "en": "Brush",
+     "zh-CN": "画笔"
+    },
+    "categories": [
+     {
+      "id": "hard",
+      "name": {
+       "en": "Hard",
+       "zh-CN": "硬边"
+      }
+     },
+     {
+      "id": "soft",
+      "name": {
+       "en": "Soft",
+       "zh-CN": "柔边"
+      }
+     },
+     {
+      "id": "texture",
+      "name": {
+       "en": "Texture",
+       "zh-CN": "纹理"
+      }
+     },
+     {
+      "id": "special",
+      "name": {
+       "en": "Special",
+       "zh-CN": "特殊"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "templates",
+  "name": {
+   "en": "Templates",
+   "zh-CN": "模板"
+  },
+  "kinds": [
+   {
+    "id": "template",
+    "name": {
+     "en": "Project template",
+     "zh-CN": "工程模板"
+    },
+    "categories": [
+     {
+      "id": "opener",
+      "name": {
+       "en": "Opener",
+       "zh-CN": "片头"
+      }
+     },
+     {
+      "id": "closer",
+      "name": {
+       "en": "Closer",
+       "zh-CN": "片尾"
+      }
+     },
+     {
+      "id": "title",
+      "name": {
+       "en": "Title",
+       "zh-CN": "标题"
+      }
+     },
+     {
+      "id": "lower-third",
+      "name": {
+       "en": "Lower third",
+       "zh-CN": "人名条"
+      }
+     },
+     {
+      "id": "subtitle",
+      "name": {
+       "en": "Subtitle",
+       "zh-CN": "字幕"
+      }
+     },
+     {
+      "id": "logo",
+      "name": {
+       "en": "Logo",
+       "zh-CN": "LOGO"
+      }
+     },
+     {
+      "id": "chart",
+      "name": {
+       "en": "Charts and data",
+       "zh-CN": "图表和数据"
+      }
+     },
+     {
+      "id": "vertical",
+      "name": {
+       "en": "Vertical, social media",
+       "zh-CN": "社交媒体竖版"
+      }
+     },
+     {
+      "id": "product",
+      "name": {
+       "en": "Product",
+       "zh-CN": "产品展示"
+      }
+     },
+     {
+      "id": "album",
+      "name": {
+       "en": "Photo album",
+       "zh-CN": "相册"
+      }
+     },
+     {
+      "id": "broadcast",
+      "name": {
+       "en": "Live broadcast",
+       "zh-CN": "直播包装"
+      }
+     }
+    ]
+   },
+   {
+    "id": "essential-graphics",
+    "name": {
+     "en": "Essential Graphics template",
+     "zh-CN": "基本图形模板"
+    },
+    "categories": [
+     {
+      "id": "opener",
+      "name": {
+       "en": "Opener",
+       "zh-CN": "片头"
+      }
+     },
+     {
+      "id": "closer",
+      "name": {
+       "en": "Closer",
+       "zh-CN": "片尾"
+      }
+     },
+     {
+      "id": "title",
+      "name": {
+       "en": "Title",
+       "zh-CN": "标题"
+      }
+     },
+     {
+      "id": "lower-third",
+      "name": {
+       "en": "Lower third",
+       "zh-CN": "人名条"
+      }
+     },
+     {
+      "id": "subtitle",
+      "name": {
+       "en": "Subtitle",
+       "zh-CN": "字幕"
+      }
+     },
+     {
+      "id": "logo",
+      "name": {
+       "en": "Logo",
+       "zh-CN": "LOGO"
+      }
+     },
+     {
+      "id": "chart",
+      "name": {
+       "en": "Charts and data",
+       "zh-CN": "图表和数据"
+      }
+     },
+     {
+      "id": "vertical",
+      "name": {
+       "en": "Vertical, social media",
+       "zh-CN": "社交媒体竖版"
+      }
+     },
+     {
+      "id": "product",
+      "name": {
+       "en": "Product",
+       "zh-CN": "产品展示"
+      }
+     },
+     {
+      "id": "album",
+      "name": {
+       "en": "Photo album",
+       "zh-CN": "相册"
+      }
+     },
+     {
+      "id": "broadcast",
+      "name": {
+       "en": "Live broadcast",
+       "zh-CN": "直播包装"
+      }
+     }
+    ]
+   },
+   {
+    "id": "composition-preset",
+    "name": {
+     "en": "Composition preset",
+     "zh-CN": "合成预设"
+    },
+    "categories": [
+     {
+      "id": "landscape",
+      "name": {
+       "en": "Landscape",
+       "zh-CN": "横版"
+      }
+     },
+     {
+      "id": "portrait",
+      "name": {
+       "en": "Portrait",
+       "zh-CN": "竖版"
+      }
+     },
+     {
+      "id": "square",
+      "name": {
+       "en": "Square",
+       "zh-CN": "方形"
+      }
+     },
+     {
+      "id": "cinema",
+      "name": {
+       "en": "Cinema",
+       "zh-CN": "电影"
+      }
+     },
+     {
+      "id": "outdoor",
+      "name": {
+       "en": "Outdoor screen",
+       "zh-CN": "户外屏"
+      }
+     },
+     {
+      "id": "projection",
+      "name": {
+       "en": "Projection",
+       "zh-CN": "投影"
+      }
+     }
+    ]
+   },
+   {
+    "id": "output-preset",
+    "name": {
+     "en": "Output preset",
+     "zh-CN": "输出预设"
+    },
+    "categories": [
+     {
+      "id": "platform",
+      "name": {
+       "en": "Upload",
+       "zh-CN": "平台投稿"
+      }
+     },
+     {
+      "id": "delivery",
+      "name": {
+       "en": "Delivery",
+       "zh-CN": "交付"
+      }
+     },
+     {
+      "id": "alpha",
+      "name": {
+       "en": "Alpha channel",
+       "zh-CN": "透明通道"
+      }
+     },
+     {
+      "id": "web",
+      "name": {
+       "en": "Web",
+       "zh-CN": "网页"
+      }
+     },
+     {
+      "id": "proxy",
+      "name": {
+       "en": "Proxy",
+       "zh-CN": "代理"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "footage",
+  "name": {
+   "en": "Footage",
+   "zh-CN": "素材"
+  },
+  "kinds": [
+   {
+    "id": "video",
+    "name": {
+     "en": "Video",
+     "zh-CN": "视频"
+    }
+   },
+   {
+    "id": "picture",
+    "name": {
+     "en": "Pictures and textures",
+     "zh-CN": "图片和纹理"
+    }
+   },
+   {
+    "id": "sound-effect",
+    "name": {
+     "en": "Sound effect",
+     "zh-CN": "音效"
+    }
+   },
+   {
+    "id": "music",
+    "name": {
+     "en": "Music",
+     "zh-CN": "音乐"
+    }
+   },
+   {
+    "id": "model",
+    "name": {
+     "en": "3D models and environment lights",
+     "zh-CN": "三维模型和环境光"
+    }
+   }
+  ]
+ },
+ {
+  "id": "after-effects",
+  "name": {
+   "en": "For After Effects",
+   "zh-CN": "AE 的东西"
+  },
+  "kinds": [
+   {
+    "id": "ae-plugin",
+    "name": {
+     "en": "AE plug-in",
+     "zh-CN": "AE 插件"
+    },
+    "categories": [
+     {
+      "id": "3d-channel",
+      "name": {
+       "en": "3D Channel",
+       "zh-CN": "3D 通道"
+      }
+     },
+     {
+      "id": "audio",
+      "name": {
+       "en": "Audio",
+       "zh-CN": "音频"
+      }
+     },
+     {
+      "id": "blur-sharpen",
+      "name": {
+       "en": "Blur & Sharpen",
+       "zh-CN": "模糊和锐化"
+      }
+     },
+     {
+      "id": "channel",
+      "name": {
+       "en": "Channel",
+       "zh-CN": "通道"
+      }
+     },
+     {
+      "id": "color-correction",
+      "name": {
+       "en": "Color Correction",
+       "zh-CN": "颜色校正"
+      }
+     },
+     {
+      "id": "distort",
+      "name": {
+       "en": "Distort",
+       "zh-CN": "扭曲"
+      }
+     },
+     {
+      "id": "expression-controls",
+      "name": {
+       "en": "Expression Controls",
+       "zh-CN": "表达式控制"
+      }
+     },
+     {
+      "id": "generate",
+      "name": {
+       "en": "Generate",
+       "zh-CN": "生成"
+      }
+     },
+     {
+      "id": "immersive-video",
+      "name": {
+       "en": "Immersive Video",
+       "zh-CN": "沉浸式视频"
+      }
+     },
+     {
+      "id": "keying",
+      "name": {
+       "en": "Keying",
+       "zh-CN": "抠像"
+      }
+     },
+     {
+      "id": "matte",
+      "name": {
+       "en": "Matte",
+       "zh-CN": "遮罩"
+      }
+     },
+     {
+      "id": "noise-grain",
+      "name": {
+       "en": "Noise & Grain",
+       "zh-CN": "杂色和颗粒"
+      }
+     },
+     {
+      "id": "perspective",
+      "name": {
+       "en": "Perspective",
+       "zh-CN": "透视"
+      }
+     },
+     {
+      "id": "simulation",
+      "name": {
+       "en": "Simulation",
+       "zh-CN": "模拟"
+      }
+     },
+     {
+      "id": "stylize",
+      "name": {
+       "en": "Stylize",
+       "zh-CN": "风格化"
+      }
+     },
+     {
+      "id": "text",
+      "name": {
+       "en": "Text",
+       "zh-CN": "文本"
+      }
+     },
+     {
+      "id": "time",
+      "name": {
+       "en": "Time",
+       "zh-CN": "时间"
+      }
+     },
+     {
+      "id": "transition",
+      "name": {
+       "en": "Transition",
+       "zh-CN": "过渡"
+      }
+     },
+     {
+      "id": "utility",
+      "name": {
+       "en": "Utility",
+       "zh-CN": "实用工具"
+      }
+     },
+     {
+      "id": "effect",
+      "name": {
+       "en": "All of `effect`",
+       "zh-CN": "的全部分类"
+      }
+     },
+     {
+      "id": "format",
+      "name": {
+       "en": "Format",
+       "zh-CN": "格式"
+      }
+     },
+     {
+      "id": "tool",
+      "name": {
+       "en": "Tool",
+       "zh-CN": "工具"
+      }
+     }
+    ]
+   },
+   {
+    "id": "ae-script",
+    "name": {
+     "en": "AE script",
+     "zh-CN": "AE 脚本"
+    },
+    "categories": [
+     {
+      "id": "layer",
+      "name": {
+       "en": "Layers",
+       "zh-CN": "图层"
+      }
+     },
+     {
+      "id": "keyframe",
+      "name": {
+       "en": "Keyframes",
+       "zh-CN": "关键帧"
+      }
+     },
+     {
+      "id": "text",
+      "name": {
+       "en": "Text",
+       "zh-CN": "文字"
+      }
+     },
+     {
+      "id": "shape",
+      "name": {
+       "en": "Shapes",
+       "zh-CN": "形状"
+      }
+     },
+     {
+      "id": "organize",
+      "name": {
+       "en": "Organize",
+       "zh-CN": "整理"
+      }
+     },
+     {
+      "id": "batch",
+      "name": {
+       "en": "Batch",
+       "zh-CN": "批量"
+      }
+     },
+     {
+      "id": "render",
+      "name": {
+       "en": "Render",
+       "zh-CN": "渲染"
+      }
+     },
+     {
+      "id": "expression",
+      "name": {
+       "en": "Expressions",
+       "zh-CN": "表达式"
+      }
+     }
+    ]
+   },
+   {
+    "id": "ae-extension",
+    "name": {
+     "en": "AE extension panel",
+     "zh-CN": "AE 扩展面板"
+    },
+    "categories": [
+     {
+      "id": "animation",
+      "name": {
+       "en": "Animation",
+       "zh-CN": "动画"
+      }
+     },
+     {
+      "id": "text",
+      "name": {
+       "en": "Text",
+       "zh-CN": "文字"
+      }
+     },
+     {
+      "id": "library",
+      "name": {
+       "en": "Library",
+       "zh-CN": "素材库"
+      }
+     },
+     {
+      "id": "export",
+      "name": {
+       "en": "Export",
+       "zh-CN": "导出"
+      }
+     },
+     {
+      "id": "collaboration",
+      "name": {
+       "en": "Collaboration",
+       "zh-CN": "协作"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "bae-extensions",
+  "name": {
+   "en": "BAE extensions",
+   "zh-CN": "BAE 扩展"
+  },
+  "kinds": [
+   {
+    "id": "panel",
+    "name": {
+     "en": "A new panel",
+     "zh-CN": "加面板"
+    },
+    "categories": [
+     {
+      "id": "node",
+      "name": {
+       "en": "Nodes",
+       "zh-CN": "节点和图形化"
+      }
+     },
+     {
+      "id": "animation",
+      "name": {
+       "en": "Animation",
+       "zh-CN": "动画"
+      }
+     },
+     {
+      "id": "library",
+      "name": {
+       "en": "Library",
+       "zh-CN": "素材"
+      }
+     },
+     {
+      "id": "check",
+      "name": {
+       "en": "Checks",
+       "zh-CN": "检查"
+      }
+     },
+     {
+      "id": "ai",
+      "name": {
+       "en": "AI",
+       "zh-CN": "AI"
+      }
+     }
+    ]
+   },
+   {
+    "id": "tool",
+    "name": {
+     "en": "Another tool in place of BAE's",
+     "zh-CN": "换工具"
+    },
+    "categories": [
+     {
+      "id": "mask-path",
+      "name": {
+       "en": "Pen and mask paths",
+       "zh-CN": "钢笔和遮罩路径"
+      }
+     },
+     {
+      "id": "speed-graph",
+      "name": {
+       "en": "Speed graph",
+       "zh-CN": "速度曲线"
+      }
+     },
+     {
+      "id": "transform",
+      "name": {
+       "en": "Transform handles",
+       "zh-CN": "变换手柄"
+      }
+     },
+     {
+      "id": "snap",
+      "name": {
+       "en": "Align and snap",
+       "zh-CN": "对齐吸附"
+      }
+     }
+    ]
+   },
+   {
+    "id": "viewer-guide",
+    "name": {
+     "en": "Viewer guides",
+     "zh-CN": "查看器辅助"
+    },
+    "categories": [
+     {
+      "id": "safe-area",
+      "name": {
+       "en": "Safe areas",
+       "zh-CN": "安全框"
+      }
+     },
+     {
+      "id": "guide",
+      "name": {
+       "en": "Guides",
+       "zh-CN": "参考线"
+      }
+     },
+     {
+      "id": "scope",
+      "name": {
+       "en": "Scopes",
+       "zh-CN": "示波器"
+      }
+     },
+     {
+      "id": "composition",
+      "name": {
+       "en": "Framing",
+       "zh-CN": "构图"
+      }
+     }
+    ]
+   },
+   {
+    "id": "agent-skill",
+    "name": {
+     "en": "Agent skill",
+     "zh-CN": "Agent 技能"
+    },
+    "categories": [
+     {
+      "id": "animate",
+      "name": {
+       "en": "Animate",
+       "zh-CN": "做动画"
+      }
+     },
+     {
+      "id": "organize",
+      "name": {
+       "en": "Organize",
+       "zh-CN": "整理工程"
+      }
+     },
+     {
+      "id": "check",
+      "name": {
+       "en": "Check a delivery",
+       "zh-CN": "检查交付"
+      }
+     },
+     {
+      "id": "batch",
+      "name": {
+       "en": "Batch",
+       "zh-CN": "批量"
+      }
+     }
+    ]
+   }
+  ]
+ },
+ {
+  "id": "interface",
+  "name": {
+   "en": "Interface",
+   "zh-CN": "界面"
+  },
+  "kinds": [
+   {
+    "id": "skin",
+    "name": {
+     "en": "Skin",
+     "zh-CN": "皮肤"
+    },
+    "categories": [
+     {
+      "id": "dark",
+      "name": {
+       "en": "Dark",
+       "zh-CN": "深色"
+      }
+     },
+     {
+      "id": "light",
+      "name": {
+       "en": "Light",
+       "zh-CN": "浅色"
+      }
+     },
+     {
+      "id": "high-contrast",
+      "name": {
+       "en": "High contrast",
+       "zh-CN": "高对比"
+      }
+     },
+     {
+      "id": "eye-care",
+      "name": {
+       "en": "Easy on the eyes",
+       "zh-CN": "护眼"
+      }
+     },
+     {
+      "id": "color-blind",
+      "name": {
+       "en": "Color-blind friendly",
+       "zh-CN": "色弱友好"
+      }
+     },
+     {
+      "id": "other-software",
+      "name": {
+       "en": "Like another program",
+       "zh-CN": "像别的软件"
+      }
+     }
+    ]
+   },
+   {
+    "id": "workspace",
+    "name": {
+     "en": "Workspace",
+     "zh-CN": "工作区"
+    },
+    "categories": [
+     {
+      "id": "animation",
+      "name": {
+       "en": "Animation",
+       "zh-CN": "动画"
+      }
+     },
+     {
+      "id": "compositing",
+      "name": {
+       "en": "Compositing",
+       "zh-CN": "合成"
+      }
+     },
+     {
+      "id": "color",
+      "name": {
+       "en": "Color",
+       "zh-CN": "调色"
+      }
+     },
+     {
+      "id": "text",
+      "name": {
+       "en": "Text",
+       "zh-CN": "文字"
+      }
+     },
+     {
+      "id": "small-screen",
+      "name": {
+       "en": "Small screen",
+       "zh-CN": "小屏"
+      }
+     },
+     {
+      "id": "two-screens",
+      "name": {
+       "en": "Two screens",
+       "zh-CN": "双屏"
+      }
+     }
+    ]
+   },
+   {
+    "id": "keymap",
+    "name": {
+     "en": "Keyboard shortcuts",
+     "zh-CN": "快捷键方案"
+    },
+    "categories": [
+     {
+      "id": "other-software",
+      "name": {
+       "en": "Like another program",
+       "zh-CN": "像别的软件"
+      }
+     },
+     {
+      "id": "left-hand",
+      "name": {
+       "en": "Left hand",
+       "zh-CN": "左手"
+      }
+     },
+     {
+      "id": "one-hand",
+      "name": {
+       "en": "One hand",
+       "zh-CN": "单手"
+      }
+     },
+     {
+      "id": "teaching",
+      "name": {
+       "en": "Teaching",
+       "zh-CN": "教学"
+      }
+     }
+    ]
+   },
+   {
+    "id": "language",
+    "name": {
+     "en": "Language pack",
+     "zh-CN": "语言包"
+    }
+   },
+   {
+    "id": "plugin-names",
+    "name": {
+     "en": "Translated names of plug-ins",
+     "zh-CN": "插件汉化词库"
+    }
+   }
+  ]
+ },
+ {
+  "id": "tools",
+  "name": {
+   "en": "Tools and connections",
+   "zh-CN": "工具和连接"
+  },
+  "kinds": [
+   {
+    "id": "script",
+    "name": {
+     "en": "Script tool",
+     "zh-CN": "脚本工具"
+    },
+    "categories": [
+     {
+      "id": "layer",
+      "name": {
+       "en": "Layers",
+       "zh-CN": "图层"
+      }
+     },
+     {
+      "id": "keyframe",
+      "name": {
+       "en": "Keyframes",
+       "zh-CN": "关键帧"
+      }
+     },
+     {
+      "id": "text",
+      "name": {
+       "en": "Text",
+       "zh-CN": "文字"
+      }
+     },
+     {
+      "id": "organize",
+      "name": {
+       "en": "Organize",
+       "zh-CN": "整理"
+      }
+     },
+     {
+      "id": "batch",
+      "name": {
+       "en": "Batch",
+       "zh-CN": "批量"
+      }
+     },
+     {
+      "id": "check",
+      "name": {
+       "en": "Checks",
+       "zh-CN": "检查"
+      }
+     }
+    ]
+   },
+   {
+    "id": "format",
+    "name": {
+     "en": "Import and export format",
+     "zh-CN": "导入导出格式"
+    },
+    "categories": [
+     {
+      "id": "video",
+      "name": {
+       "en": "Video",
+       "zh-CN": "视频"
+      }
+     },
+     {
+      "id": "picture",
+      "name": {
+       "en": "Pictures",
+       "zh-CN": "图片"
+      }
+     },
+     {
+      "id": "animation",
+      "name": {
+       "en": "Animation",
+       "zh-CN": "动画"
+      }
+     },
+     {
+      "id": "3d",
+      "name": {
+       "en": "3D",
+       "zh-CN": "三维"
+      }
+     },
+     {
+      "id": "data",
+      "name": {
+       "en": "Data",
+       "zh-CN": "数据"
+      }
+     }
+    ]
+   },
+   {
+    "id": "connection",
+    "name": {
+     "en": "Connection to another program",
+     "zh-CN": "连接别的软件"
+    }
+   },
+   {
+    "id": "tutorial",
+    "name": {
+     "en": "Tutorial",
+     "zh-CN": "教程"
+    },
+    "categories": [
+     {
+      "id": "beginner",
+      "name": {
+       "en": "Beginner",
+       "zh-CN": "入门"
+      }
+     },
+     {
+      "id": "animation",
+      "name": {
+       "en": "Animation",
+       "zh-CN": "动画"
+      }
+     },
+     {
+      "id": "compositing",
+      "name": {
+       "en": "Compositing",
+       "zh-CN": "合成"
+      }
+     },
+     {
+      "id": "effects",
+      "name": {
+       "en": "Effects",
+       "zh-CN": "效果"
+      }
+     },
+     {
+      "id": "exercise",
+      "name": {
+       "en": "Exercise project",
+       "zh-CN": "练习工程"
+      }
+     }
+    ]
+   }
+  ]
+ }
+]

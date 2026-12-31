@@ -1,0 +1,20 @@
+[plugin]
+name = "循环关键帧"
+description = "让选中图层的关键帧一直重复到图层结束。"
+
+[market]
+about = "选中图层里每个有关键帧的属性，过了最后一个关键帧就重复：从头再来，或者来回走。用的是表达式，关键帧原样留着，随时能改；另有一条命令去掉循环。"
+changes = "第一版。"
+tags = ["循环", "重复", "来回", "表达式", "无限"]
+
+[command.cycle]
+name = "循环关键帧"
+description = "选中图层的动画从头重复。"
+
+[command.ping-pong]
+name = "来回循环关键帧"
+description = "选中图层的动画来回重复。"
+
+[command.stop]
+name = "去掉循环"
+description = "去掉这两条命令加的循环。"

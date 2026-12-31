@@ -1,0 +1,91 @@
+schema_version = 1
+
+[plugin]
+id = "org.bae.light-leak"
+version = "1.0.0"
+api = "1.0"
+name = "Light Leak"
+description = "Warm light that drifts over the picture, as on film."
+authors = ["BAE"]
+license = "Apache-2.0"
+
+[market]
+category = "generate"
+tags = ["film", "light leak", "flare", "warm", "wedding", "analog"]
+cover = "images/cover.jpg"
+about = "Light that came into the camera from the side. It moves by itself; the variation gives you another one. Added to the picture as light is, so nothing turns grey."
+changes = "First version."
+repository = "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/light-leak"
+
+[[effect]]
+id = "light-leak"
+name = "Light Leak"
+category = "Generate"
+implementation = "wgsl"
+keywords = ["film", "light leak", "flare", "warm", "wedding", "analog"]
+flags = ["non-param-vary", "keeps-alpha"]
+shader = "shaders/light_leak.wgsl"
+style = "pixel"
+identity_when = "params.strength == 0"
+
+[[effect.param]]
+id = 1
+key = "strength"
+type = "float"
+name = "Intensity"
+default = 80.0
+range = [0.0, 300.0]
+slider = [0.0, 150.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 2
+key = "near"
+type = "color"
+name = "Color"
+default = [1.0, 0.36, 0.1, 1.0]
+
+[[effect.param]]
+id = 3
+key = "far"
+type = "color"
+name = "Second Color"
+default = [1.0, 0.75, 0.3, 1.0]
+
+[[effect.param]]
+id = 4
+key = "side"
+type = "angle"
+name = "From"
+default = 0.0
+
+[[effect.param]]
+id = 5
+key = "reach"
+type = "float"
+name = "Reach"
+default = 55.0
+range = [0.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 6
+key = "speed"
+type = "float"
+name = "Speed"
+default = 100.0
+range = [0.0, 1000.0]
+slider = [0.0, 300.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 7
+key = "variation"
+type = "int"
+name = "Variation"
+default = 1
+range = [0, 10000]
+slider = [0, 50]

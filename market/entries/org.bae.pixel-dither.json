@@ -1,0 +1,60 @@
+{
+  "id": "org.bae.pixel-dither",
+  "kind": "effect",
+  "name": {
+    "en": "Pixel Dither",
+    "zh-CN": "像素抖动"
+  },
+  "summary": {
+    "en": "Big pixels and few colours, as on an old computer.",
+    "zh-CN": "大像素、少颜色，像老电脑的画面。"
+  },
+  "about": {
+    "en": "Draws the picture in large pixels with a few colours and an ordered pattern between them. Two colours of your own, the four greens of a handheld, sixteen colours of an old PC, or steps of the layer's own colours.",
+    "zh-CN": "用大像素和很少几种颜色画出画面，中间的过渡用规则的点阵。可以用自己选的两种颜色、老掌机的四种绿、老电脑的十六色，或者图层自己的颜色分级。"
+  },
+  "author": {
+    "name": "BAE"
+  },
+  "license": "Apache-2.0",
+  "repository": "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/pixel-dither",
+  "category": "stylize",
+  "shelves": [
+    "effect/stylize"
+  ],
+  "tags": [
+    "pixel",
+    "dither",
+    "8-bit",
+    "game",
+    "retro",
+    "bayer",
+    "像素",
+    "抖动",
+    "8位",
+    "游戏",
+    "复古"
+  ],
+  "cover": {
+    "url": "pictures/org.bae.pixel-dither-b008234e.jpg",
+    "size": 137435,
+    "sha256": "b008234ef3ced095814c1c4947c5d2b5630d5d3feca7f8c82f634ddadacccdda"
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "published": "2026-12-27",
+      "package": {
+        "url": "packages/org.bae.pixel-dither-1.0.0.baeplugin",
+        "size": 113949,
+        "sha256": "3db8b7a8fda9b09f3873e7e86b623930f972323dad946cd136bb424fafc8cc0d"
+      },
+      "fingerprint": "f6cff9632031d3db19dcb99320ef611d68b472fcde0114ceb8702aa087402a75",
+      "level": "content",
+      "changes": {
+        "en": "First version.",
+        "zh-CN": "第一版。"
+      }
+    }
+  ]
+}

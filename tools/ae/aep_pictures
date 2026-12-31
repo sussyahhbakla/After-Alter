@@ -1,0 +1,339 @@
+#!/usr/bin/env python3
+"""Let After Effects draw what BAE makes, and compare with BAE's pictures.
+
+    tools/ae/aep_pictures                 # every kind of layer, about a minute after compiling
+    tools/ae/aep_pictures --aerender      # the same with aerender: the After Effects that may be open is left alone
+    tools/ae/aep_pictures --again         # only After Effects, on the files of the last run
+
+Reading a file back in After Effects says that every value is right; whether it draws the layer only a picture says
+(BAE 0.2.0's shape layers read back right and drew nothing).
+
+1. The test `every_new_layer_is_the_same_picture_from_its_aep` (apps/bae/src/acceptance/ae_pictures.rs) makes a comp for
+   each kind of layer (solid, text, shape, footage, pre-comp; with masks, styles, effects, 3D, keyframes; null,
+   adjustment, camera, light, matte) and for each way to a shape layer, in a new project and in one from After Effects,
+   and saves both as .aep, with BAE's picture of each comp. z_changed.aep is the first again with other content;
+   in_3d.aep has cameras, lights, materials, shadows, depth of field, parents and pre-comps (scenes_3d.js there).
+2. After Effects opens each file and draws each of those comps; aerender draws one comp that shows each for a frame.
+3. A comp is wrong when After Effects draws nothing, or something else than BAE: edges may differ by their
+   anti-aliasing, areas may not.
+
+Prints what is wrong; exit code 1 if anything is. See tools/ae/README.md.
+"""
+import argparse
+import hashlib
+import json
+import os
+import shlex
+import shutil
+import signal
+import struct
+import subprocess
+import sys
+import time
+import zlib
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+REPO = os.path.dirname(os.path.dirname(HERE))
+TEST = "every_new_layer_is_the_same_picture_from_its_aep"
+PREFIX = "BAE "
+# A folder this script made: it may empty it.
+MARK = ".aep_pictures"
+# How long After Effects is held at a time, so that others get their turn.
+HOLD = 240
+# Differences are of the mean of 4 x 4 pixels, premultiplied, 0-255: thinner ones are edges.
+BLOCK = 4
+# A block further apart than this is wrong; so is a picture whose drawn blocks are further apart on average.
+WORST, MEAN = 64, 12
+AERENDER = "/Applications/Adobe After Effects 2026/aerender"
+# Seconds it may take for a project: it draws a hundred small frames in ten.
+PATIENCE = 240
+# It draws the same file the same way: what it drew is kept here by the file's content, and not drawn again.
+KEPT = os.path.expanduser("~/Library/Caches/bae-aep-pictures")
+# Comps that are known to look different, and why: After Effects only has to draw something.
+KNOWN = {
+    "BAE emoji": "After Effects has emoji of its own",
+}
+
+
+def arguments():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument("--out", default=os.path.join(REPO, "target", "aep-pictures"), help="where the files go")
+    p.add_argument("--aerender", action="store_true", help="draw with aerender, not in the After Effects that is open")
+    p.add_argument("--only", help="only the projects whose names have this in them")
+    p.add_argument("--again", action="store_true", help="only After Effects, on the files of the last run")
+    p.add_argument("--compare", action="store_true", help="only compare the pictures of the last run")
+    p.add_argument("--all", action="store_true", help="list every comp with its difference")
+    p.add_argument("--cargo", default=os.environ.get("BAE_CARGO", "cargo"), help="cargo or a wrapper (BAE_CARGO)")
+    return p.parse_args()
+
+
+def fresh_folder(path):
+    if os.path.isdir(path) and os.listdir(path):
+        if not os.path.exists(os.path.join(path, MARK)):
+            sys.exit(f"{path} has other files in it: name an empty folder")
+        shutil.rmtree(path)
+    os.makedirs(path, exist_ok=True)
+    open(os.path.join(path, MARK), "w").close()
+
+
+def make(a):
+    args = [os.path.expanduser(a.cargo), "test", "-p", "bae", "--bin", "bae", TEST, "--", "--nocapture"]
+    ran = subprocess.run(args, cwd=REPO, env=dict(os.environ, BAE_AE_PICTURES=a.out), stdout=subprocess.PIPE,
+                         stderr=subprocess.STDOUT, text=True)
+    if ran.returncode != 0:
+        sys.exit(ran.stdout[-6000:] + "\nBAE's half failed")
+
+
+def draw_in_ae(projects, a):
+    """What After Effects says of each project ("ok" or why not) and the comps it drew nothing for."""
+    listed = os.path.join(a.out, "projects.txt")
+    for project in projects:
+        os.makedirs(os.path.join(project[:-4], "ae"), exist_ok=True)
+    with open(listed, "w", encoding="utf-8") as f:
+        f.write("".join(f"{p}\t{os.path.join(p[:-4], 'ae')}\n" for p in projects))
+    out = listed + ".out"
+    if os.path.exists(out):
+        os.remove(out)
+    script = os.path.join(a.out, "draw.jsx")
+    with open(script, "w", encoding="utf-8") as f:
+        f.write("var LIST = %s, PREFIX = %s, UNTIL = %d;\n$.evalFile(new File(%s));\n" % (
+            json.dumps(listed), json.dumps(PREFIX), HOLD, json.dumps(os.path.join(HERE, "aep_draw_each.jsx"))))
+    # Under one lock: an After Effects someone may be using is left alone, and so is the project in it.
+    aectl = shlex.quote(os.path.join(HERE, "aectl"))
+    run = f"{aectl} free && {aectl} run --timeout {HOLD + 120} {shlex.quote(script)}"
+    said, nothing = {}, set()
+    while len(said) < len(projects):
+        ran = subprocess.run([os.path.join(HERE, "aectl"), "lock", "--", "bash", "-c", run], stdout=subprocess.PIPE,
+                             text=True)
+        before = len(said)
+        if os.path.exists(out):
+            with open(out, encoding="utf-8") as f:
+                for line in f:
+                    number, what, *comp = line.rstrip("\n").split("\t")
+                    if what == "NOTHING":
+                        nothing.add((projects[int(number)], comp[0]))
+                    else:
+                        said[int(number)] = what
+        # After a dialog (3) or no answer (4) aectl has started After Effects again. Anything else is for someone to
+        # look at.
+        if ran.returncode not in (0, 3, 4) or len(said) == before:
+            print(f"  stopped: {ran.stdout.strip()[-600:]}")
+            break
+    names = {"STARTED": "After Effects did not come back from it"}
+    return {p: names.get(said.get(i), said.get(i, "not opened")) for i, p in enumerate(projects)}, nothing
+
+
+def started_by(pid):
+    """The processes that `pid` started, and those they did."""
+    found = [int(p) for p in subprocess.run(["pgrep", "-P", str(pid)], stdout=subprocess.PIPE).stdout.split()]
+    return found + [p for child in found for p in started_by(child)]
+
+
+def draw_by_aerender(projects):
+    """The same as `draw_in_ae` by aerender, a program of its own for each project."""
+    said = {}
+    for project in projects:
+        names, folder = lined_up(project), os.path.join(project[:-4], "ae")
+        shutil.rmtree(folder, ignore_errors=True)
+        with open(project, "rb") as f:
+            kept = os.path.join(KEPT, hashlib.sha256(f.read()).hexdigest()[:20])
+        if os.path.isdir(kept):
+            shutil.copytree(kept, folder)
+            said[project] = "ok"
+            continue
+        # Now and then it ends without a word and without a frame: it gets a second try.
+        for _ in range(2):
+            shutil.rmtree(folder, ignore_errors=True)
+            os.makedirs(folder)
+            command = [AERENDER, "-project", project, "-comp", "frames", "-OMtemplate", "Photoshop",
+                       "-output", os.path.join(folder, "[####].psd"), "-close", "DO_NOT_SAVE_CHANGES"]
+            with open(os.path.join(project[:-4], "aerender.txt"), "w") as log:
+                program = subprocess.Popen(command, stdout=log, stderr=log, stdin=subprocess.DEVNULL)
+                began, own = time.time(), set()
+                while program.poll() is None and time.time() - began < PATIENCE:
+                    time.sleep(1)
+                    own.update(started_by(program.pid))
+                # Only what this started, should it still be there.
+                for pid in [program.pid, *own] if program.poll() is None else []:
+                    try:
+                        os.kill(pid, signal.SIGKILL)
+                    except ProcessLookupError:
+                        pass
+                program.wait()
+            frames = sorted(os.listdir(folder))
+            if len(frames) == len(names):
+                break
+        said[project] = "ok" if len(frames) == len(names) else f"{len(frames)} of {len(names)} frames ({log.name})"
+        for frame, name in zip(frames, names):
+            os.rename(os.path.join(folder, frame), os.path.join(folder, name + ".psd"))
+        if said[project] == "ok":
+            shutil.copytree(folder, kept)
+    return said, set()
+
+
+def layers_of_psd(path):
+    """Width, height and the premultiplied RGBA bytes of a PSD file of aerender's: 8 bits, one picture."""
+    with open(path, "rb") as f:
+        data = f.read()
+    channels, h, w, depth = struct.unpack(">HIIH", data[12:24])
+    if depth != 8:
+        raise ValueError(f"{path}: {depth} bits")
+    at = 26
+    for _ in range(3):
+        at += 4 + struct.unpack(">I", data[at:at + 4])[0]
+    packed, at, size = struct.unpack(">H", data[at:at + 2])[0], at + 2, w * h
+    if packed == 0:
+        planes = [data[at + c * size:at + (c + 1) * size] for c in range(channels)]
+    else:
+        lengths = struct.unpack(f">{channels * h}H", data[at:at + 2 * channels * h])
+        at, rows = at + 2 * channels * h, []
+        for length in lengths:
+            row, end = bytearray(), at + length
+            while at < end:
+                head = data[at]
+                if head < 128:
+                    row += data[at + 1:at + head + 2]
+                    at += head + 2
+                else:
+                    row += data[at + 1:at + 2] * (257 - head)
+                    at += 2
+            rows.append(bytes(row))
+        planes = [b"".join(rows[c * h:(c + 1) * h]) for c in range(channels)]
+    out = bytearray(b"\xff" * (4 * size))
+    for c, plane in enumerate(planes[:4]):
+        out[c::4] = plane
+    return w, h, bytes(out)
+
+
+def pixels(path, straight):
+    """Width, height and the premultiplied RGBA bytes of an 8-bit PNG file, RGB or RGBA, not interlaced."""
+    if path.endswith(".psd"):
+        return layers_of_psd(path)
+    with open(path, "rb") as f:
+        data = f.read()
+    at, packed = 8, b""
+    while at < len(data):
+        size, kind = struct.unpack(">I4s", data[at:at + 8])
+        body = data[at + 8:at + 8 + size]
+        if kind == b"IHDR":
+            w, h, depth, colour, _, _, interlaced = struct.unpack(">IIBBBBB", body)
+            if depth != 8 or colour not in (2, 6) or interlaced:
+                raise ValueError(f"{path}: another kind of PNG")
+        elif kind == b"IDAT":
+            packed += body
+        at += 12 + size
+    n = {2: 3, 6: 4}[colour]
+    raw, stride, out, above = zlib.decompress(packed), w * n, bytearray(), bytearray(w * n)
+    for y in range(h):
+        filtered = raw[y * (stride + 1)]
+        row = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for i in range(stride if filtered else 0):
+            left, up, corner = (row[i - n] if i >= n else 0), above[i], (above[i - n] if i >= n else 0)
+            if filtered == 1:
+                add = left
+            elif filtered == 2:
+                add = up
+            elif filtered == 3:
+                add = (left + up) // 2
+            else:
+                p = left + up - corner
+                far = abs(p - left), abs(p - up), abs(p - corner)
+                add = left if far[0] <= far[1] and far[0] <= far[2] else up if far[1] <= far[2] else corner
+            row[i] = (row[i] + add) & 255
+        above = row
+        for x in range(0, stride, n):
+            alpha = row[x + 3] if n == 4 else 255
+            out += bytes(v * alpha // 255 if straight else v for v in row[x:x + 3]) + bytes([alpha])
+    return w, h, bytes(out)
+
+
+def lined_up(project):
+    """The comps aerender draws of `project`."""
+    with open(os.path.join(project[:-4], "frames.txt"), encoding="utf-8") as f:
+        return f.read().split("\n")
+
+
+def blocks(picture):
+    """The mean of each BLOCK x BLOCK pixels, a list of four channels each."""
+    w, h, data = picture
+    out = []
+    for top in range(0, h, BLOCK):
+        for left in range(0, w, BLOCK):
+            total, count = [0] * 4, 0
+            for y in range(top, min(top + BLOCK, h)):
+                for x in range(left, min(left + BLOCK, w)):
+                    at = (y * w + x) * 4
+                    for c in range(4):
+                        total[c] += data[at + c]
+                    count += 1
+            out.append([t / count for t in total])
+    return out
+
+
+def compare(ours, theirs):
+    """The largest difference of a block and the mean one of the blocks either draws in; `None`: AE's is empty."""
+    a, b = pixels(ours, True), pixels(theirs, False)
+    if a[:2] != b[:2]:
+        return 255.0, 255.0
+    a, b = blocks(a), blocks(b)
+    off = [max(abs(p - q) for p, q in zip(x, y)) for x, y in zip(a, b) if any(x) or any(y)]
+    if any(any(x) for x in a) and not any(any(y) for y in b):
+        return None
+    return (max(off), sum(off) / len(off)) if off else (0.0, 0.0)
+
+
+def main():
+    a = arguments()
+    a.out = os.path.realpath(a.out)
+    begun, wrong = time.time(), []
+    if not (a.again or a.compare):
+        fresh_folder(a.out)
+        make(a)
+    projects = [os.path.join(a.out, f) for f in sorted(os.listdir(a.out)) if f.endswith(".aep")]
+    if not projects:
+        sys.exit(f"no projects in {a.out}")
+    if a.only:
+        projects = [p for p in projects if a.only in os.path.basename(p)]
+    if a.compare:
+        said, nothing = {p: "ok" for p in projects}, set()
+    else:
+        said, nothing = draw_by_aerender(projects) if a.aerender else draw_in_ae(projects, a)
+    drawn, known = 0, []
+    for project in projects:
+        name = os.path.basename(project)
+        if said[project] != "ok":
+            wrong.append(f"{name}: {said[project]}")
+            continue
+        ours, theirs = os.path.join(project[:-4], "bae"), os.path.join(project[:-4], "ae")
+        for picture in sorted(os.listdir(ours)):
+            comp, there = picture[:-4], os.path.join(theirs, picture)
+            if a.aerender:
+                there = there[:-4] + ".psd"
+                if comp not in lined_up(project):
+                    continue
+            if (project, comp) in nothing or not os.path.exists(there):
+                wrong.append(f"{name}: {comp}: After Effects draws nothing")
+                continue
+            drawn += 1
+            off = compare(os.path.join(ours, picture), there)
+            if off is None:
+                wrong.append(f"{name}: {comp}: After Effects draws an empty picture")
+                continue
+            if a.all:
+                print(f"{name}: {comp}: worst {off[0]:.1f}, mean {off[1]:.2f}")
+            if (off[0] > WORST or off[1] > MEAN) and comp in KNOWN:
+                known.append(f"{name}: {comp}: {KNOWN[comp]}")
+            elif off[0] > WORST or off[1] > MEAN:
+                wrong.append(f"{name}: {comp}: another picture (worst {off[0]:.0f}, mean {off[1]:.1f} of 255)\n"
+                             f"  {os.path.join(ours, picture)}\n  {there}")
+    for line in known:
+        print(f"known {line}")
+    for line in wrong:
+        print(f"WRONG {line}")
+    print(f"\nAfter Effects drew {drawn} comps of {len(projects)} projects; {len(wrong)} wrong; "
+          f"{time.time() - begun:.0f} s")
+    sys.exit(1 if wrong else 0)
+
+
+if __name__ == "__main__":
+    main()

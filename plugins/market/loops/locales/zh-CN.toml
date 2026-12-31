@@ -1,0 +1,44 @@
+[plugin]
+name = "循环动效"
+description = "9 个预设，让图层一直动着，直到结束。"
+
+[market]
+about = "不会停的小动作：图标、贴纸、背景不想死死停住时用。效果控件里两个滑块，一个管一圈多长时间，一个管幅度。图层原来的动画照样有效。"
+changes = "第一版。"
+tags = ["循环", "漂浮", "呼吸", "旋转", "抖动", "待机"]
+
+[preset.float]
+name = "漂浮"
+description = "一直轻轻上下漂。"
+
+[preset.pulse]
+name = "呼吸"
+description = "一直轻轻变大变小。"
+
+[preset.sway]
+name = "摇摆"
+description = "一直左右摇。"
+
+[preset.flicker]
+name = "闪烁"
+description = "像接触不良的灯那样闪。"
+
+[preset.blink]
+name = "一闪一灭"
+description = "一亮一灭，间隔一样。"
+
+[preset.spin]
+name = "旋转"
+description = "匀速转；时长填负数就反着转。"
+
+[preset.jitter]
+name = "抖动"
+description = "每秒轻轻抖几下。"
+
+[preset.orbit]
+name = "绕圈"
+description = "以原来的位置为中心绕圈。"
+
+[preset.heartbeat]
+name = "心跳"
+description = "快跳两下，停一下。"

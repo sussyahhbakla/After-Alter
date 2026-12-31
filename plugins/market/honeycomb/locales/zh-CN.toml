@@ -1,0 +1,25 @@
+[plugin]
+name = "蜂窝马赛克"
+description = "把画面拼成一格一格：六边形、三角形或菱形。"
+
+[market]
+about = "每一格取画面里的一种颜色。格子之间的缝和边上的高光都能调；大小做动画可以当转场。"
+changes = "第一版。"
+tags = ["马赛克", "六边形", "蜂窝", "低面数", "拼贴"]
+
+[effect.honeycomb]
+name = "蜂窝马赛克"
+keywords = ["马赛克", "六边形", "蜂窝", "低面数", "拼贴"]
+
+[effect.honeycomb.params]
+shape = "形状"
+size = "大小"
+gap = "缝隙"
+behind = "缝隙颜色"
+edge = "边缘高光"
+blend = "与原始图像混合"
+
+[effect.honeycomb.choices.shape]
+1 = "六边形"
+2 = "三角形"
+3 = "菱形"

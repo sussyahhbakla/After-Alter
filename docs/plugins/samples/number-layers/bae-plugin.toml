@@ -1,0 +1,33 @@
+schema_version = 1
+
+[plugin]
+id = "com.example.number-layers"
+version = "1.0.0"
+api = "1.0"
+name = "Number Layers"
+description = "Names the selected layers 1, 2, 3 from top to bottom."
+authors = ["Example Studio"]
+license = "MIT"
+
+[market]
+category = "workflow"
+tags = ["rename", "number", "layers"]
+cover = "images/cover.jpg"
+about = "Select the layers and run it. The top one becomes 1. Undo takes it back in one step."
+changes = "First version."
+repository = "https://github.com/example/number-layers"
+
+[script]
+entry = "scripts/main.js"
+
+[permissions]
+project = "write"
+
+[[command]]
+id = "number"
+name = "Number Layers"
+implementation = "script"
+entry = "number"
+schema = "schemas/number.json"
+menu = "Animation/Script Tools"
+description = "Names the selected layers 1, 2, 3 from top to bottom."

@@ -1,0 +1,27 @@
+[plugin]
+name = "像素抖动"
+description = "大像素、少颜色，像老电脑的画面。"
+
+[market]
+about = "用大像素和很少几种颜色画出画面，中间的过渡用规则的点阵。可以用自己选的两种颜色、老掌机的四种绿、老电脑的十六色，或者图层自己的颜色分级。"
+changes = "第一版。"
+tags = ["像素", "抖动", "8位", "游戏", "复古"]
+
+[effect.pixel-dither]
+name = "像素抖动"
+keywords = ["像素", "抖动", "8位", "游戏", "复古"]
+
+[effect.pixel-dither.params]
+palette = "颜色"
+size = "像素大小"
+spread = "点阵强度"
+steps = "级数"
+dark = "暗色"
+light = "亮色"
+brightness = "亮度"
+
+[effect.pixel-dither.choices.palette]
+1 = "两种颜色"
+2 = "掌机绿"
+3 = "老电脑（16 色）"
+4 = "图层颜色分级"

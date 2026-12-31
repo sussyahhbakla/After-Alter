@@ -1,0 +1,28 @@
+[plugin]
+name = "动态网格"
+description = "做背景的网格，平铺或铺成通向地平线的地面。"
+
+[market]
+about = "线在任何大小都清楚，中间有更细的线，可以发光，边缘淡出。铺成地面时朝你跑过来；两个方向都能做位移动画。"
+changes = "第一版。"
+tags = ["网格", "背景", "蓝图", "赛博", "透视"]
+
+[effect.motion-grid]
+name = "动态网格"
+keywords = ["网格", "背景", "蓝图", "赛博", "透视"]
+
+[effect.motion-grid.params]
+mode = "布局"
+spacing = "间距"
+fine = "细线"
+width = "线宽"
+line = "颜色"
+glow = "发光"
+horizon = "地平线"
+fade = "淡出"
+travel = "速度"
+over = "叠在图层上"
+
+[effect.motion-grid.choices.mode]
+1 = "平铺"
+2 = "地面"

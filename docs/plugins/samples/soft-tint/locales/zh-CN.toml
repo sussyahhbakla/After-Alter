@@ -1,0 +1,15 @@
+[plugin]
+name = "柔和染色"
+description = "给画面染上一种颜色。"
+
+[effect.soft-tint]
+name = "柔和染色"
+
+[effect.soft-tint.params]
+tint = "染色颜色"
+amount = "数量"
+
+[market]
+about = "把一种颜色混进画面，亮的还是亮，暗的还是暗。"
+changes = "第一版。"
+tags = ["染色", "调色", "氛围"]

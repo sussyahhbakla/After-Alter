@@ -1,0 +1,122 @@
+schema_version = 1
+
+[plugin]
+id = "org.bae.motion-grid"
+version = "1.0.0"
+api = "1.0"
+name = "Motion Grid"
+description = "A grid for backgrounds, flat or as a floor to the horizon."
+authors = ["BAE"]
+license = "Apache-2.0"
+
+[market]
+category = "generate"
+tags = ["grid", "background", "blueprint", "synthwave", "perspective", "hud"]
+cover = "images/cover.jpg"
+about = "Lines that stay sharp at every size, finer ones between them, a glow, and an end that fades. As a floor it runs towards you; the offset can be animated in both directions."
+changes = "First version."
+repository = "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/motion-grid"
+
+[[effect]]
+id = "motion-grid"
+name = "Motion Grid"
+category = "Generate"
+implementation = "wgsl"
+keywords = ["grid", "background", "blueprint", "synthwave", "perspective", "hud"]
+flags = ["non-param-vary"]
+shader = "shaders/motion_grid.wgsl"
+style = "pixel"
+
+[[effect.param]]
+id = 1
+key = "mode"
+type = "popup"
+name = "Layout"
+choices = ["Flat", "Floor"]
+default = 2
+
+[[effect.param]]
+id = 2
+key = "spacing"
+type = "float"
+name = "Spacing"
+default = 80.0
+range = [4.0, 4000.0]
+slider = [20.0, 400.0]
+precision = 1
+display = "pixels"
+
+[[effect.param]]
+id = 3
+key = "fine"
+type = "int"
+name = "Fine Lines"
+default = 1
+range = [1, 20]
+slider = [1, 10]
+
+[[effect.param]]
+id = 4
+key = "width"
+type = "float"
+name = "Line Width"
+default = 2.0
+range = [0.2, 100.0]
+slider = [0.5, 12.0]
+precision = 1
+display = "pixels"
+
+[[effect.param]]
+id = 5
+key = "line"
+type = "color"
+name = "Color"
+default = [0.98, 0.27, 0.72, 1.0]
+
+[[effect.param]]
+id = 6
+key = "glow"
+type = "float"
+name = "Glow"
+default = 70.0
+range = [0.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 7
+key = "horizon"
+type = "float"
+name = "Horizon"
+default = 48.0
+range = [0.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 8
+key = "fade"
+type = "float"
+name = "Fade"
+default = 60.0
+range = [0.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 9
+key = "travel"
+type = "float"
+name = "Speed"
+default = 60.0
+range = [-10000.0, 10000.0]
+slider = [-300.0, 300.0]
+precision = 0
+display = "pixels"
+
+[[effect.param]]
+id = 10
+key = "over"
+type = "checkbox"
+name = "On the Layer"
+default = true

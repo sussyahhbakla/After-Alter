@@ -1,0 +1,42 @@
+schema_version = 1
+
+[plugin]
+id = "org.bae.snap-to-pixels"
+version = "1.0.0"
+api = "1.0"
+name = "Snap to Pixels"
+description = "Puts layers on whole pixels, so that text and lines are sharp."
+authors = ["BAE"]
+license = "Apache-2.0"
+
+[market]
+category = "workflow"
+tags = ["align", "sharp", "blurry", "grid", "round"]
+cover = "images/cover.jpg"
+about = "A layer between two pixels looks soft. This rounds the position of the selected layers, every keyframe of it too, to whole pixels or to a grid of ten. Nothing selected: all layers of the composition."
+changes = "First version."
+repository = "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/snap-to-pixels"
+
+[script]
+entry = "scripts/main.js"
+
+[permissions]
+project = "write"
+
+[[command]]
+id = "pixels"
+name = "Snap to Whole Pixels"
+implementation = "script"
+entry = "pixels"
+schema = "schemas/pixels.json"
+menu = "Animation/BAE Tools"
+description = "Rounds the position of the selected layers, or of all, and its keyframes."
+
+[[command]]
+id = "grid"
+name = "Snap to a Grid of 10 Pixels"
+implementation = "script"
+entry = "grid"
+schema = "schemas/grid.json"
+menu = "Animation/BAE Tools"
+description = "The same with a grid of ten pixels."

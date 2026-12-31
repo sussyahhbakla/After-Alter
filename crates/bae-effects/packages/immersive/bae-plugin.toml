@@ -1,0 +1,1546 @@
+schema_version = 1
+
+[plugin]
+id = "bae.effects"
+version = "0.1.0"
+api = "0.1"
+name = "BAE built-in effects"
+description = "After Effects compatible built-in effects (workstream 07)."
+authors = ["BAE"]
+license = "Apache-2.0"
+
+[[effect]]
+id = "vr-chromatic-aberration"
+name = "VR Chromatic Aberration"
+category = "Immersive Video"
+implementation = "wgsl"
+ae_match_names = ["Mettle SkyBox Chromatic Aberrat"]
+shader = "shaders/vr_chromatic_aberration.wgsl"
+includes = ["shaders/sphere.wgsl", "shaders/stereo.wgsl"]
+identity_when = "params.aberration_red == 0 && params.aberration_green == 0 && params.aberration_blue == 0"
+
+[effect.roi]
+whole_input = true
+
+[[effect.pass]]
+entry = "vr_chromatic_aberration"
+reads = ["input"]
+writes = "output"
+
+[[effect.param]]
+id = 9
+key = "auto_vr_properties"
+type = "checkbox"
+name = "Auto VR Properties"
+default = false
+flags = ["not-animatable", "cannot-time-vary"]
+
+[[effect.param]]
+id = 2
+key = "frame_layout"
+type = "popup"
+name = "Frame Layout"
+default = 1
+choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side-by-Side"]
+flags = ["not-animatable", "cannot-time-vary"]
+
+[[effect.param]]
+id = 10
+key = "horizontal_field_of_view"
+type = "float"
+name = "Horizontal Field of View"
+default = 360
+range = [60, 360]
+
+[[effect.param]]
+id = 11
+key = "vertical_field_of_view"
+type = "float"
+name = "Vertical Field of View"
+default = 180
+range = [60, 180]
+
+[[effect.param]]
+id = 3
+key = "point_of_interest"
+type = "point"
+name = "Point of Interest"
+default = [0.5, 0.5]
+
+[[effect.param]]
+id = 4
+key = "aberration_red"
+type = "float"
+name = "Aberration (Red)"
+default = -10
+range = [-100, 100]
+
+[[effect.param]]
+id = 5
+key = "aberration_green"
+type = "float"
+name = "Aberration (Green)"
+default = 0
+range = [-100, 100]
+
+[[effect.param]]
+id = 6
+key = "aberration_blue"
+type = "float"
+name = "Aberration (Blue)"
+default = 10
+range = [-100, 100]
+
+[[effect.param]]
+id = 7
+key = "falloff_distance"
+type = "float"
+name = "Falloff Distance"
+default = 50
+range = [0, 100]
+
+[[effect.param]]
+id = 8
+key = "invert_falloff"
+type = "checkbox"
+name = "Falloff Invert"
+default = false
+
+[[effect]]
+id = "vr-color-gradients"
+name = "VR Color Gradients"
+category = "Immersive Video"
+implementation = "wgsl"
+ae_match_names = ["Mettle SkyBox Color Gradients"]
+shader = "shaders/vr_color_gradients.wgsl"
+includes = ["shaders/sphere.wgsl", "shaders/stereo.wgsl", "shaders/blend.wgsl", "shaders/composite.wgsl"]
+
+[[effect.pass]]
+entry = "vr_color_gradients"
+reads = ["input"]
+writes = "output"
+
+[[effect.param]]
+id = 26
+key = "auto_vr_properties"
+type = "checkbox"
+name = "Auto VR Properties"
+default = false
+flags = ["not-animatable", "cannot-time-vary"]
+
+[[effect.param]]
+id = 2
+key = "frame_layout"
+type = "popup"
+name = "Frame Layout"
+default = 1
+choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side-by-Side"]
+flags = ["not-animatable", "cannot-time-vary"]
+
+[[effect.param]]
+id = 27
+key = "horizontal_field_of_view"
+type = "float"
+name = "Horizontal Field of View"
+default = 360
+range = [60, 360]
+
+[[effect.param]]
+id = 28
+key = "vertical_field_of_view"
+type = "float"
+name = "Vertical Field of View"
+default = 180
+range = [60, 180]
+
+[[effect.param]]
+id = 3
+key = "number_of_points"
+type = "int"
+name = "Points Number"
+default = 8
+range = [1, 8]
+
+[[effect.param]]
+id = 4
+key = "gradient_power"
+type = "float"
+name = "Gradient Power"
+default = 50
+range = [0, 100]
+
+[[effect.param]]
+id = 5
+key = "gradient_blending"
+type = "float"
+name = "Gradient Blend"
+default = 10
+range = [0, 100]
+
+[[effect.param]]
+id = 7
+key = "points"
+type = "group"
+name = "Points"
+end_id = 24
+
+[[effect.param]]
+id = 8
+key = "point_1"
+type = "point"
+name = "Point 1"
+group = "points"
+default = [0.13, 0.33]
+
+[[effect.param]]
+id = 9
+key = "color_1"
+type = "color"
+name = "Color 1"
+group = "points"
+default = [1, 0, 0, 1]
+
+[[effect.param]]
+id = 10
+key = "point_2"
+type = "point"
+name = "Point 2"
+group = "points"
+default = [0.38, 0.33]
+
+[[effect.param]]
+id = 11
+key = "color_2"
+type = "color"
+name = "Color 2"
+group = "points"
+default = [0, 1, 1, 1]
+
+[[effect.param]]
+id = 12
+key = "point_3"
+type = "point"
+name = "Point 3"
+group = "points"
+default = [0.63, 0.33]
+
+[[effect.param]]
+id = 13
+key = "color_3"
+type = "color"
+name = "Color 3"
+group = "points"
+default = [0, 1, 0, 1]
+
+[[effect.param]]
+id = 14
+key = "point_4"
+type = "point"
+name = "Point 4"
+group = "points"
+default = [0.87, 0.33]
+
+[[effect.param]]
+id = 15
+key = "color_4"
+type = "color"
+name = "Color 4"
+group = "points"
+default = [1, 1, 0, 1]
+
+[[effect.param]]
+id = 16
+key = "point_5"
+type = "point"
+name = "Point 5"
+group = "points"
+default = [0.13, 0.66]
+
+[[effect.param]]
+id = 17
+key = "color_5"
+type = "color"
+name = "Color 5"
+group = "points"
+default = [0, 0, 1, 1]
+
+[[effect.param]]
+id = 18
+key = "point_6"
+type = "point"
+name = "Point 6"
+group = "points"
+default = [0.38, 0.66]
+
+[[effect.param]]
+id = 19
+key = "color_6"
+type = "color"
+name = "Color 6"
+group = "points"
+default = [1, 0, 1, 1]
+
+[[effect.param]]
+id = 20
+key = "point_7"
+type = "point"
+name = "Point 7"
+group = "points"
+default = [0.63, 0.66]
+
+[[effect.param]]
+id = 21
+key = "color_7"
+type = "color"
+name = "Color 7"
+group = "points"
+default = [0, 0, 0, 1]
+
+[[effect.param]]
+id = 22
+key = "point_8"
+type = "point"
+name = "Point 8"
+group = "points"
+default = [0.87, 0.66]
+
+[[effect.param]]
+id = 23
+key = "color_8"
+type = "color"
+name = "Color 8"
+group = "points"
+default = [1, 1, 1, 1]
+
+[[effect.param]]
+id = 25
+key = "opacity"
+type = "float"
+name = "Opacity"
+default = 100
+range = [0, 100]
+
+[[effect.param]]
+id = 6
+key = "blending_mode"
+type = "popup"
+name = "Blending Mode"
+default = 2
+choices = ["None", "Normal", "(-", "Add", "Multiply", "Screen", "Overlay", "Soft Light", "Hard Light", "(-", "Color Dodge", "Color Burn", "(-", "Darken", "Lighten", "Difference", "Exclusion", "(-", "Hue", "Saturation", "Color", "Luminosity"]
+
+[[effect]]
+id = "vr-digital-glitch"
+name = "VR Digital Glitch"
+category = "Immersive Video"
+implementation = "wgsl"
+ae_match_names = ["Mettle SkyBox Digital Glitch"]
+shader = "shaders/vr_digital_glitch.wgsl"
+includes = ["shaders/sphere.wgsl", "shaders/stereo.wgsl", "shaders/noise.wgsl"]
+identity_when = "params.master_amplitude == 0"
+
+[effect.roi]
+whole_input = true
+
+[[effect.pass]]
+entry = "vr_digital_glitch"
+reads = ["input"]
+writes = "output"
+
+[[effect.param]]
+id = 40
+key = "auto_vr_properties"
+type = "checkbox"
+name = "Auto VR Properties"
+default = false
+flags = ["not-animatable", "cannot-time-vary"]
+
+[[effect.param]]
+id = 2
+key = "frame_layout"
+type = "popup"
+name = "Frame Layout"
+default = 1
+choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side-by-Side"]
+flags = ["not-animatable", "cannot-time-vary"]
+
+[[effect.param]]
+id = 41
+key = "horizontal_field_of_view"
+type = "float"
+name = "Horizontal Field of View"
+default = 360
+range = [60, 360]
+
+[[effect.param]]
+id = 42
+key = "vertical_field_of_view"
+type = "float"
+name = "Vertical Field of View"
+default = 180
+range = [60, 180]
+
+[[effect.param]]
+id = 35
+key = "point_of_interest"
+type = "point"
+name = "Point of Interest"
+default = [0.5, 0.5]
+
+[[effect.param]]
+id = 36
+key = "poi_scale"
+type = "float"
+name = "POI Scale"
+default = 100
+range = [0, 100]
+
+[[effect.param]]
+id = 37
+key = "poi_aspect_ratio"
+type = "float"
+name = "POI Aspect"
+default = 0
+range = [-100, 100]
+
+[[effect.param]]
+id = 39
+key = "master_amplitude"
+type = "float"
+name = "Master Amplitude"
+default = 100
+range = [0, 100]
+
+[[effect.param]]
+id = 3
+key = "distortion"
+type = "group"
+name = "Distortion"
+end_id = 22
+
+[[effect.param]]
+id = 24
+key = "color_distortion"
+type = "float"
+name = "Color Distortion"
+group = "distortion"
+default = 50
+range = [0, 100]
+
+[[effect.param]]
+id = 4
+key = "geometry_distortion_x"
+type = "float"
+name = "Geometry Distortion X"
+group = "distortion"
+default = 50
+range = [0, 100]
+
+[[effect.param]]
+id = 5
+key = "geometry_distortion_y"
+type = "float"
+name = "Geometry Distortion Y"
+group = "distortion"
+default = 0
+range = [0, 100]
+
+[[effect.param]]
+id = 6
+key = "geometry_distortion_z"
+type = "float"
+name = "Geometry Distortion Z"
+group = "distortion"
+default = 0
+range = [0, 100]
+
+[[effect.param]]
+id = 7
+key = "distortion_complexity"
+type = "float"
+name = "Distortion Complexity"
+group = "distortion"
+default = 40
+range = [1, 100]
+
+[[effect.param]]
+id = 8
+key = "distortion_rate"
+type = "float"
+name = "Distortion Rate"
+group = "distortion"
+default = 50
+range = [0, 100]
+
+[[effect.param]]
+id = 9
+key = "distortion_evolution"
+type = "angle"
+name = "Distortion Evolution"
+group = "distortion"
+default = 0
+
+[[effect.param]]
+id = 26
+key = "color_evolution"
+type = "angle"
+name = "Color Evolution"
+group = "distortion"
+default = 0
+
+[[effect.param]]
+id = 10
+key = "transform"
+type = "group"
+name = "Transform"
+group = "distortion"
+end_id = 17
+
+[[effect.param]]
+id = 11
+key = "scale_x"
+type = "float"
+name = "Scale X"
+group = "transform"
+default = 50
+range = [0, 100]
+
+[[effect.param]]
+id = 12
+key = "scale_y"
+type = "float"
+name = "Scale Y"
+group = "transform"
+default = 50
+range = [0, 100]
+
+[[effect.param]]
+id = 13
+key = "scale_z"
+type = "float"
+name = "Scale Z"
+group = "transform"
+default = 50
+range = [0, 100]
+
+[[effect.param]]
+id = 14
+key = "translate_x"
+type = "float"
+name = "Translate X"
+group = "transform"
+default = 0
+range = [0, 10]
+
+[[effect.param]]
+id = 15
+key = "translate_y"
+type = "float"
+name = "Translate Y"
+group = "transform"
+default = 0
+range = [0, 10]
+
+[[effect.param]]
+id = 16
+key = "translate_z"
+type = "float"
+name = "Translate Z"
+group = "transform"
+default = 0
+range = [0, 10]
+
+[[effect.param]]
+id = 18
+key = "sub_settings"
+type = "group"
+name = "Sub Settings"
+group = "distortion"
+end_id = 21
+
+[[effect.param]]
+id = 19
+key = "sub_influence"
+type = "float"
+name = "Sub Influence"
+group = "sub_settings"
+default = 95
+range = [10, 100]
+
+[[effect.param]]
+id = 20
+key = "sub_scaling"
+type = "float"
+name = "Sub Scaling"
+group = "sub_settings"
+default = 50
+range = [10, 100]
+
+[[effect.param]]
+id = 28
+key = "noise"
+type = "group"
+name = "Noise"
+end_id = 34
+
+[[effect.param]]
+id = 30
+key = "noise_strength"
+type = "float"
+name = "Noise Strength"
+group = "noise"
+default = 0
+range = [0, 100]
+
+[[effect.param]]
+id = 29
+key = "noise_amount"
+type = "float"
+name = "Noise Quantity"
+group = "noise"
+default = 100
+range = [0, 100]
+
+[[effect.param]]
+id = 31
+key = "noise_scale"
+type = "float"
+name = "Noise Scale"
+group = "noise"
+default = 0
+range = [0, 100]
+
+[[effect.param]]
+id = 32
+key = "noise_evolution"
+type = "angle"
+name = "Noise Evolution"
+group = "noise"
+default = 0
+
+[[effect.param]]
+id = 33
+key = "color_noise"
+type = "checkbox"
+name = "Color Noise"
+group = "noise"
+default = false
+
+[[effect.param]]
+id = 38
+key = "random_seed"
+type = "int"
+name = "Random Seed"
+default = 0
+range = [0, 1000]
+
+[[effect]]
+id = "vr-fractal-noise"
+name = "VR Fractal Noise"
+category = "Immersive Video"
+implementation = "wgsl"
+ae_match_names = ["Mettle SkyBox Fractal Noise"]
+shader = "shaders/vr_fractal_noise.wgsl"
+includes = ["shaders/sphere.wgsl", "shaders/stereo.wgsl", "shaders/blend.wgsl", "shaders/composite.wgsl", "shaders/noise.wgsl"]
+
+[[effect.pass]]
+entry = "vr_fractal_noise"
+reads = ["input"]
+writes = "output"
+
+[[effect.param]]
+id = 25
+key = "auto_vr_properties"
+type = "checkbox"
+name = "Auto VR Properties"
+default = false
+flags = ["not-animatable", "cannot-time-vary"]
+
+[[effect.param]]
+id = 2
+key = "frame_layout"
+type = "popup"
+name = "Frame Layout"
+default = 1
+choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side-by-Side"]
+flags = ["not-animatable", "cannot-time-vary"]
+
+[[effect.param]]
+id = 26
+key = "horizontal_field_of_view"
+type = "float"
+name = "Horizontal Field of View"
+default = 360
+range = [60, 360]
+
+[[effect.param]]
+id = 27
+key = "vertical_field_of_view"
+type = "float"
+name = "Vertical Field of View"
+default = 180
+range = [60, 180]
+
+[[effect.param]]
+id = 3
+key = "fractal_type"
+type = "popup"
+name = "Fractal Type"
+default = 1
+choices = ["Basic", "Turbulent Sharp", "Max", "Strings"]
+
+[[effect.param]]
+id = 4
+key = "contrast"
+type = "float"
+name = "Contrast"
+default = 100
+range = [0, 400]
+
+[[effect.param]]
+id = 5
+key = "brightness"
+type = "float"
+name = "Brightness"
+default = 0
+range = [-100, 100]
+
+[[effect.param]]
+id = 6
+key = "invert"
+type = "checkbox"
+name = "Invert"
+default = false
+
+[[effect.param]]
+id = 7
+key = "complexity"
+type = "float"
+name = "Complexity"
+default = 6
+range = [1, 10]
+
+[[effect.param]]
+id = 8
+key = "evolution"
+type = "angle"
+name = "Evolution"
+default = 0
+
+[[effect.param]]
+id = 9
+key = "transform"
+type = "group"
+name = "Transform"
+end_id = 14
+
+[[effect.param]]
+id = 10
+key = "scale"
+type = "float"
+name = "Scale"
+group = "transform"
+default = 8
+range = [1, 100]
+
+[[effect.param]]
+id = 11
+key = "tilt_x_axis"
+type = "angle"
+name = "Tilt (X axis)"
+group = "transform"
+default = 0
+
+[[effect.param]]
+id = 12
+key = "pan_y_axis"
+type = "angle"
+name = "Pan (Y axis)"
+group = "transform"
+default = 0
+
+[[effect.param]]
+id = 13
+key = "roll_z_axis"
+type = "angle"
+name = "Roll (Z axis)"
+group = "transform"
+default = 0
+
+[[effect.param]]
+id = 15
+key = "sub_settings"
+type = "group"
+name = "Sub Settings"
+end_id = 21
+
+[[effect.param]]
+id = 16
+key = "sub_influence"
+type = "float"
+name = "Sub Influence"
+group = "sub_settings"
+default = 50
+range = [10, 100]
+
+[[effect.param]]
+id = 17
+key = "sub_scaling"
+type = "float"
+name = "Sub Scaling"
+group = "sub_settings"
+default = 50
+range = [10, 100]
+
+[[effect.param]]
+id = 18
+key = "sub_tilt_x_axis"
+type = "angle"
+name = "Sub Tilt (X axis)"
+group = "sub_settings"
+default = 0
+
+[[effect.param]]
+id = 19
+key = "sub_pan_y_axis"
+type = "angle"
+name = "Sub Pan (Y axis)"
+group = "sub_settings"
+default = 0
+
+[[effect.param]]
+id = 20
+key = "sub_roll_z_axis"
+type = "angle"
+name = "Sub Roll (Z axis)"
+group = "sub_settings"
+default = 0
+
+[[effect.param]]
+id = 22
+key = "random_seed"
+type = "int"
+name = "Random Seed"
+default = 0
+range = [0, 1000]
+
+[[effect.param]]
+id = 24
+key = "opacity"
+type = "float"
+name = "Opacity"
+default = 100
+range = [0, 100]
+
+[[effect.param]]
+id = 23
+key = "blending_mode"
+type = "popup"
+name = "Blending Mode"
+default = 2
+choices = ["None", "Normal", "(-", "Add", "Multiply", "Screen", "Overlay", "Soft Light", "Hard Light", "(-", "Color Dodge", "Color Burn", "(-", "Darken", "Lighten", "Difference", "Exclusion", "(-", "Hue", "Saturation", "Color", "Luminosity"]
+
+[[effect]]
+id = "vr-converter"
+name = "VR Converter"
+category = "Immersive Video"
+implementation = "wgsl"
+ae_match_names = ["Mettle SkyBox Converter"]
+shader = "shaders/vr_converter.wgsl"
+includes = ["shaders/sphere.wgsl", "shaders/projection.wgsl"]
+
+[effect.roi]
+whole_input = true
+size = ["params.output_frame_width", "params.output_frame_width * ((params.output == 1) * 0.75 + (params.output == 2 || params.output == 4) + (params.output == 3) * 0.5 + (params.output == 5 || params.output == 6) * 2 / 3 + (params.output == 7) / 6 + (params.output == 8) * 9 / 16)"]
+
+[[effect.pass]]
+entry = "vr_converter"
+reads = ["input"]
+writes = "output"
+# (Drawn, its last bits differ.)
+drawable = false
+
+[[effect.param]]
+id = 2
+key = "input"
+type = "popup"
+name = "Input"
+default = 1
+choices = ["2D Source", "Cube-map 4:3", "Sphere-map", "Equirectangular 2:1", "Fisheye (FullDome)", "Cube-map Facebook 3:2", "Cube-map Pano2VR 3:2", "Cube-map GearVR 6:1", "Equirectangular 16:9"]
+
+[[effect.param]]
+id = 3
+key = "output"
+type = "popup"
+name = "Output"
+default = 3
+choices = ["Cube-map 4:3", "Sphere-map", "Equirectangular 2:1", "Fisheye (FullDome)", "Cube-map Facebook 3:2", "Cube-map Pano2VR 3:2", "Cube-map GearVR 6:1", "Equirectangular 16:9"]
+
+[[effect.param]]
+id = 4
+key = "output_frame_width"
+type = "int"
+name = "Output Frame Width"
+default = 640
+range = [256, 16384]
+
+[[effect.param]]
+id = 10
+key = "field_of_view"
+type = "angle"
+name = "FOV"
+default = 180
+
+[[effect.param]]
+id = 5
+key = "re_orient_camera_view"
+type = "group"
+name = "Re-orient Camera View"
+end_id = 9
+
+[[effect.param]]
+id = 6
+key = "tilt_x_axis"
+type = "angle"
+name = "Tilt (X axis)"
+group = "re_orient_camera_view"
+default = 0
+
+[[effect.param]]
+id = 7
+key = "pan_y_axis"
+type = "angle"
+name = "Pan (Y axis)"
+group = "re_orient_camera_view"
+default = 0
+
+[[effect.param]]
+id = 8
+key = "roll_z_axis"
+type = "angle"
+name = "Roll (Z axis)"
+group = "re_orient_camera_view"
+default = 0
+
+[[effect.param]]
+id = 11
+key = "invert_rotation"
+type = "checkbox"
+name = "Invert Rotation"
+group = "re_orient_camera_view"
+default = false
+
+[[effect]]
+id = "vr-plane-to-sphere"
+name = "VR Plane to Sphere"
+category = "Immersive Video"
+implementation = "wgsl"
+ae_match_names = ["Mettle SkyBox Project 2D"]
+shader = "shaders/vr_plane_to_sphere.wgsl"
+includes = ["shaders/sphere.wgsl", "shaders/stereo.wgsl"]
+
+[effect.roi]
+whole_input = true
+
+[[effect.pass]]
+entry = "vr_plane_to_sphere"
+reads = ["input"]
+writes = "output"
+
+[[effect.param]]
+id = 16
+key = "auto_vr_properties"
+type = "checkbox"
+name = "Auto VR Properties"
+default = false
+flags = ["not-animatable", "cannot-time-vary"]
+
+[[effect.param]]
+id = 14
+key = "frame_layout"
+type = "popup"
+name = "Frame Layout"
+default = 1
+choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side-by-Side"]
+flags = ["not-animatable", "cannot-time-vary"]
+
+[[effect.param]]
+id = 17
+key = "horizontal_field_of_view"
+type = "float"
+name = "Horizontal Field of View"
+default = 360
+range = [60, 360]
+
+[[effect.param]]
+id = 18
+key = "vertical_field_of_view"
+type = "float"
+name = "Vertical Field of View"
+default = 180
+range = [60, 180]
+
+[[effect.param]]
+id = 2
+key = "scale_degrees"
+type = "float"
+name = "Scale (Degrees)"
+default = 60
+range = [0, 180]
+
+[[effect.param]]
+id = 3
+key = "stereo_disparity_degrees"
+type = "float"
+name = "Stereo Disparity (Degrees)"
+default = 0
+range = [0, 45]
+
+[[effect.param]]
+id = 15
+key = "feather"
+type = "float"
+name = "Feather"
+default = 10
+range = [0, 100]
+
+[[effect.param]]
+id = 4
+key = "rotate_source"
+type = "group"
+name = "Rotate Source"
+end_id = 8
+
+[[effect.param]]
+id = 5
+key = "source_tilt_x_axis"
+type = "angle"
+name = "Source Tilt (X axis)"
+group = "rotate_source"
+default = 0
+
+[[effect.param]]
+id = 6
+key = "source_pan_y_axis"
+type = "angle"
+name = "Source Pan (Y axis)"
+group = "rotate_source"
+default = 0
+
+[[effect.param]]
+id = 7
+key = "source_roll_z_axis"
+type = "angle"
+name = "Source Roll (Z axis)"
+group = "rotate_source"
+default = 0
+
+[[effect.param]]
+id = 9
+key = "rotate_projection"
+type = "group"
+name = "Rotate Projection"
+end_id = 13
+
+[[effect.param]]
+id = 10
+key = "projection_tilt_x_axis"
+type = "angle"
+name = "Projection Tilt (X axis)"
+group = "rotate_projection"
+default = 0
+
+[[effect.param]]
+id = 11
+key = "projection_pan_y_axis"
+type = "angle"
+name = "Projection Pan (Y axis)"
+group = "rotate_projection"
+default = 0
+
+[[effect.param]]
+id = 12
+key = "projection_roll_z_axis"
+type = "angle"
+name = "Projection Roll (Z axis)"
+group = "rotate_projection"
+default = 0
+
+[[effect]]
+id = "vr-rotate-sphere"
+name = "VR Rotate Sphere"
+category = "Immersive Video"
+implementation = "wgsl"
+ae_match_names = ["Mettle SkyBox Rotate Sphere"]
+shader = "shaders/vr_rotate_sphere.wgsl"
+includes = ["shaders/sphere.wgsl", "shaders/stereo.wgsl"]
+identity_when = "params.tilt_x_axis == 0 && params.pan_y_axis == 0 && params.roll_z_axis == 0"
+
+[effect.roi]
+whole_input = true
+
+[[effect.pass]]
+entry = "vr_rotate_sphere"
+reads = ["input"]
+writes = "output"
+
+[[effect.param]]
+id = 7
+key = "auto_vr_properties"
+type = "checkbox"
+name = "Auto VR Properties"
+default = false
+flags = ["not-animatable", "cannot-time-vary"]
+
+[[effect.param]]
+id = 6
+key = "frame_layout"
+type = "popup"
+name = "Frame Layout"
+default = 1
+choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side-by-Side"]
+flags = ["not-animatable", "cannot-time-vary"]
+
+[[effect.param]]
+id = 8
+key = "horizontal_field_of_view"
+type = "float"
+name = "Horizontal Field of View"
+default = 360
+range = [60, 360]
+
+[[effect.param]]
+id = 9
+key = "vertical_field_of_view"
+type = "float"
+name = "Vertical Field of View"
+default = 180
+range = [60, 180]
+
+[[effect.param]]
+id = 2
+key = "tilt_x_axis"
+type = "angle"
+name = "Tilt (X axis)"
+default = 0
+
+[[effect.param]]
+id = 3
+key = "pan_y_axis"
+type = "angle"
+name = "Pan (Y axis)"
+default = 0
+
+[[effect.param]]
+id = 4
+key = "roll_z_axis"
+type = "angle"
+name = "Roll (Z axis)"
+default = 0
+
+[[effect.param]]
+id = 5
+key = "invert_rotation"
+type = "checkbox"
+name = "Invert Rotation"
+default = false
+
+[[effect]]
+id = "vr-sphere-to-plane"
+name = "VR Sphere to Plane"
+category = "Immersive Video"
+implementation = "wgsl"
+ae_match_names = ["Mettle SkyBox Viewer"]
+shader = "shaders/vr_sphere_to_plane.wgsl"
+includes = ["shaders/sphere.wgsl", "shaders/projection.wgsl"]
+
+[effect.roi]
+whole_input = true
+size = ["params.output_frame_width", "params.output_frame_width * ((params.output_frame_aspect_ratio == 1) + (params.output_frame_aspect_ratio == 2) * 0.75 + (params.output_frame_aspect_ratio == 3) * 9 / 16 + (params.output_frame_aspect_ratio == 4) * 10 / 16 + (params.output_frame_aspect_ratio == 5) / frame.input_aspect)"]
+
+[[effect.pass]]
+entry = "vr_sphere_to_plane"
+reads = ["input"]
+writes = "output"
+
+[[effect.param]]
+id = 2
+key = "input_format"
+type = "popup"
+name = "Input Format"
+default = 3
+choices = ["Cube-map", "Sphere-map", "Equirectangular"]
+
+[[effect.param]]
+id = 3
+key = "output_frame_width"
+type = "int"
+name = "Output Frame Width"
+default = 640
+range = [256, 16384]
+
+[[effect.param]]
+id = 4
+key = "output_frame_aspect_ratio"
+type = "popup"
+name = "Output Frame Ratio"
+default = 5
+choices = ["1:1", "4:3", "16:9", "16:10", "Unchanged"]
+
+[[effect.param]]
+id = 5
+key = "rotate_projection"
+type = "group"
+name = "Rotate Projection"
+end_id = 9
+
+[[effect.param]]
+id = 6
+key = "projection_tilt_x_axis"
+type = "angle"
+name = "Projection Tilt (X axis)"
+group = "rotate_projection"
+default = 0
+
+[[effect.param]]
+id = 7
+key = "projection_pan_y_axis"
+type = "angle"
+name = "Projection Tilt (Y axis)"
+group = "rotate_projection"
+default = 0
+
+[[effect.param]]
+id = 8
+key = "projection_roll_z_axis"
+type = "angle"
+name = "Projection Tilt (Z axis)"
+group = "rotate_projection"
+default = 0
+
+[[effect.param]]
+id = 10
+key = "invert_rotation"
+type = "checkbox"
+name = "Invert Rotation"
+group = "rotate_projection"
+default = false
+
+[[effect]]
+id = "vr-blur"
+name = "VR Blur"
+category = "Immersive Video"
+implementation = "wgsl"
+ae_match_names = ["Mettle SkyBox Blur"]
+shader = "shaders/vr_blur.wgsl"
+includes = ["shaders/sphere.wgsl", "shaders/stereo.wgsl", "shaders/neighborhood.wgsl", "shaders/cascade.wgsl"]
+identity_when = "params.blurriness == 0"
+cost = "24"
+
+[effect.roi]
+whole_input = true
+
+[[effect.texture]]
+name = "a"
+rect = "input"
+
+[[effect.texture]]
+name = "b"
+rect = "input"
+
+[[effect.pass]]
+entry = "vr_blur_fine"
+reads = ["input"]
+writes = "a"
+
+[[effect.pass]]
+entry = "vr_blur_mid"
+reads = ["a"]
+writes = "b"
+
+[[effect.pass]]
+entry = "vr_blur"
+reads = ["b"]
+writes = "output"
+
+[[effect.param]]
+id = 4
+key = "auto_vr_properties"
+type = "checkbox"
+name = "Auto VR Properties"
+default = false
+flags = ["not-animatable", "cannot-time-vary"]
+
+[[effect.param]]
+id = 3
+key = "frame_layout"
+type = "popup"
+name = "Frame Layout"
+default = 1
+choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side-by-Side"]
+flags = ["not-animatable", "cannot-time-vary"]
+
+[[effect.param]]
+id = 5
+key = "horizontal_field_of_view"
+type = "float"
+name = "Horizontal Field of View"
+default = 360
+range = [60, 360]
+
+[[effect.param]]
+id = 6
+key = "vertical_field_of_view"
+type = "float"
+name = "Vertical Field of View"
+default = 180
+range = [60, 180]
+
+[[effect.param]]
+id = 2
+key = "blurriness"
+type = "float"
+name = "Blurriness"
+default = 0
+range = [0, 400]
+
+[[effect]]
+id = "vr-de-noise"
+name = "VR De-Noise"
+category = "Immersive Video"
+implementation = "wgsl"
+ae_match_names = ["Mettle SkyBox Denoise"]
+shader = "shaders/vr_de_noise.wgsl"
+includes = ["shaders/sphere.wgsl", "shaders/stereo.wgsl", "shaders/neighborhood.wgsl"]
+identity_when = "params.noise_level == 0"
+
+[effect.roi]
+whole_input = true
+
+[[effect.pass]]
+entry = "vr_de_noise"
+reads = ["input"]
+writes = "output"
+
+[[effect.param]]
+id = 5
+key = "auto_vr_properties"
+type = "checkbox"
+name = "Auto VR Properties"
+default = false
+flags = ["not-animatable", "cannot-time-vary"]
+
+[[effect.param]]
+id = 4
+key = "frame_layout"
+type = "popup"
+name = "Frame Layout"
+default = 1
+choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side-by-Side"]
+flags = ["not-animatable", "cannot-time-vary"]
+
+[[effect.param]]
+id = 6
+key = "horizontal_field_of_view"
+type = "float"
+name = "Horizontal Field of View"
+default = 360
+range = [60, 360]
+
+[[effect.param]]
+id = 7
+key = "vertical_field_of_view"
+type = "float"
+name = "Vertical Field of View"
+default = 180
+range = [60, 180]
+
+[[effect.param]]
+id = 2
+key = "noise_type"
+type = "popup"
+name = "Noise Type"
+default = 1
+choices = ["Random Valued", "Salt and Pepper"]
+
+[[effect.param]]
+id = 3
+key = "noise_level"
+type = "float"
+name = "Noise Level"
+default = 0.2
+range = [0, 1]
+
+[[effect]]
+id = "vr-glow"
+name = "VR Glow"
+category = "Immersive Video"
+implementation = "wgsl"
+ae_match_names = ["Mettle SkyBox Glow"]
+shader = "shaders/vr_glow.wgsl"
+includes = ["shaders/sphere.wgsl", "shaders/stereo.wgsl", "shaders/neighborhood.wgsl", "shaders/cascade.wgsl"]
+identity_when = "params.glow_brightness == 0"
+cost = "24"
+
+[effect.roi]
+whole_input = true
+
+[[effect.texture]]
+name = "a"
+rect = "input"
+
+[[effect.texture]]
+name = "b"
+rect = "input"
+
+[[effect.pass]]
+entry = "vr_glow_fine"
+reads = ["input"]
+writes = "a"
+
+[[effect.pass]]
+entry = "vr_glow_mid"
+reads = ["a"]
+writes = "b"
+
+[[effect.pass]]
+entry = "vr_glow"
+reads = ["b", "input"]
+writes = "output"
+
+[[effect.param]]
+id = 9
+key = "auto_vr_properties"
+type = "checkbox"
+name = "Auto VR Properties"
+default = false
+flags = ["not-animatable", "cannot-time-vary"]
+
+[[effect.param]]
+id = 8
+key = "frame_layout"
+type = "popup"
+name = "Frame Layout"
+default = 1
+choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side-by-Side"]
+flags = ["not-animatable", "cannot-time-vary"]
+
+[[effect.param]]
+id = 10
+key = "horizontal_field_of_view"
+type = "float"
+name = "Horizontal Field of View"
+default = 360
+range = [60, 360]
+
+[[effect.param]]
+id = 11
+key = "vertical_field_of_view"
+type = "float"
+name = "Vertical Field of View"
+default = 180
+range = [60, 180]
+
+[[effect.param]]
+id = 2
+key = "luma_threshold"
+type = "float"
+name = "Luma Threshold"
+default = 0.9
+range = [0, 1]
+
+[[effect.param]]
+id = 3
+key = "glow_radius"
+type = "float"
+name = "Glow Radius"
+default = 100
+range = [0, 400]
+
+[[effect.param]]
+id = 4
+key = "glow_brightness"
+type = "float"
+name = "Glow Brightness"
+default = 1
+range = [0, 10]
+
+[[effect.param]]
+id = 5
+key = "glow_saturation"
+type = "float"
+name = "Glow Saturation"
+default = 1
+range = [0, 10]
+
+[[effect.param]]
+id = 6
+key = "use_tint_color"
+type = "checkbox"
+name = "Use Tint Color"
+default = false
+
+[[effect.param]]
+id = 7
+key = "tint_color"
+type = "color"
+name = "Tint Color"
+default = [1, 1, 1, 1]
+
+[[effect]]
+id = "vr-sharpen"
+name = "VR Sharpen"
+category = "Immersive Video"
+implementation = "wgsl"
+ae_match_names = ["Mettle SkyBox Sharpen"]
+shader = "shaders/vr_sharpen.wgsl"
+includes = ["shaders/sphere.wgsl", "shaders/stereo.wgsl", "shaders/neighborhood.wgsl"]
+identity_when = "params.sharpen_amount == 0"
+
+[effect.roi]
+whole_input = true
+
+[[effect.pass]]
+entry = "vr_sharpen"
+reads = ["input"]
+writes = "output"
+
+[[effect.param]]
+id = 4
+key = "auto_vr_properties"
+type = "checkbox"
+name = "Auto VR Properties"
+default = false
+flags = ["not-animatable", "cannot-time-vary"]
+
+[[effect.param]]
+id = 3
+key = "frame_layout"
+type = "popup"
+name = "Frame Layout"
+default = 1
+choices = ["Monoscopic", "Stereoscopic - Over/Under", "Stereoscopic - Side-by-Side"]
+flags = ["not-animatable", "cannot-time-vary"]
+
+[[effect.param]]
+id = 5
+key = "horizontal_field_of_view"
+type = "float"
+name = "Horizontal Field of View"
+default = 360
+range = [60, 360]
+
+[[effect.param]]
+id = 6
+key = "vertical_field_of_view"
+type = "float"
+name = "Vertical Field of View"
+default = 180
+range = [60, 180]
+
+[[effect.param]]
+id = 2
+key = "sharpen_amount"
+type = "float"
+name = "Sharpen Amount"
+default = 0
+range = [0, 100]

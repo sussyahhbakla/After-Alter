@@ -1,0 +1,24 @@
+[plugin]
+name = "流动渐变"
+description = "四种颜色慢慢流动、互相融合，做背景用。"
+
+[market]
+about = "自己会动的柔和背景。选颜色，调形状的大小、扭曲和速度；设好循环时长，结尾能接上开头。"
+changes = "第一版。"
+tags = ["渐变", "背景", "流体", "极光", "循环"]
+
+[effect.flowing-gradient]
+name = "流动渐变"
+keywords = ["渐变", "背景", "流体", "极光", "循环"]
+
+[effect.flowing-gradient.params]
+one = "颜色 1"
+two = "颜色 2"
+three = "颜色 3"
+four = "颜色 4"
+scale = "缩放"
+twist = "扭曲"
+speed = "速度"
+cycle = "循环时长"
+variation = "变化"
+grain = "颗粒"

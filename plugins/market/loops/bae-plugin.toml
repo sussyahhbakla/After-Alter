@@ -1,0 +1,72 @@
+schema_version = 1
+
+[plugin]
+id = "org.bae.loops"
+version = "1.0.0"
+api = "1.0"
+name = "Endless Motion"
+description = "9 presets that keep a layer moving for as long as it is there."
+authors = ["BAE"]
+license = "Apache-2.0"
+
+[market]
+category = "motion"
+tags = ["loop", "float", "pulse", "spin", "wiggle", "shake", "idle"]
+cover = "images/cover.jpg"
+about = "Small movements that never end: for icons, stickers and backgrounds that should not stand still. Two sliders in Effect Controls set how long one round takes and how large it is. They work on what the layer does already."
+changes = "First version."
+repository = "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/loops"
+
+[[preset]]
+id = "float"
+name = "Float"
+file = "presets/float.baepreset"
+description = "Goes gently up and down for as long as the layer."
+
+[[preset]]
+id = "pulse"
+name = "Pulse"
+file = "presets/pulse.baepreset"
+description = "Gets a little larger and smaller."
+
+[[preset]]
+id = "sway"
+name = "Sway"
+file = "presets/sway.baepreset"
+description = "Sways from side to side."
+
+[[preset]]
+id = "flicker"
+name = "Flicker"
+file = "presets/flicker.baepreset"
+description = "Flickers like a bad lamp."
+
+[[preset]]
+id = "blink"
+name = "Blink"
+file = "presets/blink.baepreset"
+description = "On and off, evenly."
+
+[[preset]]
+id = "spin"
+name = "Spin"
+file = "presets/spin.baepreset"
+description = "Turns evenly; a negative number of seconds turns it the other way."
+
+[[preset]]
+id = "jitter"
+name = "Jitter"
+file = "presets/jitter.baepreset"
+description = "Shakes a little, a few times a second."
+
+[[preset]]
+id = "orbit"
+name = "Orbit"
+file = "presets/orbit.baepreset"
+description = "Goes round in a circle about where it is."
+
+[[preset]]
+id = "heartbeat"
+name = "Heartbeat"
+file = "presets/heartbeat.baepreset"
+description = "Two quick beats and a pause."

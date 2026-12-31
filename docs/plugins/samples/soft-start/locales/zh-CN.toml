@@ -1,0 +1,11 @@
+[plugin]
+name = "柔和出现"
+description = "让图层慢慢显现的预设。"
+
+[preset.soft-start]
+name = "柔和出现"
+
+[market]
+about = "加到任何图层上：图层从入点开始慢慢显现。滑块设置用几秒。"
+changes = "第一版。"
+tags = ["淡入", "入场", "不透明度"]

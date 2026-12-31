@@ -1,0 +1,24 @@
+[plugin]
+name = "棱镜色散"
+description = "沿一条线或从一个点把光分成七彩。"
+
+[market]
+about = "不只是把红蓝错开，而是走过整个光谱，边缘是柔和的彩虹。可以朝一个方向，也可以像镜头那样从一个点向外，中间保持清楚。"
+changes = "第一版。"
+tags = ["色散", "色差", "故障", "光谱", "镜头"]
+
+[effect.prism-split]
+name = "棱镜色散"
+keywords = ["色散", "色差", "故障", "光谱", "镜头"]
+
+[effect.prism-split.params]
+mode = "方向"
+amount = "数量"
+angle = "角度"
+center = "中心"
+clear = "中间清晰"
+blend = "与原始图像混合"
+
+[effect.prism-split.choices.mode]
+1 = "直线"
+2 = "从一点向外"

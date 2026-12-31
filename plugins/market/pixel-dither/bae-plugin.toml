@@ -1,0 +1,98 @@
+schema_version = 1
+
+[plugin]
+id = "org.bae.pixel-dither"
+version = "1.0.0"
+api = "1.0"
+name = "Pixel Dither"
+description = "Big pixels and few colours, as on an old computer."
+authors = ["BAE"]
+license = "Apache-2.0"
+
+[market]
+category = "stylize"
+tags = ["pixel", "dither", "8-bit", "game", "retro", "bayer"]
+cover = "images/cover.jpg"
+about = "Draws the picture in large pixels with a few colours and an ordered pattern between them. Two colours of your own, the four greens of a handheld, sixteen colours of an old PC, or steps of the layer's own colours."
+changes = "First version."
+repository = "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/pixel-dither"
+
+[[effect]]
+id = "pixel-dither"
+name = "Pixel Dither"
+category = "Stylize"
+implementation = "wgsl"
+keywords = ["pixel", "dither", "8-bit", "game", "retro", "bayer"]
+shader = "shaders/pixel_dither.wgsl"
+style = "compute"
+
+[effect.roi]
+extent = "input"
+read = "ceil(params.size)"
+
+[[effect.param]]
+id = 1
+key = "palette"
+type = "popup"
+name = "Colors"
+choices = ["Two Colors", "Handheld", "Old PC (16)", "Steps of the Layer"]
+default = 3
+
+[[effect.param]]
+id = 2
+key = "size"
+type = "float"
+name = "Pixel Size"
+default = 6.0
+range = [1.0, 200.0]
+slider = [1.0, 32.0]
+precision = 0
+display = "pixels"
+
+[[effect.param]]
+id = 3
+key = "spread"
+type = "float"
+name = "Pattern"
+default = 80.0
+range = [0.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 4
+key = "steps"
+type = "int"
+name = "Steps"
+default = 4
+range = [2, 32]
+slider = [2, 12]
+
+[[effect.param]]
+id = 5
+key = "dark"
+type = "color"
+name = "Dark Color"
+default = [0.1, 0.07, 0.25, 1.0]
+
+[[effect.param]]
+id = 6
+key = "light"
+type = "color"
+name = "Light Color"
+default = [1.0, 0.8, 0.55, 1.0]
+
+[[effect.param]]
+id = 7
+key = "brightness"
+type = "float"
+name = "Brightness"
+default = 0.0
+range = [-100.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.pass]]
+entry = "dither"
+reads = ["input"]
+writes = "output"

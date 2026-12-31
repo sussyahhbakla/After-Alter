@@ -1,0 +1,51 @@
+schema_version = 1
+
+[plugin]
+id = "org.bae.stagger"
+version = "1.0.0"
+api = "1.0"
+name = "Stagger Layers"
+description = "Starts the selected layers one after the other."
+authors = ["BAE"]
+license = "Apache-2.0"
+
+[market]
+category = "workflow"
+tags = ["offset", "sequence", "delay", "cascade", "timing"]
+cover = "images/cover.jpg"
+about = "Select the layers and run it: each one starts a frame later than the one above it. Run it again for one more frame, or use the other direction. Random gives every layer a start of its own within a few frames."
+changes = "First version."
+repository = "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/stagger"
+
+[script]
+entry = "scripts/main.js"
+
+[permissions]
+project = "write"
+
+[[command]]
+id = "down"
+name = "Stagger Down by One Frame"
+implementation = "script"
+entry = "down"
+schema = "schemas/down.json"
+menu = "Animation/BAE Tools"
+description = "Each selected layer starts one frame later than the one above it."
+
+[[command]]
+id = "up"
+name = "Stagger Up by One Frame"
+implementation = "script"
+entry = "up"
+schema = "schemas/up.json"
+menu = "Animation/BAE Tools"
+description = "Each selected layer starts one frame later than the one below it."
+
+[[command]]
+id = "random"
+name = "Stagger at Random"
+implementation = "script"
+entry = "random"
+schema = "schemas/random.json"
+menu = "Animation/BAE Tools"
+description = "Moves each selected layer by up to 12 frames."

@@ -1,0 +1,48 @@
+[plugin]
+name = "文字动画"
+description = "10 个预设，让文字一个字一个字地动。"
+
+[market]
+about = "给文字图层用。文字还是文字，改了字动画照样对。动画从图层开头开始；多长时间、字动多远，是效果控件里的两个滑块。"
+changes = "第一版。"
+tags = ["文字", "打字机", "逐字", "标题", "字幕", "排版"]
+
+[preset.typewriter]
+name = "打字机"
+description = "一个字一个字直接出现。"
+
+[preset.rise]
+name = "逐字升起"
+description = "字一个接一个升上来。"
+
+[preset.drop]
+name = "逐字落下"
+description = "字一个接一个落下来。"
+
+[preset.pop]
+name = "逐字放大"
+description = "字一个接一个变大出现。"
+
+[preset.focus]
+name = "逐字聚焦"
+description = "字一个接一个变清楚。"
+
+[preset.spin]
+name = "逐字转入"
+description = "字一个接一个转正。"
+
+[preset.random]
+name = "随机出现"
+description = "字不按顺序出现。"
+
+[preset.words]
+name = "逐词升起"
+description = "词一个接一个升上来。"
+
+[preset.tracking]
+name = "字距收拢"
+description = "开始离得很开，慢慢收拢。"
+
+[preset.wave]
+name = "波浪"
+description = "一道波浪反复从字上走过。"

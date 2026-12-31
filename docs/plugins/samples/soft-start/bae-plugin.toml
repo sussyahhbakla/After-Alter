@@ -1,0 +1,24 @@
+schema_version = 1
+
+[plugin]
+id = "com.example.soft-start"
+version = "1.0.0"
+api = "1.0"
+name = "Soft Start"
+description = "A preset that fades a layer in."
+authors = ["Example Studio"]
+license = "MIT"
+
+[market]
+category = "motion"
+tags = ["fade", "in", "opacity"]
+cover = "images/cover.jpg"
+about = "Put it on any layer: the layer fades in from where it begins. The slider sets how many seconds it takes."
+changes = "First version."
+repository = "https://github.com/example/soft-start"
+
+[[preset]]
+id = "soft-start"
+name = "Soft Start"
+file = "presets/soft-start.baepreset"
+description = "The layer fades in from where it begins."

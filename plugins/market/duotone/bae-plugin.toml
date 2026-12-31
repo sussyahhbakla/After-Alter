@@ -1,0 +1,86 @@
+schema_version = 1
+
+[plugin]
+id = "org.bae.duotone"
+version = "1.0.0"
+api = "1.0"
+name = "Duotone"
+description = "Maps dark, middle and light to colours of your own."
+authors = ["BAE"]
+license = "Apache-2.0"
+
+[market]
+category = "color"
+tags = ["duotone", "gradient map", "tritone", "poster", "color"]
+cover = "images/cover.jpg"
+about = "The look of posters and record covers: the picture in two colours, or in three with one for the middle. The balance moves the middle towards the dark or the light."
+changes = "First version."
+repository = "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/duotone"
+
+[[effect]]
+id = "duotone"
+name = "Duotone"
+category = "Color Correction"
+implementation = "wgsl"
+keywords = ["duotone", "gradient map", "tritone", "poster", "color"]
+flags = ["pixel-independent", "keeps-alpha"]
+shader = "shaders/duotone.wgsl"
+style = "pixel"
+
+[[effect.param]]
+id = 1
+key = "shadows"
+type = "color"
+name = "Shadows"
+default = [0.16, 0.05, 0.36, 1.0]
+
+[[effect.param]]
+id = 2
+key = "three"
+type = "checkbox"
+name = "Use a Middle Color"
+default = true
+
+[[effect.param]]
+id = 3
+key = "middle"
+type = "color"
+name = "Midtones"
+default = [0.93, 0.22, 0.42, 1.0]
+
+[[effect.param]]
+id = 4
+key = "highlights"
+type = "color"
+name = "Highlights"
+default = [1.0, 0.9, 0.55, 1.0]
+
+[[effect.param]]
+id = 5
+key = "balance"
+type = "float"
+name = "Balance"
+default = 0.0
+range = [-100.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 6
+key = "contrast"
+type = "float"
+name = "Contrast"
+default = 15.0
+range = [-100.0, 100.0]
+precision = 0
+display = "percent"
+
+[[effect.param]]
+id = 7
+key = "blend"
+type = "float"
+name = "Blend With Original"
+default = 0.0
+range = [0.0, 100.0]
+precision = 0
+display = "percent"

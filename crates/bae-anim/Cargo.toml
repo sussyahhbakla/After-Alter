@@ -1,0 +1,31 @@
+[package]
+name = "bae-anim"
+description = "BAE animation evaluation: keyframe interpolation, layer transforms, EvaluatedComp, expressions"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+flate2.workspace = true
+bae-model.workspace = true
+glam = { workspace = true, features = ["serde"] }
+serde = { workspace = true, features = ["rc"] }
+thiserror.workspace = true
+rquickjs = { workspace = true, features = ["parallel"] }
+rustc-hash.workspace = true
+serde_json.workspace = true
+smallvec.workspace = true
+
+[[bench]]
+name = "expressions"
+harness = false
+
+[build-dependencies]
+# build.rs deflates the embedded scripts (inflated once at run time).
+flate2.workspace = true

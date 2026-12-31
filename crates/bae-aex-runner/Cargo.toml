@@ -1,0 +1,139 @@
+[package]
+name = "bae-aex-runner"
+description = "Runs After Effects effect plug-ins (.aex / .plugin) for BAE in a process of their own, so a crashing plug-in cannot take BAE down."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# The only crate that knows AE's binary interface: it comes from
+# `after-effects-sys`, bindings generated from the AE SDK that the crate ships
+# (no SDK download; docs/spec/aex-compat.md §7.11). BAE itself never links
+# this crate: it starts the runner executable.
+
+[dependencies]
+after-effects-sys.workspace = true
+bae-aex-host.workspace = true
+bae-anim.workspace = true
+bae-ipc.workspace = true
+bae-model.workspace = true
+libloading.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+# DirectX 12 for the plug-ins that render with it (COM: windows-sys has none).
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D12",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Security",
+    "Win32_System_Threading",
+] }
+windows-sys = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Globalization",
+    "Win32_Graphics_Gdi",
+    "Win32_Graphics_GdiPlus",
+    "Win32_Security",
+    "Win32_System_Console",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Diagnostics_ToolHelp",
+    "Win32_System_Environment",
+    "Win32_System_JobObjects",
+    "Win32_System_LibraryLoader",
+    "Win32_System_Memory",
+    "Win32_System_StationsAndDesktops",
+    "Win32_System_Threading",
+    "Win32_UI_HiDpi",
+    "Win32_UI_Input_KeyboardAndMouse",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+libc.workspace = true
+objc2.workspace = true
+objc2-metal = { workspace = true, features = [
+    "MTLAllocation",
+    "MTLBuffer",
+    "MTLCommandBuffer",
+    "MTLCommandQueue",
+    "MTLDevice",
+    "MTLResource",
+] }
+
+[dev-dependencies]
+# BAE's side, which starts the runner (`tests/memory.rs`).
+bae-aex.workspace = true
+bae-aex-host = { workspace = true, features = ["testing"] }
+bae-app.workspace = true
+bae-gpu.workspace = true
+bae-media.workspace = true
+bae-motion.workspace = true
+bae-plugin.workspace = true
+bae-render.workspace = true
+tempfile.workspace = true
+
+[target.'cfg(windows)'.dev-dependencies]
+windows-sys = { workspace = true, features = ["Win32_Graphics_OpenGL"] }
+bae-platform.workspace = true
+
+[target.'cfg(unix)'.dev-dependencies]
+libc.workspace = true
+
+# Plug-ins for the tests.
+[[example]]
+name = "takes_memory"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "asks_first"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "looks"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "sleeps"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "wants_scene"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "asks_for_suites"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "opens_windows"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "offers_suite"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "ends_at_start"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "talks"
+crate-type = ["cdylib"]
+
+# Asks its host for everything; run in AE and in BAE (`tools/aex-examiner`).
+[[example]]
+name = "examiner"
+path = "examples/examiner/lib.rs"
+crate-type = ["cdylib"]
+
+[[example]]
+name = "stays"
+crate-type = ["cdylib"]
+
+[lints]
+workspace = true

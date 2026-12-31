@@ -1,0 +1,62 @@
+{
+  "id": "org.bae.stagger",
+  "kind": "script",
+  "name": {
+    "en": "Stagger Layers",
+    "zh-CN": "错开图层"
+  },
+  "summary": {
+    "en": "Starts the selected layers one after the other.",
+    "zh-CN": "让选中的图层一个接一个开始。"
+  },
+  "about": {
+    "en": "Select the layers and run it: each one starts a frame later than the one above it. Run it again for one more frame, or use the other direction. Random gives every layer a start of its own within a few frames.",
+    "zh-CN": "选中图层运行一次，每一层比上面一层晚一帧；再运行一次就再错开一帧，也可以反方向。“随机”让每一层在几帧之内各自开始。"
+  },
+  "author": {
+    "name": "BAE"
+  },
+  "license": "Apache-2.0",
+  "repository": "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/stagger",
+  "category": "workflow",
+  "shelves": [
+    "script/layer"
+  ],
+  "tags": [
+    "offset",
+    "sequence",
+    "delay",
+    "cascade",
+    "timing",
+    "错开",
+    "偏移",
+    "依次",
+    "延迟",
+    "节奏"
+  ],
+  "cover": {
+    "url": "pictures/org.bae.stagger-390c1238.jpg",
+    "size": 18327,
+    "sha256": "390c12388e74baf0b461b11036890d210bb544b71659283745fc094ef852c239"
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "published": "2026-12-27",
+      "package": {
+        "url": "packages/org.bae.stagger-1.0.0.baeplugin",
+        "size": 14455,
+        "sha256": "2fb94dd13cd1b1e45f0eee46f4184b6308d6f6efc6cf6f07b65b81a269fab1ae"
+      },
+      "fingerprint": "81ae6e57b711d809a6de342a6271aac06e5acfa0e9ec473260286f923e491c7f",
+      "level": "script",
+      "permissions": [
+        "project:write"
+      ],
+      "changes": {
+        "en": "First version.",
+        "zh-CN": "第一版。"
+      }
+    }
+  ]
+}

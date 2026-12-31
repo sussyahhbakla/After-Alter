@@ -1,0 +1,61 @@
+{
+  "id": "org.bae.entrances",
+  "kind": "preset",
+  "name": {
+    "en": "Entrances and Exits",
+    "zh-CN": "入场和出场"
+  },
+  "summary": {
+    "en": "15 presets that bring any layer in or take it out.",
+    "zh-CN": "15 个预设，让任何图层进来或离开。"
+  },
+  "about": {
+    "en": "They follow the layer: trim it or move it in the timeline and the entrance still begins where the layer does, the exit ends where it ends. No keyframes to move. How long it takes and how far it goes are two sliders in Effect Controls.",
+    "zh-CN": "动画跟着图层走：在时间轴里剪短或挪动图层，入场还是从图层开头开始，出场还是在图层结尾结束，不用挪关键帧。多长时间、动多远，是效果控件里的两个滑块。"
+  },
+  "author": {
+    "name": "BAE"
+  },
+  "license": "Apache-2.0",
+  "repository": "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/entrances",
+  "category": "motion",
+  "shelves": [
+    "preset/in",
+    "preset/out"
+  ],
+  "tags": [
+    "animation",
+    "in",
+    "out",
+    "intro",
+    "bounce",
+    "title",
+    "动画",
+    "入场",
+    "出场",
+    "弹跳",
+    "标题"
+  ],
+  "cover": {
+    "url": "pictures/org.bae.entrances-fd59960f.jpg",
+    "size": 39373,
+    "sha256": "fd59960f11698e819cc0e94d972e7e40f5ca8f20ad43ca4116095f9318927d80"
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "published": "2026-12-27",
+      "package": {
+        "url": "packages/org.bae.entrances-1.0.0.baeplugin",
+        "size": 51710,
+        "sha256": "33a0aa17781d4538be77722c75c514ec6809136c1dc1a5093d04d5d37d3f995e"
+      },
+      "fingerprint": "a2da1f43c0bd4f9a85330d40d2534efb9154e3dc9b85255758aae133eb7e4eac",
+      "level": "content",
+      "changes": {
+        "en": "First version.",
+        "zh-CN": "第一版。"
+      }
+    }
+  ]
+}

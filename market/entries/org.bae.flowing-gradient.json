@@ -1,0 +1,60 @@
+{
+  "id": "org.bae.flowing-gradient",
+  "kind": "effect",
+  "name": {
+    "en": "Flowing Gradient",
+    "zh-CN": "流动渐变"
+  },
+  "summary": {
+    "en": "Four colours that flow into each other, for backgrounds.",
+    "zh-CN": "四种颜色慢慢流动、互相融合，做背景用。"
+  },
+  "about": {
+    "en": "A soft background that moves by itself. Choose the colours, how large and how twisted the shapes are and how fast they go; set a loop length and the end meets the beginning.",
+    "zh-CN": "自己会动的柔和背景。选颜色，调形状的大小、扭曲和速度；设好循环时长，结尾能接上开头。"
+  },
+  "author": {
+    "name": "BAE"
+  },
+  "license": "Apache-2.0",
+  "repository": "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/flowing-gradient",
+  "category": "generate",
+  "shelves": [
+    "effect/generate"
+  ],
+  "tags": [
+    "gradient",
+    "background",
+    "mesh",
+    "fluid",
+    "aurora",
+    "loop",
+    "渐变",
+    "背景",
+    "流体",
+    "极光",
+    "循环"
+  ],
+  "cover": {
+    "url": "pictures/org.bae.flowing-gradient-6673ebe2.jpg",
+    "size": 31138,
+    "sha256": "6673ebe287800c1c5bd63efa1dba5e60473fa7e73c3a1bf0c998ae8e1017d019"
+  },
+  "versions": [
+    {
+      "version": "1.0.0",
+      "published": "2026-12-27",
+      "package": {
+        "url": "packages/org.bae.flowing-gradient-1.0.0.baeplugin",
+        "size": 37056,
+        "sha256": "b762ac1ceff5aac8370d4fcbb4ae5b4fd4b2a325a381d46ec028586000dd43ff"
+      },
+      "fingerprint": "b366ccdb9206228ed1cd99a9a84a496286f73d14dba91ce07eae6e21228752ac",
+      "level": "content",
+      "changes": {
+        "en": "First version.",
+        "zh-CN": "第一版。"
+      }
+    }
+  ]
+}

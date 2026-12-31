@@ -1,0 +1,51 @@
+schema_version = 1
+
+[plugin]
+id = "org.bae.loop-keys"
+version = "1.0.0"
+api = "1.0"
+name = "Loop Keyframes"
+description = "Repeats the keyframes of the selected layers until they end."
+authors = ["BAE"]
+license = "Apache-2.0"
+
+[market]
+category = "workflow"
+tags = ["loop", "cycle", "ping pong", "repeat", "expression"]
+cover = "images/cover.jpg"
+about = "Every animated property of the selected layers repeats after its last keyframe: from the start again, or there and back. It is an expression, the keyframes stay as they are and can be changed. Another command takes it away."
+changes = "First version."
+repository = "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/loop-keys"
+
+[script]
+entry = "scripts/main.js"
+
+[permissions]
+project = "write"
+
+[[command]]
+id = "cycle"
+name = "Loop Keyframes"
+implementation = "script"
+entry = "cycle"
+schema = "schemas/cycle.json"
+menu = "Animation/BAE Tools"
+description = "Repeats the animation of the selected layers from its start."
+
+[[command]]
+id = "ping-pong"
+name = "Loop Keyframes There and Back"
+implementation = "script"
+entry = "pingPong"
+schema = "schemas/ping-pong.json"
+menu = "Animation/BAE Tools"
+description = "Repeats the animation of the selected layers there and back."
+
+[[command]]
+id = "stop"
+name = "Remove the Loop"
+implementation = "script"
+entry = "stop"
+schema = "schemas/stop.json"
+menu = "Animation/BAE Tools"
+description = "Takes away the loops these commands made."

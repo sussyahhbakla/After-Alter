@@ -1,0 +1,2542 @@
+{
+ "hsl_pairs": [[[213,98,27],[73,205,144]], [[255,0,0],[0,255,0]], [[44,88,132],[185,106,27]], [[150,95,40],[65,120,175]], [[102,102,102],[19,210,0]], [[237,51,102],[90,48,190]]],
+ "cases": [
+  {
+   "name": "blend_normal",
+   "size": [
+    128,
+    32
+   ],
+   "layers": [
+    {
+     "name": "src0",
+     "solid": [
+      77,
+      153,
+      230
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      16,
+      16
+     ],
+     "mode": "normal",
+     "opacity": 100
+    },
+    {
+     "name": "src1",
+     "solid": [
+      77,
+      153,
+      230
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      48,
+      16
+     ],
+     "mode": "normal",
+     "opacity": 50
+    },
+    {
+     "name": "src2",
+     "solid": [
+      77,
+      153,
+      230
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      80,
+      16
+     ],
+     "mode": "normal",
+     "opacity": 75
+    },
+    {
+     "name": "src3",
+     "solid": [
+      230,
+      200,
+      180
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      112,
+      16
+     ],
+     "mode": "normal",
+     "opacity": 100
+    },
+    {
+     "name": "dst0",
+     "solid": [
+      204,
+      102,
+      51
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      16,
+      16
+     ],
+     "opacity": 100
+    },
+    {
+     "name": "dst1",
+     "solid": [
+      204,
+      102,
+      51
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      48,
+      16
+     ],
+     "opacity": 100
+    },
+    {
+     "name": "dst2",
+     "solid": [
+      204,
+      102,
+      51
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      80,
+      16
+     ],
+     "opacity": 50
+    },
+    {
+     "name": "dst3",
+     "solid": [
+      200,
+      180,
+      150
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      112,
+      16
+     ],
+     "opacity": 100
+    }
+   ]
+  },
+  {
+   "name": "table_normal",
+   "size": [
+    256,
+    256
+   ],
+   "layers": [
+    {
+     "name": "src",
+     "footage": "ramp_y.png",
+     "pos": [
+      128,
+      128
+     ],
+     "mode": "normal"
+    },
+    {
+     "name": "dst",
+     "footage": "ramp_x.png",
+     "pos": [
+      128,
+      128
+     ]
+    }
+   ]
+  },
+  {
+   "name": "blend_add",
+   "size": [
+    128,
+    32
+   ],
+   "layers": [
+    {
+     "name": "src0",
+     "solid": [
+      77,
+      153,
+      230
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      16,
+      16
+     ],
+     "mode": "add",
+     "opacity": 100
+    },
+    {
+     "name": "src1",
+     "solid": [
+      77,
+      153,
+      230
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      48,
+      16
+     ],
+     "mode": "add",
+     "opacity": 50
+    },
+    {
+     "name": "src2",
+     "solid": [
+      77,
+      153,
+      230
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      80,
+      16
+     ],
+     "mode": "add",
+     "opacity": 75
+    },
+    {
+     "name": "src3",
+     "solid": [
+      230,
+      200,
+      180
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      112,
+      16
+     ],
+     "mode": "add",
+     "opacity": 100
+    },
+    {
+     "name": "dst0",
+     "solid": [
+      204,
+      102,
+      51
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      16,
+      16
+     ],
+     "opacity": 100
+    },
+    {
+     "name": "dst1",
+     "solid": [
+      204,
+      102,
+      51
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      48,
+      16
+     ],
+     "opacity": 100
+    },
+    {
+     "name": "dst2",
+     "solid": [
+      204,
+      102,
+      51
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      80,
+      16
+     ],
+     "opacity": 50
+    },
+    {
+     "name": "dst3",
+     "solid": [
+      200,
+      180,
+      150
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      112,
+      16
+     ],
+     "opacity": 100
+    }
+   ]
+  },
+  {
+   "name": "table_add",
+   "size": [
+    256,
+    256
+   ],
+   "layers": [
+    {
+     "name": "src",
+     "footage": "ramp_y.png",
+     "pos": [
+      128,
+      128
+     ],
+     "mode": "add"
+    },
+    {
+     "name": "dst",
+     "footage": "ramp_x.png",
+     "pos": [
+      128,
+      128
+     ]
+    }
+   ]
+  },
+  {
+   "name": "blend_multiply",
+   "size": [
+    128,
+    32
+   ],
+   "layers": [
+    {
+     "name": "src0",
+     "solid": [
+      77,
+      153,
+      230
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      16,
+      16
+     ],
+     "mode": "multiply",
+     "opacity": 100
+    },
+    {
+     "name": "src1",
+     "solid": [
+      77,
+      153,
+      230
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      48,
+      16
+     ],
+     "mode": "multiply",
+     "opacity": 50
+    },
+    {
+     "name": "src2",
+     "solid": [
+      77,
+      153,
+      230
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      80,
+      16
+     ],
+     "mode": "multiply",
+     "opacity": 75
+    },
+    {
+     "name": "src3",
+     "solid": [
+      230,
+      200,
+      180
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      112,
+      16
+     ],
+     "mode": "multiply",
+     "opacity": 100
+    },
+    {
+     "name": "dst0",
+     "solid": [
+      204,
+      102,
+      51
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      16,
+      16
+     ],
+     "opacity": 100
+    },
+    {
+     "name": "dst1",
+     "solid": [
+      204,
+      102,
+      51
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      48,
+      16
+     ],
+     "opacity": 100
+    },
+    {
+     "name": "dst2",
+     "solid": [
+      204,
+      102,
+      51
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      80,
+      16
+     ],
+     "opacity": 50
+    },
+    {
+     "name": "dst3",
+     "solid": [
+      200,
+      180,
+      150
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      112,
+      16
+     ],
+     "opacity": 100
+    }
+   ]
+  },
+  {
+   "name": "table_multiply",
+   "size": [
+    256,
+    256
+   ],
+   "layers": [
+    {
+     "name": "src",
+     "footage": "ramp_y.png",
+     "pos": [
+      128,
+      128
+     ],
+     "mode": "multiply"
+    },
+    {
+     "name": "dst",
+     "footage": "ramp_x.png",
+     "pos": [
+      128,
+      128
+     ]
+    }
+   ]
+  },
+  {
+   "name": "blend_screen",
+   "size": [
+    128,
+    32
+   ],
+   "layers": [
+    {
+     "name": "src0",
+     "solid": [
+      77,
+      153,
+      230
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      16,
+      16
+     ],
+     "mode": "screen",
+     "opacity": 100
+    },
+    {
+     "name": "src1",
+     "solid": [
+      77,
+      153,
+      230
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      48,
+      16
+     ],
+     "mode": "screen",
+     "opacity": 50
+    },
+    {
+     "name": "src2",
+     "solid": [
+      77,
+      153,
+      230
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      80,
+      16
+     ],
+     "mode": "screen",
+     "opacity": 75
+    },
+    {
+     "name": "src3",
+     "solid": [
+      230,
+      200,
+      180
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      112,
+      16
+     ],
+     "mode": "screen",
+     "opacity": 100
+    },
+    {
+     "name": "dst0",
+     "solid": [
+      204,
+      102,
+      51
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      16,
+      16
+     ],
+     "opacity": 100
+    },
+    {
+     "name": "dst1",
+     "solid": [
+      204,
+      102,
+      51
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      48,
+      16
+     ],
+     "opacity": 100
+    },
+    {
+     "name": "dst2",
+     "solid": [
+      204,
+      102,
+      51
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      80,
+      16
+     ],
+     "opacity": 50
+    },
+    {
+     "name": "dst3",
+     "solid": [
+      200,
+      180,
+      150
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      112,
+      16
+     ],
+     "opacity": 100
+    }
+   ]
+  },
+  {
+   "name": "table_screen",
+   "size": [
+    256,
+    256
+   ],
+   "layers": [
+    {
+     "name": "src",
+     "footage": "ramp_y.png",
+     "pos": [
+      128,
+      128
+     ],
+     "mode": "screen"
+    },
+    {
+     "name": "dst",
+     "footage": "ramp_x.png",
+     "pos": [
+      128,
+      128
+     ]
+    }
+   ]
+  },
+  {
+   "name": "blend_overlay",
+   "size": [
+    128,
+    32
+   ],
+   "layers": [
+    {
+     "name": "src0",
+     "solid": [
+      77,
+      153,
+      230
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      16,
+      16
+     ],
+     "mode": "overlay",
+     "opacity": 100
+    },
+    {
+     "name": "src1",
+     "solid": [
+      77,
+      153,
+      230
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      48,
+      16
+     ],
+     "mode": "overlay",
+     "opacity": 50
+    },
+    {
+     "name": "src2",
+     "solid": [
+      77,
+      153,
+      230
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      80,
+      16
+     ],
+     "mode": "overlay",
+     "opacity": 75
+    },
+    {
+     "name": "src3",
+     "solid": [
+      230,
+      200,
+      180
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      112,
+      16
+     ],
+     "mode": "overlay",
+     "opacity": 100
+    },
+    {
+     "name": "dst0",
+     "solid": [
+      204,
+      102,
+      51
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      16,
+      16
+     ],
+     "opacity": 100
+    },
+    {
+     "name": "dst1",
+     "solid": [
+      204,
+      102,
+      51
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      48,
+      16
+     ],
+     "opacity": 100
+    },
+    {
+     "name": "dst2",
+     "solid": [
+      204,
+      102,
+      51
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      80,
+      16
+     ],
+     "opacity": 50
+    },
+    {
+     "name": "dst3",
+     "solid": [
+      200,
+      180,
+      150
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      112,
+      16
+     ],
+     "opacity": 100
+    }
+   ]
+  },
+  {
+   "name": "table_overlay",
+   "size": [
+    256,
+    256
+   ],
+   "layers": [
+    {
+     "name": "src",
+     "footage": "ramp_y.png",
+     "pos": [
+      128,
+      128
+     ],
+     "mode": "overlay"
+    },
+    {
+     "name": "dst",
+     "footage": "ramp_x.png",
+     "pos": [
+      128,
+      128
+     ]
+    }
+   ]
+  },
+  {
+   "name": "matte_alpha",
+   "size": [
+    64,
+    32
+   ],
+   "layers": [
+    {
+     "name": "matte",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      16,
+      16
+     ],
+     "opacity": 50,
+     "enabled": false
+    },
+    {
+     "name": "fill",
+     "solid": [
+      0,
+      255,
+      0
+     ],
+     "size": [
+      64,
+      32
+     ],
+     "pos": [
+      32,
+      16
+     ],
+     "matte": {
+      "layer": 0,
+      "mode": "alpha"
+     }
+    }
+   ]
+  },
+  {
+   "name": "matte_alpha_inverted",
+   "size": [
+    64,
+    32
+   ],
+   "layers": [
+    {
+     "name": "matte",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      16,
+      16
+     ],
+     "opacity": 50,
+     "enabled": false
+    },
+    {
+     "name": "fill",
+     "solid": [
+      0,
+      255,
+      0
+     ],
+     "size": [
+      64,
+      32
+     ],
+     "pos": [
+      32,
+      16
+     ],
+     "matte": {
+      "layer": 0,
+      "mode": "alpha_inverted"
+     }
+    }
+   ]
+  },
+  {
+   "name": "matte_luma",
+   "size": [
+    64,
+    32
+   ],
+   "layers": [
+    {
+     "name": "matte",
+     "solid": [
+      102,
+      102,
+      102
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      16,
+      16
+     ],
+     "opacity": 100,
+     "enabled": false
+    },
+    {
+     "name": "fill",
+     "solid": [
+      0,
+      255,
+      0
+     ],
+     "size": [
+      64,
+      32
+     ],
+     "pos": [
+      32,
+      16
+     ],
+     "matte": {
+      "layer": 0,
+      "mode": "luma"
+     }
+    }
+   ]
+  },
+  {
+   "name": "matte_luma_inverted",
+   "size": [
+    64,
+    32
+   ],
+   "layers": [
+    {
+     "name": "matte",
+     "solid": [
+      102,
+      102,
+      102
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      16,
+      16
+     ],
+     "opacity": 100,
+     "enabled": false
+    },
+    {
+     "name": "fill",
+     "solid": [
+      0,
+      255,
+      0
+     ],
+     "size": [
+      64,
+      32
+     ],
+     "pos": [
+      32,
+      16
+     ],
+     "matte": {
+      "layer": 0,
+      "mode": "luma_inverted"
+     }
+    }
+   ]
+  },
+  {
+   "name": "matte_luma_colors",
+   "size": [
+    256,
+    256
+   ],
+   "layers": [
+    {
+     "name": "matte",
+     "footage": "color_ramp.png",
+     "pos": [
+      128,
+      128
+     ],
+     "enabled": false
+    },
+    {
+     "name": "fill",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      256,
+      256
+     ],
+     "pos": [
+      128,
+      128
+     ],
+     "matte": {
+      "layer": 0,
+      "mode": "luma"
+     }
+    }
+   ]
+  },
+  {
+   "name": "preserve",
+   "size": [
+    64,
+    32
+   ],
+   "layers": [
+    {
+     "name": "top",
+     "solid": [
+      255,
+      0,
+      0
+     ],
+     "size": [
+      64,
+      32
+     ],
+     "pos": [
+      32,
+      16
+     ],
+     "preserve": true
+    },
+    {
+     "name": "bottom",
+     "solid": [
+      0,
+      0,
+      255
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      16,
+      16
+     ],
+     "opacity": 50
+    }
+   ]
+  },
+  {
+   "name": "geo_subpixel",
+   "size": [
+    32,
+    32
+   ],
+   "layers": [
+    {
+     "name": "s",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      10,
+      10
+     ],
+     "pos": [
+      15.75,
+      15.25
+     ]
+    }
+   ]
+  },
+  {
+   "name": "geo_rotate",
+   "size": [
+    32,
+    32
+   ],
+   "layers": [
+    {
+     "name": "s",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      16,
+      16
+     ],
+     "pos": [
+      16,
+      16
+     ],
+     "rot": 30
+    }
+   ]
+  },
+  {
+   "name": "geo_scale_up",
+   "size": [
+    32,
+    32
+   ],
+   "layers": [
+    {
+     "name": "s",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      8,
+      8
+     ],
+     "pos": [
+      16,
+      16
+     ],
+     "scale": [
+      250,
+      250
+     ]
+    }
+   ]
+  },
+  {
+   "name": "geo_scale_down",
+   "size": [
+    32,
+    32
+   ],
+   "layers": [
+    {
+     "name": "s",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      20,
+      20
+     ],
+     "pos": [
+      16,
+      16
+     ],
+     "scale": [
+      33,
+      33
+     ]
+    }
+   ]
+  },
+  {
+   "name": "inner",
+   "size": [
+    16,
+    16
+   ],
+   "inner": true,
+   "layers": [
+    {
+     "name": "s",
+     "solid": [
+      0,
+      0,
+      255
+     ],
+     "size": [
+      8,
+      8
+     ],
+     "pos": [
+      4,
+      4
+     ]
+    }
+   ]
+  },
+  {
+   "name": "geo_precomp_200",
+   "size": [
+    32,
+    32
+   ],
+   "layers": [
+    {
+     "name": "pre",
+     "comp": "inner",
+     "pos": [
+      16,
+      16
+     ],
+     "scale": [
+      200,
+      200
+     ]
+    }
+   ]
+  },
+  {
+   "name": "geo_footage",
+   "size": [
+    128,
+    64
+   ],
+   "layers": [
+    {
+     "name": "label",
+     "footage": "label.png",
+     "pos": [
+      64,
+      32
+     ],
+     "scale": [
+      150,
+      150
+     ],
+     "rot": 10
+    }
+   ]
+  },
+  {
+   "name": "geo_footage_down",
+   "size": [
+    64,
+    32
+   ],
+   "layers": [
+    {
+     "name": "label",
+     "footage": "label.png",
+     "pos": [
+      32,
+      16
+     ],
+     "scale": [
+      40,
+      40
+     ],
+     "rot": -15
+    }
+   ],
+   "tolerance": 12
+  },
+  {
+   "name": "blend_add_partial",
+   "size": [
+    64,
+    32
+   ],
+   "layers": [
+    {
+     "name": "src",
+     "solid": [
+      230,
+      200,
+      180
+     ],
+     "size": [
+      64,
+      32
+     ],
+     "pos": [
+      32,
+      16
+     ],
+     "mode": "add",
+     "opacity": 60
+    },
+    {
+     "name": "dst",
+     "solid": [
+      200,
+      180,
+      150
+     ],
+     "size": [
+      32,
+      32
+     ],
+     "pos": [
+      16,
+      16
+     ],
+     "opacity": 40
+    }
+   ]
+  },
+  {
+   "name": "mask_modes",
+   "size": [
+    384,
+    128
+   ],
+   "layers": [
+    {
+     "name": "alone_add",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      64,
+      64
+     ],
+     "pos": [
+      32,
+      32
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "add",
+       "rect": [
+        12,
+        12,
+        52,
+        52
+       ],
+       "opacity": 50
+      }
+     ]
+    },
+    {
+     "name": "after_add_add",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      64,
+      64
+     ],
+     "pos": [
+      32,
+      96
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "add",
+       "rect": [
+        6,
+        6,
+        40,
+        40
+       ],
+       "opacity": 60
+      },
+      {
+       "mode": "add",
+       "rect": [
+        24,
+        24,
+        58,
+        58
+       ],
+       "opacity": 50
+      }
+     ]
+    },
+    {
+     "name": "alone_subtract",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      64,
+      64
+     ],
+     "pos": [
+      96,
+      32
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "subtract",
+       "rect": [
+        12,
+        12,
+        52,
+        52
+       ],
+       "opacity": 50
+      }
+     ]
+    },
+    {
+     "name": "after_add_subtract",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      64,
+      64
+     ],
+     "pos": [
+      96,
+      96
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "add",
+       "rect": [
+        6,
+        6,
+        40,
+        40
+       ],
+       "opacity": 60
+      },
+      {
+       "mode": "subtract",
+       "rect": [
+        24,
+        24,
+        58,
+        58
+       ],
+       "opacity": 50
+      }
+     ]
+    },
+    {
+     "name": "alone_intersect",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      64,
+      64
+     ],
+     "pos": [
+      160,
+      32
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "intersect",
+       "rect": [
+        12,
+        12,
+        52,
+        52
+       ],
+       "opacity": 50
+      }
+     ]
+    },
+    {
+     "name": "after_add_intersect",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      64,
+      64
+     ],
+     "pos": [
+      160,
+      96
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "add",
+       "rect": [
+        6,
+        6,
+        40,
+        40
+       ],
+       "opacity": 60
+      },
+      {
+       "mode": "intersect",
+       "rect": [
+        24,
+        24,
+        58,
+        58
+       ],
+       "opacity": 50
+      }
+     ]
+    },
+    {
+     "name": "alone_lighten",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      64,
+      64
+     ],
+     "pos": [
+      224,
+      32
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "lighten",
+       "rect": [
+        12,
+        12,
+        52,
+        52
+       ],
+       "opacity": 50
+      }
+     ]
+    },
+    {
+     "name": "after_add_lighten",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      64,
+      64
+     ],
+     "pos": [
+      224,
+      96
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "add",
+       "rect": [
+        6,
+        6,
+        40,
+        40
+       ],
+       "opacity": 60
+      },
+      {
+       "mode": "lighten",
+       "rect": [
+        24,
+        24,
+        58,
+        58
+       ],
+       "opacity": 50
+      }
+     ]
+    },
+    {
+     "name": "alone_darken",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      64,
+      64
+     ],
+     "pos": [
+      288,
+      32
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "darken",
+       "rect": [
+        12,
+        12,
+        52,
+        52
+       ],
+       "opacity": 50
+      }
+     ]
+    },
+    {
+     "name": "after_add_darken",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      64,
+      64
+     ],
+     "pos": [
+      288,
+      96
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "add",
+       "rect": [
+        6,
+        6,
+        40,
+        40
+       ],
+       "opacity": 60
+      },
+      {
+       "mode": "darken",
+       "rect": [
+        24,
+        24,
+        58,
+        58
+       ],
+       "opacity": 50
+      }
+     ]
+    },
+    {
+     "name": "alone_difference",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      64,
+      64
+     ],
+     "pos": [
+      352,
+      32
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "difference",
+       "rect": [
+        12,
+        12,
+        52,
+        52
+       ],
+       "opacity": 50
+      }
+     ]
+    }
+   ],
+   "tolerance": 2,
+   "notes": "AE-CMP-038 start value and partial-coverage formulas (Add src-over vs sum, Difference, Darken first)"
+  },
+  {"name": "mask_difference", "size": [64, 64], "layers": [{"name": "after_add_difference", "solid": [255, 255, 255], "size": [64, 64], "pos": [32, 32], "opacity": 100, "masks": [{"mode": "add", "rect": [6, 6, 40, 40], "opacity": 60}, {"mode": "difference", "rect": [24, 24, 58, 58], "opacity": 50}]}], "tolerance": 2, "notes": "AE-CMP-038: the Difference of masks of 60 % and 50 % is |a - m|"},
+  {"name": "mask_combinations", "size": [384, 128], "layers": [{"name": "c0", "solid": [255, 255, 255], "size": [64, 64], "pos": [32, 32], "opacity": 100, "masks": [{"mode": "none", "rect": [8, 8, 40, 40], "opacity": 50}, {"mode": "subtract", "rect": [24, 24, 56, 56], "opacity": 50}]}, {"name": "c1", "solid": [255, 255, 255], "size": [64, 64], "pos": [96, 32], "opacity": 100, "masks": [{"mode": "subtract", "rect": [8, 8, 40, 40], "opacity": 50}, {"mode": "subtract", "rect": [24, 24, 56, 56], "opacity": 50}]}, {"name": "c2", "solid": [255, 255, 255], "size": [64, 64], "pos": [160, 32], "opacity": 100, "masks": [{"mode": "subtract", "rect": [8, 8, 40, 40], "opacity": 50, "inverted": true}]}, {"name": "c3", "solid": [255, 255, 255], "size": [64, 64], "pos": [224, 32], "opacity": 100, "masks": [{"mode": "subtract", "rect": [8, 8, 40, 40], "opacity": 50}, {"mode": "add", "rect": [24, 24, 56, 56], "opacity": 60}]}, {"name": "c4", "solid": [255, 255, 255], "size": [64, 64], "pos": [288, 32], "opacity": 100, "masks": [{"mode": "darken", "rect": [8, 8, 40, 40], "opacity": 50}, {"mode": "add", "rect": [24, 24, 56, 56], "opacity": 60}]}, {"name": "c5", "solid": [255, 255, 255], "size": [64, 64], "pos": [352, 32], "opacity": 100, "masks": [{"mode": "intersect", "rect": [8, 8, 40, 40], "opacity": 50}, {"mode": "subtract", "rect": [24, 24, 56, 56], "opacity": 50}]}, {"name": "c6", "solid": [255, 255, 255], "size": [64, 64], "pos": [32, 96], "opacity": 100, "masks": [{"mode": "subtract", "rect": [8, 8, 40, 40], "opacity": 50}, {"mode": "difference", "rect": [24, 24, 56, 56], "opacity": 80}]}, {"name": "c7", "solid": [255, 255, 255], "size": [64, 64], "pos": [96, 96], "opacity": 100, "masks": [{"mode": "subtract", "rect": [8, 8, 40, 40], "opacity": 50}, {"mode": "intersect", "rect": [24, 24, 56, 56], "opacity": 80}]}, {"name": "c8", "solid": [255, 255, 255], "size": [64, 64], "pos": [160, 96], "opacity": 100, "masks": [{"mode": "difference", "rect": [8, 8, 40, 40], "opacity": 50}, {"mode": "difference", "rect": [24, 24, 56, 56], "opacity": 80}]}, {"name": "c9", "solid": [255, 255, 255], "size": [64, 64], "pos": [224, 96], "opacity": 100, "masks": [{"mode": "subtract", "rect": [8, 8, 40, 40], "opacity": 50, "inverted": true}, {"mode": "subtract", "rect": [24, 24, 56, 56], "opacity": 60, "inverted": true}]}, {"name": "c10", "solid": [255, 255, 255], "size": [64, 64], "pos": [288, 96], "opacity": 100, "masks": [{"mode": "lighten", "rect": [8, 8, 40, 40], "opacity": 50}, {"mode": "darken", "rect": [24, 24, 56, 56], "opacity": 80}]}, {"name": "c11", "solid": [255, 255, 255], "size": [64, 64], "pos": [352, 96], "opacity": 100, "masks": [{"mode": "subtract", "rect": [8, 8, 40, 40], "opacity": 0}]}], "tolerance": 2, "notes": "AE-CMP-038: modes one after another, below 100 %; a first Subtract"},
+  {
+   "name": "mask_invert_opacity",
+   "size": [
+    256,
+    64
+   ],
+   "layers": [
+    {
+     "name": "inv",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      64,
+      64
+     ],
+     "pos": [
+      32,
+      32
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "add",
+       "rect": [
+        16,
+        16,
+        48,
+        48
+       ],
+       "inverted": true
+      }
+     ]
+    },
+    {
+     "name": "inv40",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      64,
+      64
+     ],
+     "pos": [
+      96,
+      32
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "add",
+       "rect": [
+        16,
+        16,
+        48,
+        48
+       ],
+       "inverted": true,
+       "opacity": 40
+      }
+     ]
+    },
+    {
+     "name": "ell70",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      64,
+      64
+     ],
+     "pos": [
+      160,
+      32
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "add",
+       "ellipse": [
+        4,
+        10,
+        60,
+        54
+       ],
+       "opacity": 70
+      }
+     ]
+    },
+    {
+     "name": "three",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      64,
+      64
+     ],
+     "pos": [
+      224,
+      32
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "add",
+       "rect": [
+        0,
+        0,
+        32,
+        64
+       ]
+      },
+      {
+       "mode": "add",
+       "rect": [
+        32,
+        0,
+        64,
+        64
+       ]
+      },
+      {
+       "mode": "subtract",
+       "rect": [
+        20,
+        20,
+        44,
+        44
+       ],
+       "opacity": 80
+      }
+     ]
+    }
+   ],
+   "tolerance": 2,
+   "notes": "AE-CMP-039/040: opacity after inversion"
+  },
+  {
+   "name": "mask_feather",
+   "size": [
+    640,
+    160
+   ],
+   "layers": [
+    {
+     "name": "f0",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      160,
+      160
+     ],
+     "pos": [
+      80,
+      80
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "add",
+       "rect": [
+        40.5,
+        40.5,
+        119.5,
+        119.5
+       ]
+      }
+     ]
+    },
+    {
+     "name": "f10",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      160,
+      160
+     ],
+     "pos": [
+      240,
+      80
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "add",
+       "rect": [
+        40,
+        40,
+        120,
+        120
+       ],
+       "feather": [
+        10,
+        10
+       ]
+      }
+     ]
+    },
+    {
+     "name": "f40",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      160,
+      160
+     ],
+     "pos": [
+      400,
+      80
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "add",
+       "ellipse": [
+        30,
+        30,
+        130,
+        130
+       ],
+       "feather": [
+        40,
+        40
+       ]
+      }
+     ]
+    },
+    {
+     "name": "f30x5",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      160,
+      160
+     ],
+     "pos": [
+      560,
+      80
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "add",
+       "rect": [
+        40,
+        40,
+        120,
+        120
+       ],
+       "feather": [
+        30,
+        5
+       ]
+      }
+     ]
+    }
+   ],
+   "tolerance": 4,
+   "notes": "AE-CMP-041: sigma = 0.38 x feather (Skottie) to verify; x/y feathers"
+  },
+  {
+   "name": "mask_feather_large",
+   "size": [
+    600,
+    100
+   ],
+   "layers": [
+    {
+     "name": "wide",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      600,
+      100
+     ],
+     "pos": [
+      300,
+      50
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "add",
+       "rect": [
+        -200,
+        -200,
+        300,
+        300
+       ],
+       "feather": [
+        200,
+        0
+       ]
+      }
+     ]
+    }
+   ],
+   "tolerance": 3,
+   "notes": "AE-CMP-041: feather profile across 200 px (Gaussian width)"
+  },
+  {
+   "name": "mask_feather_frame",
+   "size": [
+    200,
+    200
+   ],
+   "layers": [
+    {
+     "name": "frame",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      100,
+      100
+     ],
+     "pos": [
+      100,
+      100
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "add",
+       "rect": [
+        -50,
+        -50,
+        150,
+        150
+       ],
+       "feather": [
+        30,
+        30
+       ]
+      }
+     ]
+    }
+   ],
+   "tolerance": 3,
+   "notes": "AE-CMP-041: feather reads transparent pixels outside the layer frame"
+  },
+  {
+   "name": "mask_expansion",
+   "size": [
+    512,
+    128
+   ],
+   "layers": [
+    {
+     "name": "grow",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      128,
+      128
+     ],
+     "pos": [
+      64,
+      64
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "add",
+       "rect": [
+        34,
+        34,
+        94,
+        94
+       ],
+       "expansion": 12
+      }
+     ]
+    },
+    {
+     "name": "shrink",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      128,
+      128
+     ],
+     "pos": [
+      192,
+      64
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "add",
+       "rect": [
+        24,
+        24,
+        104,
+        104
+       ],
+       "expansion": -12
+      }
+     ]
+    },
+    {
+     "name": "grow_ell",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      128,
+      128
+     ],
+     "pos": [
+      320,
+      64
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "add",
+       "ellipse": [
+        34,
+        44,
+        94,
+        84
+       ],
+       "expansion": 10
+      }
+     ]
+    },
+    {
+     "name": "shrink_star",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      128,
+      128
+     ],
+     "pos": [
+      448,
+      64
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "add",
+       "poly": [
+        [
+         64.0,
+         8.0
+        ],
+        [
+         78.107,
+         44.584
+        ],
+        [
+         117.259,
+         46.695
+        ],
+        [
+         86.825,
+         71.416
+        ],
+        [
+         96.916,
+         109.305
+        ],
+        [
+         64.0,
+         88.0
+        ],
+        [
+         31.084,
+         109.305
+        ],
+        [
+         41.175,
+         71.416
+        ],
+        [
+         10.741,
+         46.695
+        ],
+        [
+         49.893,
+         44.584
+        ]
+       ],
+       "expansion": -5
+      }
+     ]
+    }
+   ],
+   "tolerance": 25, "mean": 0.1,
+   "notes": "AE-CMP-044: round outer corners when growing, sharp when shrinking"
+  },
+  {
+   "name": "mask_fill_rule",
+   "size": [
+    128,
+    128
+   ],
+   "layers": [
+    {
+     "name": "pentagram",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      128,
+      128
+     ],
+     "pos": [
+      64,
+      64
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "add",
+       "poly": [
+        [
+         64.0,
+         8.0
+        ],
+        [
+         96.916,
+         109.305
+        ],
+        [
+         10.741,
+         46.695
+        ],
+        [
+         117.259,
+         46.695
+        ],
+        [
+         31.084,
+         109.305
+        ]
+       ]
+      }
+     ]
+    }
+   ],
+   "tolerance": 98, "mean": 0.25,
+   "notes": "AE-CMP-045: centre filled = nonzero, hole = even-odd"
+  },
+  {
+   "name": "mask_scaled_matte",
+   "size": [
+    256,
+    128
+   ],
+   "layers": [
+    {
+     "name": "scaled",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      40,
+      40
+     ],
+     "pos": [
+      64,
+      64
+     ],
+     "opacity": 100,
+     "masks": [
+      {
+       "mode": "add",
+       "rect": [
+        10.25,
+        10.25,
+        29.75,
+        29.75
+       ]
+      }
+     ],
+     "scale": [
+      250,
+      250
+     ]
+    },
+    {
+     "name": "matte",
+     "solid": [
+      255,
+      255,
+      255
+     ],
+     "size": [
+      128,
+      128
+     ],
+     "pos": [
+      192,
+      64
+     ],
+     "opacity": 100,
+     "enabled": false,
+     "masks": [
+      {
+       "mode": "add",
+       "ellipse": [
+        24,
+        24,
+        104,
+        104
+       ],
+       "feather": [
+        8,
+        8
+       ]
+      }
+     ]
+    },
+    {
+     "name": "fill",
+     "solid": [
+      230,
+      120,
+      40
+     ],
+     "size": [
+      128,
+      128
+     ],
+     "pos": [
+      192,
+      64
+     ],
+     "opacity": 100,
+     "matte": {
+      "layer": 1,
+      "mode": "alpha"
+     }
+    }
+   ],
+   "tolerance": 4,
+   "notes": "AE-CMP-045/048: masks on a scaled solid; a masked layer as track matte"
+  },
+  {"name": "mask_inner", "size": [100, 100], "inner": true, "layers": [{"name": "big", "solid": [255, 255, 255], "size": [180, 180], "pos": [50, 50]}]},
+  {"name": "mask_collapsed", "size": [800, 400], "layers": [{"name": "c0", "comp": "mask_inner", "collapse": true, "pos": [100.3, 99.8], "opacity": 100, "masks": [{"mode": "add", "rect": [-30, -30, 130, 130]}]}, {"name": "c1", "comp": "mask_inner", "collapse": true, "pos": [300.3, 99.8], "opacity": 100, "masks": [{"mode": "add", "rect": [-30, 20, 60, 80], "feather": [20, 20]}]}, {"name": "c2", "comp": "mask_inner", "collapse": true, "pos": [500.3, 99.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [8.35, 14.8, 91.35, 84.8]}], "scale": [50, 50]}, {"name": "c3", "comp": "mask_inner", "collapse": true, "pos": [700.3, 99.8], "opacity": 100, "masks": [{"mode": "add", "poly": [[55.36, 6.33], [62.28, 36.84], [93.19, 41.6], [66.31, 57.61], [71.33, 88.48], [47.81, 67.87], [19.99, 82.18], [32.33, 53.43], [10.12, 31.4], [41.27, 34.26]]}], "scale": [50, 50], "rot": 17}, {"name": "c4", "comp": "mask_inner", "collapse": true, "pos": [100.3, 299.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [8.35, 14.8, 91.35, 84.8]}], "scale": [150, 150]}, {"name": "c5", "comp": "mask_inner", "collapse": true, "pos": [300.3, 299.8], "opacity": 100, "masks": [{"mode": "add", "poly": [[55.36, 6.33], [62.28, 36.84], [93.19, 41.6], [66.31, 57.61], [71.33, 88.48], [47.81, 67.87], [19.99, 82.18], [32.33, 53.43], [10.12, 31.4], [41.27, 34.26]]}], "scale": [150, 150], "rot": 17}, {"name": "c6", "comp": "mask_inner", "collapse": true, "pos": [500.3, 299.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [8.35, 14.8, 91.35, 84.8]}], "scale": [75, 75], "rot": 17}, {"name": "c7", "comp": "mask_inner", "collapse": true, "pos": [700.3, 299.8], "opacity": 100, "masks": [{"mode": "add", "rect": [-30, 20, 60, 80], "feather": [20, 20]}], "scale": [75, 75], "rot": 17}], "tolerance": 75, "mean": 0.25, "notes": "AE-CMP-048: a collapsed pre-comp has no frame, for its masks either; BAE's are not on the comp's own pixels"},
+  {"name": "mask_at_25", "size": [120, 80], "layers": [{"name": "m0", "solid": [255, 255, 255], "size": [100, 100], "pos": [20.3, 19.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [8.35, 14.8, 91.35, 84.8]}], "scale": [25, 25]}, {"name": "m1", "solid": [255, 255, 255], "size": [100, 100], "pos": [60.3, 19.8], "opacity": 100, "masks": [{"mode": "add", "poly": [[55.36, 6.33], [62.28, 36.84], [93.19, 41.6], [66.31, 57.61], [71.33, 88.48], [47.81, 67.87], [19.99, 82.18], [32.33, 53.43], [10.12, 31.4], [41.27, 34.26]]}], "scale": [25, 25]}, {"name": "m2", "solid": [255, 255, 255], "size": [100, 100], "pos": [100.3, 19.8], "opacity": 100, "masks": [{"mode": "add", "poly": [[55.36, 6.33], [62.28, 36.84], [93.19, 41.6], [66.31, 57.61], [71.33, 88.48], [47.81, 67.87], [19.99, 82.18], [32.33, 53.43], [10.12, 31.4], [41.27, 34.26]]}], "scale": [25, 25], "rot": 17}, {"name": "m3", "solid": [255, 255, 255], "size": [100, 100], "pos": [20.3, 59.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [20, 20, 80, 80], "feather": [8, 8]}], "scale": [25, 25]}, {"name": "m4", "solid": [255, 255, 255], "size": [100, 100], "pos": [60.3, 59.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [20, 20, 80, 80], "feather": [8, 8]}], "scale": [25, 25], "rot": 17}, {"name": "m5", "solid": [255, 255, 255], "size": [100, 100], "pos": [100.3, 59.8], "opacity": 100, "masks": [{"mode": "add", "rect": [25, 25, 75, 75], "expansion": 7}], "scale": [25, 25]}], "tolerance": 28, "mean": 0.4, "notes": "masks are drawn on the layer's own pixels, which are scaled then (#1148)"},
+  {"name": "mask_at_50", "size": [240, 160], "layers": [{"name": "m0", "solid": [255, 255, 255], "size": [100, 100], "pos": [40.3, 39.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [8.35, 14.8, 91.35, 84.8]}], "scale": [50, 50]}, {"name": "m1", "solid": [255, 255, 255], "size": [100, 100], "pos": [120.3, 39.8], "opacity": 100, "masks": [{"mode": "add", "poly": [[55.36, 6.33], [62.28, 36.84], [93.19, 41.6], [66.31, 57.61], [71.33, 88.48], [47.81, 67.87], [19.99, 82.18], [32.33, 53.43], [10.12, 31.4], [41.27, 34.26]]}], "scale": [50, 50]}, {"name": "m2", "solid": [255, 255, 255], "size": [100, 100], "pos": [200.3, 39.8], "opacity": 100, "masks": [{"mode": "add", "poly": [[55.36, 6.33], [62.28, 36.84], [93.19, 41.6], [66.31, 57.61], [71.33, 88.48], [47.81, 67.87], [19.99, 82.18], [32.33, 53.43], [10.12, 31.4], [41.27, 34.26]]}], "scale": [50, 50], "rot": 17}, {"name": "m3", "solid": [255, 255, 255], "size": [100, 100], "pos": [40.3, 119.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [20, 20, 80, 80], "feather": [8, 8]}], "scale": [50, 50]}, {"name": "m4", "solid": [255, 255, 255], "size": [100, 100], "pos": [120.3, 119.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [20, 20, 80, 80], "feather": [8, 8]}], "scale": [50, 50], "rot": 17}, {"name": "m5", "solid": [255, 255, 255], "size": [100, 100], "pos": [200.3, 119.8], "opacity": 100, "masks": [{"mode": "add", "rect": [25, 25, 75, 75], "expansion": 7}], "scale": [50, 50]}], "tolerance": 6, "notes": "masks are drawn on the layer's own pixels, which are scaled then (#1148)"},
+  {"name": "mask_at_75", "size": [336, 224], "layers": [{"name": "m0", "solid": [255, 255, 255], "size": [100, 100], "pos": [56.3, 55.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [8.35, 14.8, 91.35, 84.8]}], "scale": [75, 75]}, {"name": "m1", "solid": [255, 255, 255], "size": [100, 100], "pos": [168.3, 55.8], "opacity": 100, "masks": [{"mode": "add", "poly": [[55.36, 6.33], [62.28, 36.84], [93.19, 41.6], [66.31, 57.61], [71.33, 88.48], [47.81, 67.87], [19.99, 82.18], [32.33, 53.43], [10.12, 31.4], [41.27, 34.26]]}], "scale": [75, 75]}, {"name": "m2", "solid": [255, 255, 255], "size": [100, 100], "pos": [280.3, 55.8], "opacity": 100, "masks": [{"mode": "add", "poly": [[55.36, 6.33], [62.28, 36.84], [93.19, 41.6], [66.31, 57.61], [71.33, 88.48], [47.81, 67.87], [19.99, 82.18], [32.33, 53.43], [10.12, 31.4], [41.27, 34.26]]}], "scale": [75, 75], "rot": 17}, {"name": "m3", "solid": [255, 255, 255], "size": [100, 100], "pos": [56.3, 167.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [20, 20, 80, 80], "feather": [8, 8]}], "scale": [75, 75]}, {"name": "m4", "solid": [255, 255, 255], "size": [100, 100], "pos": [168.3, 167.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [20, 20, 80, 80], "feather": [8, 8]}], "scale": [75, 75], "rot": 17}, {"name": "m5", "solid": [255, 255, 255], "size": [100, 100], "pos": [280.3, 167.8], "opacity": 100, "masks": [{"mode": "add", "rect": [25, 25, 75, 75], "expansion": 7}], "scale": [75, 75]}], "tolerance": 9, "mean": 0.15, "notes": "masks are drawn on the layer's own pixels, which are scaled then (#1148)"},
+  {"name": "mask_at_150", "size": [672, 448], "layers": [{"name": "m0", "solid": [255, 255, 255], "size": [100, 100], "pos": [112.3, 111.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [8.35, 14.8, 91.35, 84.8]}], "scale": [150, 150]}, {"name": "m1", "solid": [255, 255, 255], "size": [100, 100], "pos": [336.3, 111.8], "opacity": 100, "masks": [{"mode": "add", "poly": [[55.36, 6.33], [62.28, 36.84], [93.19, 41.6], [66.31, 57.61], [71.33, 88.48], [47.81, 67.87], [19.99, 82.18], [32.33, 53.43], [10.12, 31.4], [41.27, 34.26]]}], "scale": [150, 150]}, {"name": "m2", "solid": [255, 255, 255], "size": [100, 100], "pos": [560.3, 111.8], "opacity": 100, "masks": [{"mode": "add", "poly": [[55.36, 6.33], [62.28, 36.84], [93.19, 41.6], [66.31, 57.61], [71.33, 88.48], [47.81, 67.87], [19.99, 82.18], [32.33, 53.43], [10.12, 31.4], [41.27, 34.26]]}], "scale": [150, 150], "rot": 17}, {"name": "m3", "solid": [255, 255, 255], "size": [100, 100], "pos": [112.3, 335.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [20, 20, 80, 80], "feather": [8, 8]}], "scale": [150, 150]}, {"name": "m4", "solid": [255, 255, 255], "size": [100, 100], "pos": [336.3, 335.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [20, 20, 80, 80], "feather": [8, 8]}], "scale": [150, 150], "rot": 17}, {"name": "m5", "solid": [255, 255, 255], "size": [100, 100], "pos": [560.3, 335.8], "opacity": 100, "masks": [{"mode": "add", "rect": [25, 25, 75, 75], "expansion": 7}], "scale": [150, 150]}], "tolerance": 14, "mean": 0.15, "notes": "masks are drawn on the layer's own pixels, which are scaled then (#1148)"},
+  {"name": "mask_at_200", "size": [888, 592], "layers": [{"name": "m0", "solid": [255, 255, 255], "size": [100, 100], "pos": [148.3, 147.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [8.35, 14.8, 91.35, 84.8]}], "scale": [200, 200]}, {"name": "m1", "solid": [255, 255, 255], "size": [100, 100], "pos": [444.3, 147.8], "opacity": 100, "masks": [{"mode": "add", "poly": [[55.36, 6.33], [62.28, 36.84], [93.19, 41.6], [66.31, 57.61], [71.33, 88.48], [47.81, 67.87], [19.99, 82.18], [32.33, 53.43], [10.12, 31.4], [41.27, 34.26]]}], "scale": [200, 200]}, {"name": "m2", "solid": [255, 255, 255], "size": [100, 100], "pos": [740.3, 147.8], "opacity": 100, "masks": [{"mode": "add", "poly": [[55.36, 6.33], [62.28, 36.84], [93.19, 41.6], [66.31, 57.61], [71.33, 88.48], [47.81, 67.87], [19.99, 82.18], [32.33, 53.43], [10.12, 31.4], [41.27, 34.26]]}], "scale": [200, 200], "rot": 17}, {"name": "m3", "solid": [255, 255, 255], "size": [100, 100], "pos": [148.3, 443.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [20, 20, 80, 80], "feather": [8, 8]}], "scale": [200, 200]}, {"name": "m4", "solid": [255, 255, 255], "size": [100, 100], "pos": [444.3, 443.8], "opacity": 100, "masks": [{"mode": "add", "ellipse": [20, 20, 80, 80], "feather": [8, 8]}], "scale": [200, 200], "rot": 17}, {"name": "m5", "solid": [255, 255, 255], "size": [100, 100], "pos": [740.3, 443.8], "opacity": 100, "masks": [{"mode": "add", "rect": [25, 25, 75, 75], "expansion": 7}], "scale": [200, 200]}], "tolerance": 12, "mean": 0.15, "notes": "masks are drawn on the layer's own pixels, which are scaled then (#1148)"},
+  {"name": "blend_dissolve", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "dissolve", "opacity": 100}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_dancing_dissolve", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "dancing_dissolve", "opacity": 100}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_darken", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "darken", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_color_burn", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "color_burn", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_classic_color_burn", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "classic_color_burn", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_linear_burn", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "linear_burn", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_darker_color", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "darker_color", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_lighten", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "lighten", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_color_dodge", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "color_dodge", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_classic_color_dodge", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "classic_color_dodge", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_linear_dodge", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "linear_dodge", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_lighter_color", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "lighter_color", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_soft_light", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "soft_light", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_hard_light", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "hard_light", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_linear_light", "tolerance": 2, "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "linear_light", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_vivid_light", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "vivid_light", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_pin_light", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "pin_light", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_hard_mix", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "hard_mix", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_difference", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "difference", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_classic_difference", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "classic_difference", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_exclusion", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "exclusion", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_subtract", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "subtract", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_divide", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "divide", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_hue", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "hue", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_saturation", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "saturation", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_color", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "color", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_luminosity", "tolerance": 2, "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "luminosity", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_stencil_alpha", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "stencil_alpha", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_stencil_luma", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "stencil_luma", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_silhouette_alpha", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "silhouette_alpha", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_silhouette_luma", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "silhouette_luma", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_alpha_add", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "alpha_add", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "blend_luminescent_premul", "size": [32, 16], "layers": [{"name": "top", "solid": [73, 205, 144], "size": [24, 12], "pos": [16, 8], "mode": "luminescent_premul", "opacity": 65}, {"name": "base", "solid": [213, 98, 27], "size": [32, 16], "pos": [16, 8], "opacity": 80}]},
+  {"name": "grid_hue", "hsl_grid": "hue", "size": [64, 24], "tolerance": 2},
+  {"name": "grid_saturation", "hsl_grid": "saturation", "size": [64, 24], "tolerance": 3},
+  {"name": "grid_color", "hsl_grid": "color", "size": [64, 24], "tolerance": 2},
+  {"name": "grid_luminosity", "hsl_grid": "luminosity", "size": [64, 24], "tolerance": 2},
+  {"name": "threed_flat_z0", "size": [160, 120], "layers": [{"name": "a", "solid": [200, 120, 40], "size": [60, 40], "pos": [70.5, 50.25, 0], "three_d": true}]},
+  {"name": "threed_depth", "size": [160, 120], "layers": [{"name": "far", "solid": [230, 40, 40], "size": [60, 60], "pos": [70, 60, 150], "three_d": true}, {"name": "near", "solid": [40, 80, 230], "size": [60, 60], "pos": [90, 60, -60], "three_d": true}]},
+  {"name": "threed_rot_y", "tolerance": 3, "size": [160, 120], "layers": [{"name": "a", "solid": [90, 200, 120], "size": [100, 70], "pos": [80, 60, 20], "rot3": [0, 50, 0], "three_d": true}]},
+  {"name": "threed_rot_orient", "tolerance": 5, "size": [160, 120], "layers": [{"name": "a", "solid": [230, 180, 60], "size": [90, 60], "pos": [80, 60, 30], "rot3": [30, -25, 15], "orient": [10, 20, 0], "three_d": true}]},
+  {"name": "threed_intersect", "tolerance": 5, "size": [160, 120], "layers": [{"name": "flat", "solid": [230, 40, 40], "size": [100, 50], "pos": [80, 60, 0], "three_d": true}, {"name": "turned", "solid": [40, 200, 80], "size": [100, 80], "pos": [80, 60, 0], "rot3": [0, 45, 0], "three_d": true}]},
+  {"name": "threed_group_split", "size": [160, 120], "layers": [{"name": "far", "solid": [230, 40, 40], "size": [60, 60], "pos": [70, 60, 150], "three_d": true}, {"name": "flat", "solid": [40, 200, 80], "size": [30, 30], "pos": [80, 60]}, {"name": "near", "solid": [40, 80, 230], "size": [60, 60], "pos": [90, 60, -60], "three_d": true}]},
+  {"name": "threed_camera_two_node", "tolerance": 3, "size": [160, 120], "layers": [{"name": "cam", "camera": {"type": "two_node", "zoom": 222.22}, "pos": [20, 10, -200], "poi": [80, 60, 0]}, {"name": "box", "solid": [230, 40, 40], "size": [40, 40], "pos": [120, 90, 80], "three_d": true}, {"name": "ramp", "footage": "color_ramp.png", "scale": [40, 40], "pos": [80, 60, 0], "three_d": true}]},
+  {"name": "threed_camera_one_node", "tolerance": 3, "size": [160, 120], "layers": [{"name": "cam", "camera": {"type": "one_node", "zoom": 300}, "pos": [80, 60, -300], "rot3": [-10, 15, 0], "orient": [0, 0, 10]}, {"name": "box", "solid": [40, 200, 80], "size": [30, 30], "pos": [40, 40, 60], "three_d": true}, {"name": "ramp", "footage": "color_ramp.png", "scale": [40, 40], "pos": [80, 60, 0], "three_d": true}]},
+  {"name": "threed_floor", "tolerance": 26, "size": [160, 120], "layers": [{"name": "ramp", "footage": "color_ramp.png", "scale": [60, 60], "pos": [80, 90, 50], "rot3": [-75, 0, 0], "three_d": true}]},
+  {"name": "threed_precomp_inner", "inner": true, "size": [80, 60], "layers": [{"name": "dot", "solid": [240, 240, 240], "size": [20, 20], "pos": [20, 15]}, {"name": "bg", "solid": [60, 90, 200], "size": [80, 60], "pos": [40, 30]}]},
+  {"name": "threed_precomp", "tolerance": 17, "size": [160, 120], "layers": [{"name": "pre", "comp": "threed_precomp_inner", "pos": [80, 60, 40], "rot3": [0, 35, 0], "three_d": true}, {"name": "box", "solid": [230, 40, 40], "size": [40, 40], "pos": [80, 60, 0], "three_d": true}]},
+  {"name": "mb_translate", "tolerance": 2, "size": [160, 60], "frame": 1, "motion_blur": {"angle": 180, "phase": -90, "samples": 16}, "layers": [{"name": "a", "solid": [240, 200, 60], "size": [30, 30], "pos": [30, 30], "mb": true, "keys": {"pos": [[0, [30, 30]], [2, [110, 30]]]}}]},
+  {"name": "mb_rotate", "tolerance": 6, "size": [160, 60], "frame": 1, "motion_blur": {"angle": 180, "phase": -90, "samples": 16}, "layers": [{"name": "a", "solid": [240, 200, 60], "size": [80, 16], "pos": [80, 30], "mb": true, "keys": {"rot": [[0, 0], [2, 90]]}}]},
+  {"name": "mb_angle_phase", "tolerance": 2, "size": [160, 60], "frame": 1, "motion_blur": {"angle": 360, "phase": 0, "samples": 8}, "layers": [{"name": "a", "solid": [240, 200, 60], "size": [30, 30], "pos": [30, 30], "mb": true, "keys": {"pos": [[0, [30, 30]], [2, [110, 30]]]}}]},
+  {"name": "mb_3d", "tolerance": 4, "size": [160, 60], "frame": 1, "motion_blur": {"angle": 180, "phase": -90, "samples": 16}, "layers": [{"name": "a", "solid": [90, 200, 120], "size": [40, 40], "pos": [80, 30, 0], "rot3": [0, 30, 0], "three_d": true, "mb": true, "keys": {"pos": [[0, [80, 30, 200]], [2, [80, 30, -100]]]}}]},
+  {"name": "mb_footage", "tolerance": 2, "size": [160, 60], "frame": 1, "motion_blur": {"angle": 180, "phase": -90, "samples": 16}, "layers": [{"name": "a", "footage": "color_ramp.png", "scale": [20, 20], "pos": [30, 20], "mb": true, "keys": {"pos": [[0, [30, 20]], [2, [130, 40]]]}}]},
+  {"name": "mb_camera", "tolerance": 16, "size": [160, 60], "frame": 1, "motion_blur": {"angle": 180, "phase": -90, "samples": 16}, "layers": [{"name": "cam", "camera": {"type": "two_node", "zoom": 222.22}, "pos": [40, 30, -222.22], "poi": [80, 30, 0], "keys": {"pos": [[0, [40, 30, -222.22]], [2, [120, 30, -222.22]]]}}, {"name": "a", "solid": [230, 40, 40], "size": [40, 40], "pos": [80, 30, 0], "three_d": true, "mb": true}]},
+  {"name": "mb_off", "size": [160, 60], "frame": 1, "motion_blur": {"angle": 180, "phase": -90, "samples": 16}, "layers": [{"name": "a", "solid": [240, 200, 60], "size": [30, 30], "pos": [30, 30], "keys": {"pos": [[0, [30, 30]], [2, [110, 30]]]}}]},
+  {"name": "light_point", "tolerance": 2, "size": [160, 120], "layers": [{"name": "lamp", "light": {"type": "point"}, "pos": [60, 40, -100]}, {"name": "fill", "light": {"type": "ambient", "intensity": 20}}, {"name": "a", "solid": [200, 150, 100], "size": [120, 90], "pos": [80, 60, 0], "three_d": true}]},
+  {"name": "light_spot", "tolerance": 2, "size": [160, 120], "layers": [{"name": "lamp", "light": {"type": "spot", "cone": 50, "feather": 30, "color": [1, 0.9, 0.78], "falloff": "smooth", "radius": 100, "dist": 150}, "pos": [30, 30, -150], "poi": [90, 70, 0]}, {"name": "a", "solid": [180, 180, 220], "size": [140, 100], "pos": [80, 60, 20], "rot3": [0, 30, 0], "three_d": true, "mat": {"spec": 70, "shin": 30, "metal": 50}}]},
+  {"name": "light_parallel", "tolerance": 3, "size": [160, 120], "layers": [{"name": "sun", "light": {"type": "parallel", "intensity": 80}, "pos": [0, 0, -100], "poi": [40, 20, 0]}, {"name": "sky", "light": {"type": "ambient", "intensity": 30, "color": [0.3, 0.4, 1]}}, {"name": "l", "solid": [200, 150, 100], "size": [60, 80], "pos": [45, 60, 0], "rot3": [0, -40, 0], "three_d": true}, {"name": "r", "solid": [200, 150, 100], "size": [60, 80], "pos": [115, 60, 0], "rot3": [30, 0, 0], "three_d": true}]},
+  {"name": "light_footage", "tolerance": 2, "size": [160, 120], "layers": [{"name": "lamp", "light": {"type": "point", "intensity": 150, "falloff": "inverse_square_clamped", "radius": 50}, "pos": [80, 60, -60]}, {"name": "fill", "light": {"type": "ambient", "intensity": 10}}, {"name": "ramp", "footage": "color_ramp.png", "scale": [45, 45], "pos": [80, 60, 0], "three_d": true, "mat": {"shin": 20}}]},
+  {"name": "light_accepts", "tolerance": 2, "size": [160, 120], "layers": [{"name": "lamp", "light": {"type": "point"}, "pos": [80, 60, -80]}, {"name": "off", "solid": [200, 150, 100], "size": [60, 60], "pos": [45, 60, 0], "three_d": true, "mat": {"accepts": false}}, {"name": "on", "solid": [200, 150, 100], "size": [60, 60], "pos": [115, 60, 0], "three_d": true}]},
+  {"name": "light_scope", "tolerance": 2, "size": [160, 120], "layers": [{"name": "top", "solid": [200, 150, 100], "size": [60, 60], "pos": [45, 60, 0], "three_d": true}, {"name": "lamp", "light": {"type": "point"}, "pos": [80, 60, -80], "adjustment": true}, {"name": "below", "solid": [200, 150, 100], "size": [60, 60], "pos": [115, 60, 0], "three_d": true}]},
+  {"name": "light_flat", "tolerance": 2, "size": [160, 120], "layers": [{"name": "lamp", "light": {"type": "point"}, "pos": [80, 60, -80]}, {"name": "flat", "solid": [200, 150, 100], "size": [60, 60], "pos": [45, 60]}, {"name": "deep", "solid": [200, 150, 100], "size": [60, 60], "pos": [115, 60, 0], "three_d": true}]},
+  {"name": "light_mb", "tolerance": 5, "size": [160, 60], "frame": 1, "motion_blur": {"angle": 180, "phase": -90, "samples": 16}, "layers": [{"name": "lamp", "light": {"type": "point"}, "pos": [80, 30, -60]}, {"name": "a", "solid": [200, 150, 100], "size": [40, 40], "pos": [40, 30, 0], "three_d": true, "mb": true, "keys": {"pos": [[0, [40, 30, 0]], [2, [120, 30, 0]]]}}]},
+  {"name": "shadow_point", "tolerance": 13, "size": [160, 120], "layers": [{"name": "lamp", "light": {"type": "point", "shadows": true}, "pos": [30, 20, -130]}, {"name": "caster", "solid": [255, 255, 255], "size": [50, 50], "pos": [70, 50, -50], "three_d": true, "mat": {"casts": true}}, {"name": "recv", "solid": [255, 255, 255], "size": [160, 120], "pos": [80, 60, 0], "three_d": true, "mat": {"amb": 0, "diff": 100, "spec": 0}}]},
+  {"name": "shadow_spot_soft", "tolerance": 17, "size": [160, 120], "layers": [{"name": "lamp", "light": {"type": "spot", "cone": 140, "feather": 0, "shadows": true, "dark": 80, "diff": 15}, "pos": [30, 20, -130], "poi": [80, 60, 0]}, {"name": "caster", "solid": [255, 80, 40], "size": [50, 40], "pos": [70, 50, -50], "three_d": true, "rot3": [0, 20, 0], "mat": {"casts": true, "trans": 40}}, {"name": "recv", "solid": [255, 255, 255], "size": [160, 120], "pos": [80, 60, 0], "three_d": true, "mat": {"amb": 0, "diff": 100, "spec": 0}}]},
+  {"name": "shadow_parallel", "tolerance": 34, "size": [160, 120], "layers": [{"name": "sun", "light": {"type": "parallel", "shadows": true}, "pos": [20, 10, -100], "poi": [80, 60, 0]}, {"name": "near", "solid": [255, 255, 255], "size": [30, 30], "pos": [60, 40, -70], "three_d": true, "mat": {"casts": true}}, {"name": "far", "solid": [255, 255, 255], "size": [30, 30], "pos": [110, 70, -25], "three_d": true, "mat": {"casts": true}}, {"name": "recv", "solid": [255, 255, 255], "size": [160, 120], "pos": [80, 60, 0], "three_d": true, "mat": {"amb": 100, "diff": 50, "spec": 50}}]},
+  {"name": "shadow_footage", "tolerance": 14, "size": [160, 120], "layers": [{"name": "lamp", "light": {"type": "point", "shadows": true}, "pos": [30, 20, -130]}, {"name": "label", "footage": "label.png", "scale": [120, 120], "pos": [75, 50, -50], "three_d": true, "mat": {"casts": true}}, {"name": "recv", "solid": [255, 255, 255], "size": [160, 120], "pos": [80, 60, 0], "three_d": true, "mat": {"amb": 0, "diff": 100, "spec": 0}}]},
+  {"name": "shadow_switches", "tolerance": 20, "size": [160, 120], "layers": [{"name": "lamp", "light": {"type": "point", "shadows": true}, "pos": [80, 10, -130]}, {"name": "plain", "light": {"type": "point", "intensity": 40}, "pos": [80, 110, -130]}, {"name": "off", "solid": [255, 255, 255], "size": [30, 30], "pos": [45, 45, -50], "three_d": true}, {"name": "on", "solid": [255, 255, 255], "size": [30, 30], "pos": [115, 45, -50], "three_d": true, "mat": {"casts": true}}, {"name": "recv", "solid": [255, 255, 255], "size": [160, 120], "pos": [80, 60, 0], "three_d": true, "mat": {"amb": 0, "diff": 100, "spec": 0}}]},
+  {"name": "shadow_receiver_off", "tolerance": 2, "size": [160, 120], "layers": [{"name": "lamp", "light": {"type": "point", "shadows": true}, "pos": [30, 20, -130]}, {"name": "caster", "solid": [255, 255, 255], "size": [50, 50], "pos": [70, 50, -50], "three_d": true, "mat": {"casts": true}}, {"name": "recv", "solid": [255, 255, 255], "size": [160, 120], "pos": [80, 60, 0], "three_d": true, "mat": {"amb": 0, "diff": 100, "spec": 0, "accepts_shadows": false}}]},
+  {"name": "shadow_two_lights", "tolerance": 7, "size": [160, 120], "layers": [{"name": "a", "light": {"type": "point", "shadows": true, "intensity": 60}, "pos": [30, 20, -130]}, {"name": "b", "light": {"type": "point", "shadows": true, "intensity": 60, "dark": 60}, "pos": [140, 30, -130]}, {"name": "caster", "solid": [255, 255, 255], "size": [40, 40], "pos": [80, 55, -50], "three_d": true, "mat": {"casts": true}}, {"name": "recv", "solid": [255, 255, 255], "size": [160, 120], "pos": [80, 60, 0], "three_d": true, "mat": {"amb": 0, "diff": 100, "spec": 0}}]},
+  {"name": "time_seq_plain", "size": [64, 32], "frame": 7, "layers": [{"name": "seq", "sequence": "seq_0000.png", "seq_rate": 10, "pos": [32, 16]}]},
+  {"name": "time_stretch_200", "size": [64, 32], "frame": 13, "layers": [{"name": "seq", "sequence": "seq_0000.png", "seq_rate": 10, "pos": [32, 16], "stretch": 200}]},
+  {"name": "time_reverse", "size": [64, 32], "frame": 5, "layers": [{"name": "seq", "sequence": "seq_0000.png", "seq_rate": 10, "pos": [32, 16], "stretch": -100, "start_time": 2.0}]},
+  {"name": "time_remap_keys", "size": [64, 32], "frame": 12, "layers": [{"name": "seq", "sequence": "seq_0000.png", "seq_rate": 10, "pos": [32, 16], "remap": [[0, 1.5], [30, 0.5]]}]},
+  {"name": "time_remap_hold", "size": [64, 32], "frame": 20, "layers": [{"name": "seq", "sequence": "seq_0000.png", "seq_rate": 10, "pos": [32, 16], "remap": [[0, 0.75]], "remap_hold": true}]},
+  {"name": "time_precomp_inner", "inner": true, "size": [64, 32], "layers": [{"name": "dot", "solid": [255, 200, 40], "size": [8, 8], "pos": [4, 16], "keys": {"pos": [[0, [4, 16]], [60, [60, 16]]]}}, {"name": "bg", "solid": [40, 60, 120], "size": [64, 32], "pos": [32, 16]}]},
+  {"name": "time_precomp_stretch", "size": [64, 32], "frame": 20, "layers": [{"name": "pre", "comp": "time_precomp_inner", "pos": [32, 16], "stretch": 50}]}
+ ]
+}

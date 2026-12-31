@@ -1,0 +1,51 @@
+schema_version = 1
+
+[plugin]
+id = "org.bae.quick-fade"
+version = "1.0.0"
+api = "1.0"
+name = "Quick Fade"
+description = "Fades the selected layers in, out, or both."
+authors = ["BAE"]
+license = "Apache-2.0"
+
+[market]
+category = "workflow"
+tags = ["fade", "opacity", "in", "out", "dissolve"]
+cover = "images/cover.jpg"
+about = "Half a second of opacity keyframes at the start or the end of each selected layer, eased. The opacity the layer has stays what it fades to. What was there before in that half second is replaced."
+changes = "First version."
+repository = "https://github.com/FELIXDAD/BetterEffects/tree/dev/plugins/market/quick-fade"
+
+[script]
+entry = "scripts/main.js"
+
+[permissions]
+project = "write"
+
+[[command]]
+id = "both"
+name = "Fade In and Out"
+implementation = "script"
+entry = "both"
+schema = "schemas/both.json"
+menu = "Animation/BAE Tools"
+description = "Half a second at the start and the end of each selected layer."
+
+[[command]]
+id = "in"
+name = "Fade In"
+implementation = "script"
+entry = "fadeIn"
+schema = "schemas/in.json"
+menu = "Animation/BAE Tools"
+description = "Half a second at the start of each selected layer."
+
+[[command]]
+id = "out"
+name = "Fade Out"
+implementation = "script"
+entry = "fadeOut"
+schema = "schemas/out.json"
+menu = "Animation/BAE Tools"
+description = "Half a second at the end of each selected layer."
