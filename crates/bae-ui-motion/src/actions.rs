@@ -1698,6 +1698,9 @@ pub fn bindings() -> KeymapBindings {
     for panel in ["composition", "timeline"] {
         v.push(Binding::new("PadEnter", ids::OPEN_SOURCE).when(panel));
     }
+    // AE's Ctrl+Alt+T opens a terminal on KDE and other desktops, before BAE hears it.
+    #[cfg(target_os = "linux")]
+    v.push(Binding::new("Cmd+Alt+X", ids::TIME_REMAP));
     KeymapBindings::new(bae_ui::presets::AE_KEYMAP, v).for_workspace(crate::menus::WORKSPACE)
 }
 
