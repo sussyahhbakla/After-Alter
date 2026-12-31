@@ -17,11 +17,12 @@ PRETEND_VRAM_MB=2048 tools/linux/pretend_card/with.sh nvidia tools/linux/window.
 | `nvidia`, `amd`, `intel` | 8 GB, of which the processor sees a window of 256 MB (no Resizable BAR) |
 | `nvidia-rebar`, `amd-rebar`, `intel-rebar` | 8 GB, all of it seen |
 | `integrated`, `apu` | graphics in a processor of Intel's, of AMD's: the computer's memory |
+| `plain` | a card, but with the memory lavapipe has itself: for what only depends on there being a card (`PRETEND_CARD=plain`) |
 | `software` | what lavapipe says itself |
 | `twins` | two cards of the same name |
 
 The variables that change them (`PRETEND_VRAM_MB`, `PRETEND_VRAM_OTHERS_MB`, `PRETEND_BAR_MB`, `PRETEND_NO_BUDGET`,
-`PRETEND_FULL`, `PRETEND_LOSE`, `PRETEND_LOG` ...) are explained at the top of `card.c`. Worth trying after a change to
+`PRETEND_FULL`, `PRETEND_LOSE`, `PRETEND_PROGRAMS`, `PRETEND_LOG` ...) are explained at the top of `card.c`. Worth trying after a change to
 `vendor/wgpu-hal/src/vulkan/memory.rs`, `crates/bae-gpu/src/memory*.rs` or `crates/bae-media/src/memory*.rs`:
 
 - `PRETEND_BAR_OTHERS_MB=240` or `256` with `nvidia` and `amd`: it starts and draws.
