@@ -5,6 +5,8 @@
 //!   (project folder, shown as one document) and `.baez` (packed project) document types.
 //! - Windows: `BAE-<version>-<arch>-windows/` and a zip of its contents. `bae.exe` must carry
 //!   the app icon and version information (linked in by `apps/bae/build.rs`).
+//! - Linux: `BAE-<version>-<arch>-linux/` and a `.tar.gz` of it, with the libraries of FFmpeg
+//!   that read movies. `packaging/arch` makes the package for pacman of it.
 //!
 //! Sizes are compared with the `app-bundle` and `installer` budgets; they fail the task only
 //! once those budgets are marked `enforced` in `tools/size-budget/budget.toml`.
@@ -20,6 +22,7 @@ use zip::write::SimpleFileOptions;
 use zip::{CompressionMethod, DateTime, System, ZipWriter};
 
 use crate::dmg;
+use crate::ffmpeg;
 use crate::icon;
 use crate::size::Budgets;
 use crate::util::{
@@ -28,11 +31,13 @@ use crate::util::{
 
 const USAGE: &str = "\
 Usage: cargo xtask dist [--target <triple>] [--no-build] [--official] [--for-trying-updates]
+                        [--without-ffmpeg]
 
 Builds `bae` in release mode and packages it into <target-dir>/dist/:
   macOS    BAE.app (ad-hoc signed, not notarized) and BAE-<version>-<arch>-macos.dmg
   Windows  BAE-<version>-<arch>-windows.zip (bae.exe, LICENSE, README.md)
-  Linux    BAE-<version>-<arch>-linux.tar.gz (bae, install.sh, icon, list entry, file types)
+  Linux    BAE-<version>-<arch>-linux.tar.gz (bae, install.sh, icons, list entry, file types, and
+           FFmpeg's libraries, which it downloads; not with --without-ffmpeg)
 All include ThirdPartyNotices/ (licenses of bundled third-party assets).
 What is packed is written into files.json. --official says there that it is BAE's own, for whoever
 publishes it: such a copy brings itself up to date. Without it, or where somebody changed a file
@@ -164,7 +169,7 @@ fn takes_other_releases(binary: &[u8]) -> bool {
 
 pub fn run(args: Vec<String>) -> Result<()> {
     let mut build = BuildArgs::default();
-    let (mut trying, mut official) = (false, false);
+    let (mut trying, mut official, mut ffmpeg) = (false, false, true);
     let mut it = args.into_iter();
     while let Some(arg) = it.next() {
         if build.accept(&arg, &mut it)? {
@@ -176,6 +181,10 @@ pub fn run(args: Vec<String>) -> Result<()> {
         }
         if arg == "--official" {
             official = true;
+            continue;
+        }
+        if arg == "--without-ffmpeg" {
+            ffmpeg = false;
             continue;
         }
         if arg == "-h" || arg == "--help" {
@@ -262,7 +271,8 @@ pub fn run(args: Vec<String>) -> Result<()> {
         )?;
         (app, dmg)
     } else if target.is_linux() {
-        package_linux(&ws, &binary, &version, &target, &dist)?
+        let ffmpeg = ffmpeg.then(|| ffmpeg::archive(&ws, &target)).transpose()?;
+        package_linux(&ws, &binary, &version, &target, &dist, ffmpeg.as_deref())?
     } else {
         let runner = ws.existing_release_binary_named(&target, AEX_RUNNER_BIN)?;
         let binaries = Binaries {
@@ -474,37 +484,58 @@ const LINUX_FILES: &[(&str, &str)] = &[
     ),
     (
         "icons/app/bae.svg",
-        "share/icons/hicolor/scalable/apps/bae.svg",
+        "share/icons/hicolor/scalable/apps/io.github.felixdad.bae.svg",
     ),
 ];
 
-/// Builds `dist/BAE-<version>-<arch>-linux/` and archives it as `.tar.gz`.
+/// Builds `dist/BAE-<version>-<arch>-linux/` and archives it as `.tar.gz`. With the libraries of
+/// the archive `ffmpeg`, if there is one.
 fn package_linux(
     ws: &Workspace,
     app_binary: &Path,
     version: &str,
     target: &Target,
     dist: &Path,
+    ffmpeg: Option<&Path>,
 ) -> Result<(PathBuf, PathBuf)> {
     let name = format!("{BUNDLE_NAME}-{version}-{}-linux", target.arch());
     let stage = dist.join(&name);
     recreate_dir(&stage)?;
-    copy_file(app_binary, &stage.join(APP_BIN))?;
+    let symbols = dist.join(format!("{name}.debug"));
+    if strip(app_binary, &stage.join(APP_BIN), Some(&symbols))? {
+        println!("{} names what a crash report lists", symbols.display());
+    } else {
+        println!("note: crash reports of this build cannot be read: it has no line numbers in it");
+    }
     for doc in ["LICENSE", "README.md"] {
         copy_file(&ws.workspace_root.join(doc), &stage.join(doc))?;
     }
     copy_third_party_notices(ws, &stage)?;
-    for (from, to) in LINUX_FILES {
+    copy_market(ws, &stage)?;
+    if let Some(archive) = ffmpeg {
+        ffmpeg::unpack(archive, &stage.join("ffmpeg"))?;
+    }
+    let in_a_folder = |to: &str| {
         let to = stage.join(to);
         let folder = to.parent().expect("a file in the package");
         fs::create_dir_all(folder)
             .with_context(|| format!("failed to create {}", folder.display()))?;
-        copy_file(&ws.workspace_root.join("assets").join(from), &to)?;
+        anyhow::Ok(to)
+    };
+    for (from, to) in LINUX_FILES {
+        copy_file(
+            &ws.workspace_root.join("assets").join(from),
+            &in_a_folder(to)?,
+        )?;
+    }
+    for size in icon::HICOLOR_SIZES {
+        let to = format!("share/icons/hicolor/{size}x{size}/apps/{BUNDLE_ID}.png");
+        write_file(&in_a_folder(&to)?, &icon::png(size)?)?;
     }
     for program in [APP_BIN, "install.sh"] {
         make_executable(&stage.join(program))?;
     }
-    fs::create_dir_all(stage.join("Plug-ins"))?;
+    fs::create_dir_all(stage.join("plugins"))?;
     fs::create_dir_all(stage.join("Scripts/ScriptUI Panels"))?;
 
     let archive = dist.join(format!("{name}.tar.gz"));
@@ -517,6 +548,39 @@ fn package_linux(
             .arg(&name),
     )?;
     Ok((stage, archive))
+}
+
+/// Copies the Linux program `from` to `to` without its symbols. What names the frames of its crash
+/// reports goes into `symbols` (`tools/crash/symbolize.py`). `false` for a program that has none.
+pub(crate) fn strip(from: &Path, to: &Path, symbols: Option<&Path>) -> Result<bool> {
+    let program = fs::read(from).with_context(|| format!("failed to read {}", from.display()))?;
+    if !has_symbols(&program) {
+        copy_file(from, to)?;
+        return Ok(false);
+    }
+    let objcopy =
+        |option: &str, to: &Path| util::run(Command::new("objcopy").arg(option).arg(from).arg(to));
+    if let Some(symbols) = symbols {
+        objcopy("--only-keep-debug", symbols)?;
+    }
+    objcopy("--strip-all", to)?;
+    Ok(true)
+}
+
+/// Whether the ELF program has the names of its functions in it: a section `.symtab`.
+fn has_symbols(elf: &[u8]) -> bool {
+    let number = |at: usize, bytes: usize| {
+        let bytes = elf.get(at..at + bytes)?.iter().rev();
+        Some(bytes.fold(0, |n, byte| n << 8 | usize::from(*byte)))
+    };
+    let sections = || {
+        let (table, size) = (number(0x28, 8)?, number(0x3a, 2)?);
+        let (count, names) = (number(0x3c, 2)?, number(0x3e, 2)?);
+        let names = number(table + names * size + 0x18, 8)?;
+        let name = |section| elf.get(names + number(table + section * size, 4)?..);
+        Some((0..count).any(|s| name(s).is_some_and(|n| n.starts_with(b".symtab\0"))))
+    };
+    elf.starts_with(b"\x7fELF\x02\x01") && sections().unwrap_or(false)
 }
 
 #[cfg(unix)]
@@ -1409,6 +1473,52 @@ mod tests {
         );
     }
 
+    /// What is in `folder` and has BAE in its path, below the folder.
+    #[cfg(target_os = "linux")]
+    fn named_bae(folder: &Path) -> Vec<PathBuf> {
+        let mut found = Vec::new();
+        let mut folders = vec![folder.to_owned()];
+        while let Some(inner) = folders.pop() {
+            for entry in fs::read_dir(inner).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    folders.push(path.clone());
+                }
+                let below = path.strip_prefix(folder).unwrap().to_string_lossy();
+                if below.contains("bae") || below.contains("after-effects") {
+                    found.push(path);
+                }
+            }
+        }
+        found.sort();
+        found
+    }
+
+    /// The names stay out of the package, and in the file beside it.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_linux_program_is_split_from_its_symbols() {
+        let tmp = scratch_dir("strip");
+        let program = std::env::current_exe().unwrap();
+        let (bae, symbols) = (tmp.join("bae"), tmp.join("bae.debug"));
+        assert!(strip(&program, &bae, Some(&symbols)).unwrap());
+        let read = |path: &Path| fs::read(path).unwrap();
+        assert!(!has_symbols(&read(&bae)) && has_symbols(&read(&symbols)));
+        assert!(read(&bae).len() < read(&program).len());
+        let runs = Command::new(&bae).arg("--list").output().unwrap();
+        assert!(runs.status.success());
+        // One that has none, and what is no program.
+        fs::remove_file(&symbols).unwrap();
+        let script = tmp.join("script");
+        fs::write(&script, "#!/bin/sh\n").unwrap();
+        for program in [&bae, &script] {
+            let copy = tmp.join("copy");
+            assert!(!strip(program, &copy, Some(&symbols)).unwrap());
+            assert!(read(&copy) == read(program) && !symbols.exists());
+        }
+        fs::remove_dir_all(&tmp).unwrap();
+    }
+
     #[test]
     #[cfg(target_os = "linux")]
     fn linux_package_layout() {
@@ -1419,11 +1529,18 @@ mod tests {
             triple: "x86_64-unknown-linux-gnu".into(),
             explicit: false,
         };
-        let (stage, archive) =
-            package_linux(&test_workspace(&tmp), &binary, "0.2.5", &target, &tmp).unwrap();
+        let ws = test_workspace(&tmp);
+        let (stage, archive) = package_linux(&ws, &binary, "0.2.5", &target, &tmp, None).unwrap();
         assert_eq!(file_name(&stage), "BAE-0.2.5-x86_64-linux");
         assert_eq!(file_name(&archive), "BAE-0.2.5-x86_64-linux.tar.gz");
         assert!(stage.join("ThirdPartyNotices/ufbx.txt").is_file());
+        // With the plug-ins that come with BAE, some of them unpacked.
+        assert!(stage.join("market/catalog.signed").is_file());
+        assert!(
+            stage
+                .join("market/built-in/org.bae.halftone/bae-plugin.toml")
+                .is_file()
+        );
 
         // As somebody gets it: unpacked, installed, started, removed.
         let user = tmp.join("a user");
@@ -1434,37 +1551,83 @@ mod tests {
             .arg(&archive)
             .arg("-C")
             .arg(&user));
-        let install = |arguments: &[&str]| {
-            let done = Command::new(user.join("BAE-0.2.5-x86_64-linux/install.sh"))
-                .args(arguments)
-                .env("PREFIX", user.join("prefix"))
-                .status();
-            assert!(done.unwrap().success());
+        let run = |script: &str, arguments: &[&str], prefix: Option<&Path>| {
+            let mut script = Command::new(user.join(script));
+            script.args(arguments).env("HOME", user.join("home"));
+            match prefix {
+                Some(prefix) => script.env("PREFIX", prefix),
+                None => script.env_remove("PREFIX"),
+            };
+            script.status().unwrap().success()
         };
-        install(&[]);
-        install(&[]);
-        let program = user.join("prefix/bin/bae");
+        let prefix = user.join("prefix");
+        // (What it replaces: an older one with other names.)
+        let old = prefix.join("share/icons/hicolor/scalable/apps/bae.svg");
+        fs::create_dir_all(old.parent().unwrap()).unwrap();
+        fs::write(&old, "old").unwrap();
+        for _ in 0..2 {
+            let script = "BAE-0.2.5-x86_64-linux/install.sh";
+            assert!(run(script, &[], Some(&prefix)));
+        }
+        assert!(!old.exists());
+        let program = prefix.join("bin/bae");
         let said = Command::new(&program).output().unwrap().stdout;
         assert_eq!(said, b"it runs\n");
-        let entry = user.join("prefix/share/applications/io.github.felixdad.bae.desktop");
+        for file in ["market/catalog.signed", "ThirdPartyNotices/ufbx.txt"] {
+            assert!(prefix.join("lib/bae").join(file).is_file(), "{file}");
+        }
+        let entry = prefix.join("share/applications/io.github.felixdad.bae.desktop");
         let entry = fs::read_to_string(entry).unwrap();
-        let exec = format!("Exec=\"{}\" %F", user.join("prefix/lib/bae/bae").display());
+        let exec = format!("Exec=\"{}\" %F", prefix.join("lib/bae/bae").display());
         assert!(entry.contains(&exec), "{entry}");
         assert!(entry.contains("Comment[zh_CN]="), "{entry}");
-        let types = user.join("prefix/share/mime/packages/io.github.felixdad.bae.xml");
+        let types = prefix.join("share/mime/packages/io.github.felixdad.bae.xml");
         let types = fs::read_to_string(types).unwrap();
-        for ending in ["*.bae\"", "*.baez\"", "*.aep\"", "*.aepx\"", "*.aet\""] {
-            assert!(types.contains(ending), "{ending}");
+        let endings = [
+            "bae",
+            "baez",
+            "baeplugin",
+            "aep",
+            "aet",
+            "aepx",
+            "ffx",
+            "mogrt",
+        ];
+        for ending in endings {
+            assert!(types.contains(&format!("\"*.{ending}\"")), "{ending}");
         }
         let kinds = entry.lines().find_map(|l| l.strip_prefix("MimeType="));
-        for kind in kinds.unwrap().split_terminator(';') {
+        let kinds: Vec<_> = kinds.unwrap().split_terminator(';').collect();
+        for kind in &kinds {
             assert!(types.contains(&format!("type=\"{kind}\"")), "{kind}");
         }
+        assert_eq!(types.matches("<mime-type ").count(), kinds.len());
+        assert_eq!(types.matches("zh_CN").count(), kinds.len());
+        // The icon that both name, in every size.
+        let icons = prefix.join("share/icons/hicolor");
+        assert!(entry.contains(&format!("\nIcon={BUNDLE_ID}\n")), "{entry}");
+        let named = format!("<icon name=\"{BUNDLE_ID}\"/>");
+        assert_eq!(types.matches(&named).count(), kinds.len());
+        assert!(
+            icons
+                .join(format!("scalable/apps/{BUNDLE_ID}.svg"))
+                .is_file()
+        );
+        for size in icon::HICOLOR_SIZES {
+            let file = icons.join(format!("{size}x{size}/apps/{BUNDLE_ID}.png"));
+            let png = png::Decoder::new(io::BufReader::new(File::open(file).unwrap()));
+            let picture = png.read_info().unwrap();
+            assert_eq!(picture.info().size(), (size.into(), size.into()));
+        }
 
-        let own = user.join("prefix/lib/bae/Plug-ins/mine.txt");
+        // Removed with the script that stayed with it: only what the user put in is left.
+        let own = prefix.join("lib/bae/plugins/mine.txt");
         fs::write(&own, "mine").unwrap();
-        install(&["--remove"]);
-        assert!(!program.exists() && own.is_file());
+        assert!(!run("prefix/lib/bae/install.sh", &[], None));
+        assert!(program.exists(), "it installed itself over itself");
+        assert!(run("prefix/lib/bae/install.sh", &["--remove"], None));
+        let left = ["lib/bae", "lib/bae/plugins", "lib/bae/plugins/mine.txt"];
+        assert_eq!(named_bae(&prefix), left.map(|name| prefix.join(name)));
         fs::remove_dir_all(&tmp).unwrap();
     }
 }

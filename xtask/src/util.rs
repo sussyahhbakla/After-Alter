@@ -130,6 +130,17 @@ impl Workspace {
         cmd.args(["build", "--release", "--locked", "-p", APP_PACKAGE]);
         if !target.is_linux() {
             cmd.args(["-p", AEX_RUNNER_BIN]);
+        } else {
+            // What names the frames of a crash report comes out of the program when it is packed
+            // (`dist::strip`). "packed" writes a file that says nothing without the rest, which
+            // `strip` throws away.
+            for setting in [
+                "profile.release.split-debuginfo='off'",
+                "profile.release.strip='none'",
+                "profile.release.package.bae.strip='none'",
+            ] {
+                cmd.args(["--config", setting]);
+            }
         }
         target.add_arg(&mut cmd);
         if let Some(config) = self.short_paths(target)? {
