@@ -36,8 +36,9 @@ static SEARCH: RwLock<Search> = RwLock::new(Search {
 /// folders of the other computer are there as well.
 static SEEN: Mutex<BTreeMap<Option<PathBuf>, Vec<PathMapping>>> = Mutex::new(BTreeMap::new());
 static ASKED: Mutex<Asked> = Mutex::new(Asked(None));
-/// Where files were found last, by the paths that were asked for.
-static FOUND: Mutex<BTreeMap<String, PathBuf>> = Mutex::new(BTreeMap::new());
+/// Where files were found last, by the paths that were asked for, and where that is without
+/// symbolic links.
+static FOUND: Mutex<BTreeMap<String, [PathBuf; 2]>> = Mutex::new(BTreeMap::new());
 
 /// From now on footage that is not where a project says is also looked for at `places`. For the
 /// whole process.
@@ -85,8 +86,9 @@ pub fn elsewhere(original: &str, size: u64, project: Option<&Path>) -> Option<Pa
         if *sure && !leads(&seen, original, path) {
             saw(project, original, path);
         }
+        let real = fs::canonicalize(path).unwrap_or_else(|_| path.clone());
         let mut found = FOUND.lock().unwrap();
-        found.insert(original.to_owned(), path.clone());
+        found.insert(original.to_owned(), [path.clone(), real]);
     }
     let found = found.map(|(path, _)| path);
     Asked::now(&ASKED, |asked| asked.files.insert(key, found.clone()));
@@ -126,10 +128,11 @@ fn is_on_a_card(original: &str) -> bool {
     folders.any(|name| CARDS.iter().any(|card| name.eq_ignore_ascii_case(card)))
 }
 
-/// Where [`elsewhere`] found the file last that another computer has at `original`. Asks no
-/// disk.
-pub fn found_at(original: &str) -> Option<PathBuf> {
-    FOUND.lock().unwrap().get(original).cloned()
+/// Whether [`elsewhere`] found the file that another computer has at `original` last at `now`:
+/// it was not moved. Asks no disk.
+pub fn was_found_at(original: &str, now: &Path) -> bool {
+    let found = FOUND.lock().unwrap();
+    (found.get(original)).is_some_and(|places| places.iter().any(|place| place == now))
 }
 
 /// Whether the file at `now` is the one another computer has at `original`, in the place it has
@@ -447,9 +450,12 @@ mod tests {
         assert!(card("MVI_0001.MP4", 4).is_some());
         assert_eq!(card("MVI_0002.MP4", 5), None);
         // Where they were is known without a look at the disks.
-        let at = |name: &str| found_at(&format!(r"W:\film\{name}"));
-        assert_eq!(at("changed.mov"), Some(dir.join("A/film/changed.mov")));
-        assert_eq!(at("other.mov"), None);
+        let at = |name: &str, on: &str| {
+            let place = dir.join(on).join("film").join(name);
+            was_found_at(&format!(r"W:\film\{name}"), &place)
+        };
+        assert!(at("changed.mov", "A") && !at("changed.mov", "B"));
+        assert!(!at("other.mov", "B"));
         // The length goes before that. From then on it can be either disk.
         assert_eq!(find("twice.mov", 2), Some("B/film/twice.mov".into()));
         assert_eq!(find("twice.mov", 5), None);
