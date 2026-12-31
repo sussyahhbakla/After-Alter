@@ -1,0 +1,11 @@
+# What was missing on Linux (31 December 2026)
+
+Notes of the search for everything the program could not do, or did wrong, on Linux after the first port
+(commit `5f0a03c`). One file per area. Each entry has a number (`gpu-1`, `ui-3`), where the code is, how
+macOS and Windows do it, how to do it here, and how to test it. Line numbers are of that commit.
+
+They are kept for whoever works on one of these places later: they hold recipes that took long to find,
+such as running the program on a real Wayland desktop without a screen (`ui.md`, section 0), pretending a
+graphics card (`gpu.md`, appendix) or answering file dialogs in a test (`tests.md`, section 6).
+
+What has been done since: `../STATUS.md` and the history of the files.
