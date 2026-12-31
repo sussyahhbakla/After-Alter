@@ -4,19 +4,27 @@
     <comment>BAE project</comment>
     <comment xml:lang="zh_CN">BAE 项目</comment>
     <sub-class-of type="application/zip"/>
-    <icon name="bae"/>
+    <icon name="io.github.felixdad.bae"/>
     <glob pattern="*.bae"/>
   </mime-type>
   <mime-type type="application/x-bae-package">
     <comment>BAE project package</comment>
     <comment xml:lang="zh_CN">BAE 项目包</comment>
     <sub-class-of type="application/zip"/>
-    <icon name="bae"/>
+    <icon name="io.github.felixdad.bae"/>
     <glob pattern="*.baez"/>
+  </mime-type>
+  <mime-type type="application/x-bae-plugin">
+    <comment>BAE plug-in</comment>
+    <comment xml:lang="zh_CN">BAE 插件</comment>
+    <sub-class-of type="application/zip"/>
+    <icon name="io.github.felixdad.bae"/>
+    <glob pattern="*.baeplugin"/>
   </mime-type>
   <mime-type type="application/x-after-effects-project">
     <comment>After Effects project</comment>
     <comment xml:lang="zh_CN">After Effects 项目</comment>
+    <icon name="io.github.felixdad.bae"/>
     <magic priority="60">
       <match type="string" offset="0" value="RIFX">
         <match type="string" offset="8" value="Egg!"/>
@@ -29,6 +37,25 @@
     <comment>After Effects XML project</comment>
     <comment xml:lang="zh_CN">After Effects XML 项目</comment>
     <sub-class-of type="application/xml"/>
+    <icon name="io.github.felixdad.bae"/>
     <glob pattern="*.aepx"/>
+  </mime-type>
+  <mime-type type="application/x-after-effects-preset">
+    <comment>After Effects animation preset</comment>
+    <comment xml:lang="zh_CN">After Effects 动画预设</comment>
+    <icon name="io.github.felixdad.bae"/>
+    <magic priority="60">
+      <match type="string" offset="0" value="RIFX">
+        <match type="string" offset="8" value="FaFX"/>
+      </match>
+    </magic>
+    <glob pattern="*.ffx"/>
+  </mime-type>
+  <mime-type type="application/x-motion-graphics-template">
+    <comment>Motion Graphics template</comment>
+    <comment xml:lang="zh_CN">动态图形模板</comment>
+    <sub-class-of type="application/zip"/>
+    <icon name="io.github.felixdad.bae"/>
+    <glob pattern="*.mogrt"/>
   </mime-type>
 </mime-info>

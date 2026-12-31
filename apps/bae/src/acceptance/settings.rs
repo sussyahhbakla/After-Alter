@@ -67,8 +67,12 @@ fn file_association_waits_for_the_default_app() {
     );
     assert!(!h.state_mut().workspace.take_aep_query(), "once");
     h.get_by_label("File Association");
-    let greyed = |h: &Ui, label: &str| h.get_by_label(label).accesskit_node().is_disabled();
-    assert!(greyed(&h, "Set to BAE") && greyed(&h, "Restore to After Effects"));
+    // (`None`: no such button.)
+    let greyed =
+        |h: &Ui, label: &str| Some(h.query_by_label(label)?.accesskit_node().is_disabled());
+    let restore = (!cfg!(target_os = "linux")).then_some(true);
+    assert_eq!(greyed(&h, "Set to BAE"), Some(true));
+    assert_eq!(greyed(&h, "Restore to After Effects"), restore);
     h.state_mut().workspace.set_aep_default(&AepDefault {
         app: "Adobe After Effects 2026".into(),
         is_ae: true,
@@ -78,7 +82,8 @@ fn file_association_waits_for_the_default_app() {
     });
     settle(&mut h);
     h.get_by_label("Adobe After Effects 2026");
-    assert!(!greyed(&h, "Set to BAE") && greyed(&h, "Restore to After Effects"));
+    assert_eq!(greyed(&h, "Set to BAE"), Some(false));
+    assert_eq!(greyed(&h, "Restore to After Effects"), restore);
     h.get_by_label("Set to BAE").click();
     settle(&mut h);
     assert_eq!(h.state_mut().workspace.take_settings_requests(), [SET_BAE]);

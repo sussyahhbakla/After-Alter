@@ -33,6 +33,8 @@ pub mod disk;
 pub mod links;
 pub mod logging;
 pub mod memory;
+#[cfg(target_os = "linux")]
+pub mod message;
 pub mod plain_temp;
 pub mod process;
 pub mod registry;
@@ -58,6 +60,9 @@ pub const APP_NAME: &str = "BAE";
 pub const BINARY_NAME: &str = "bae";
 /// Application version (workspace version).
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Whether BAE replaces itself by newer versions, and says where they are. On Linux the package
+/// manager does, and nobody else publishes a build for it.
+pub const SELF_UPDATE: bool = cfg!(not(target_os = "linux"));
 
 /// What BAE asked the system to open: a file or URL in its application, or
 /// a file shown in Finder / Explorer.
@@ -67,6 +72,9 @@ pub enum Launch {
     Reveal(std::path::PathBuf),
     /// The system's alert sound ([`alert_sound`]).
     Sound,
+    /// A box of the desktop's ([`message::say`]).
+    #[cfg(target_os = "linux")]
+    Message(String),
 }
 
 static RECORDED: std::sync::Mutex<Option<Vec<Launch>>> = std::sync::Mutex::new(None);
@@ -120,6 +128,9 @@ pub fn open(path: &std::path::Path) {
     #[cfg(windows)]
     if let Some(address) = path.to_str().filter(|p| p.starts_with("https://")) {
         return open_address(address);
+    }
+    if cfg!(target_os = "linux") {
+        return first_that_works(vec![["xdg-open".into(), path.into()]]);
     }
     let result = if cfg!(target_os = "macos") {
         std::process::Command::new("open").arg(path).spawn()
@@ -235,23 +246,43 @@ fn beep() {
     unsafe { MessageBeep(MB_OK) };
 }
 
-/// The desktop theme's sound for something that is done, where its player is
-/// installed.
+/// The desktop theme's sound for something that is done. Its player needs GTK, which Plasma does
+/// not bring; the others come with PipeWire and PulseAudio, the sounds with Plasma.
 #[cfg(target_os = "linux")]
 fn beep() {
+    const SOUND: &str = "/usr/share/sounds/freedesktop/stereo/complete.oga";
+    let players = [
+        ["canberra-gtk-play", "--id=complete"],
+        ["pw-play", SOUND],
+        ["paplay", SOUND],
+    ];
+    first_that_works(players.map(|player| player.map(Into::into)).to_vec());
+}
+
+/// Runs a program with one argument, and the next one if it cannot be run or fails. On a thread
+/// that waits for them: they would stay in the list of processes, and starting one takes time.
+fn first_that_works(programs: Vec<[std::ffi::OsString; 2]>) {
     use std::process::{Command, Stdio};
-    let play = || {
-        // (Waited for: it would stay in the list of processes.)
-        let _ = Command::new("canberra-gtk-play")
-            .args(["-i", "complete"])
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status();
+    let run = move || {
+        let mut why = String::new();
+        for [program, argument] in programs {
+            let mut command = Command::new(&program);
+            let command = command.arg(&argument).stdin(Stdio::null());
+            let ended = command.stdout(Stdio::null()).stderr(Stdio::null()).status();
+            let failed = match ended {
+                Ok(ended) if ended.success() => return,
+                Ok(ended) => ended.to_string(),
+                Err(error) => error.to_string(),
+            };
+            let (program, argument) = (program.display(), argument.display());
+            why += &format!(" {program} {argument}: {failed};");
+        }
+        tracing::warn!("nothing was opened or played:{}", why.trim_end_matches(';'));
     };
-    let _ = std::thread::Builder::new()
-        .name("bae-alert-sound".into())
-        .spawn(play);
+    let thread = std::thread::Builder::new().name("bae-runs-a-program".into());
+    if let Err(error) = thread.spawn(run) {
+        tracing::warn!("nothing was opened or played: {error}");
+    }
 }
 
 /// Other systems have none.
@@ -335,5 +366,36 @@ mod launch_tests {
         let launched = take_launches();
         assert!(launched.contains(&Launch::Open("https://example.invalid/page".into())));
         assert!(launched.contains(&Launch::Reveal("/tmp/x.png".into())));
+    }
+
+    /// The next one where a program fails or is not there, none after the one that worked, and
+    /// what has ended does not stay in the list of processes.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn the_first_program_that_works_is_taken() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = |name: &str| folder.path().join(name).into_os_string();
+        let (first, second) = (file("a file"), file("another"));
+        first_that_works(vec![
+            ["/no/such/program".into(), "x".into()],
+            ["/bin/false".into(), "x".into()],
+            ["/bin/mkdir".into(), first.clone()],
+            ["/bin/mkdir".into(), second.clone()],
+        ]);
+        let ended = |name: &str| {
+            let ours = format!(" Z {} ", std::process::id());
+            let all = std::fs::read_dir("/proc").unwrap().flatten();
+            let states = all.filter_map(|p| std::fs::read_to_string(p.path().join("stat")).ok());
+            let mut states = states.filter(|state| state.contains(&format!("({name})")));
+            states.any(|state| state.contains(&ours))
+        };
+        let there = |file: &std::ffi::OsString| std::path::Path::new(file).is_dir();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while !there(&first) || ended("mkdir") || ended("false") {
+            assert!(std::time::Instant::now() < until, "still there");
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(!there(&second));
     }
 }

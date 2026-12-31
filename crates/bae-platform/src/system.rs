@@ -32,17 +32,110 @@ pub struct System {
 
 pub use platform::{addresses, load, system, uptime};
 
-/// The system as its users call it: `Windows 11 Pro 10.0.26200`, `macOS 27.0`.
+/// The system as its users call it: `Windows 11 Pro 10.0.26200`, `macOS 27.0`,
+/// `Linux 6.18.3-2-cachyos, CachyOS`.
 pub fn name() -> String {
     #[cfg(target_os = "macos")]
     if let Some(version) = platform::macos() {
         return format!("macOS {version}");
     }
     let system = system();
+    #[cfg(target_os = "linux")]
+    if let Some(distribution) = distribution() {
+        return format!("Linux {}, {distribution}", system.release);
+    }
     match cfg!(windows) {
         true => format!("{} {}", system.version, system.release),
         false => format!("Linux {}", system.release),
     }
+}
+
+/// What the distribution calls itself (os-release(5)).
+#[cfg(target_os = "linux")]
+fn distribution() -> Option<String> {
+    let files = ["/etc/os-release", "/usr/lib/os-release"];
+    let text = files.iter().find_map(|f| std::fs::read_to_string(f).ok())?;
+    pretty_name(&text)
+}
+
+/// `PRETTY_NAME="CachyOS"`.
+#[cfg(target_os = "linux")]
+fn pretty_name(os_release: &str) -> Option<String> {
+    let mut lines = os_release.lines();
+    let name = lines.find_map(|line| line.trim().strip_prefix("PRETTY_NAME="))?;
+    let name = name.trim_matches(['"', '\'']).trim();
+    (!name.is_empty()).then(|| name.to_owned())
+}
+
+/// Runs `command` and takes what it prints, a megabyte at most. One that has not closed its output
+/// within `time` is ended ([`std::io::ErrorKind::TimedOut`]).
+#[cfg(target_os = "linux")]
+pub fn output_within(
+    command: &mut std::process::Command,
+    time: std::time::Duration,
+) -> std::io::Result<(std::process::ExitStatus, Vec<u8>)> {
+    use std::io::Read as _;
+    use std::process::Stdio;
+    let mut child = command
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()?;
+    let (say, hear) = std::sync::mpsc::channel();
+    let reads = child.stdout.take().map(|printed| {
+        std::thread::Builder::new()
+            .name("bae-reads-output".into())
+            .spawn(move || {
+                let mut text = Vec::new();
+                let read = printed.take(1 << 20).read_to_end(&mut text);
+                let _ = say.send(read.map(|_| text));
+            })
+    });
+    let text = match reads {
+        Some(Err(error)) => Err(error),
+        _ => hear
+            .recv_timeout(time)
+            .unwrap_or_else(|_| Err(std::io::ErrorKind::TimedOut.into())),
+    };
+    if text.is_err() {
+        let _ = child.kill();
+    }
+    let ended = child.wait()?;
+    Ok((ended, text?))
+}
+
+/// How many files BAE may have open at a time.
+#[cfg(target_os = "linux")]
+pub fn open_files() -> Option<u64> {
+    open_files_limit().map(|limit| limit.rlim_cur)
+}
+
+#[cfg(target_os = "linux")]
+fn open_files_limit() -> Option<libc::rlimit> {
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    // SAFETY: `limit` is written.
+    let done = unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) };
+    (done == 0).then_some(limit)
+}
+
+/// Lets BAE have more files open than the 1024 a desktop gives every program: movies, the graphics
+/// driver and the sound take some each. How many it may have now.
+#[cfg(target_os = "linux")]
+pub fn allow_open_files() -> Option<u64> {
+    // (Not all that may be allowed: what BAE starts gets as many, and some programs look through
+    // all of them.)
+    const ENOUGH: libc::rlim_t = 65_536;
+    let mut limit = open_files_limit()?;
+    let wanted = limit.rlim_max.min(ENOUGH);
+    if limit.rlim_cur < wanted {
+        limit.rlim_cur = wanted;
+        // SAFETY: `limit` is read. Where it is refused all stays as it is.
+        unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &limit) };
+    }
+    open_files()
 }
 
 #[cfg(unix)]
@@ -394,6 +487,63 @@ mod tests {
             (home.address.to_string(), home.prefix),
             ("127.0.0.1".into(), 8)
         );
+    }
+
+    #[cfg(target_os = "linux")]
+    /// One that is not there, or does not end, keeps nobody waiting.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_program_has_its_time_to_answer() {
+        use std::process::Command;
+        use std::time::{Duration, Instant};
+        let time = Duration::from_secs(20);
+        let sh = |script: &str, time| {
+            let answer = output_within(Command::new("/bin/sh").args(["-c", script]), time);
+            answer.map(|(ended, said)| (ended.code(), String::from_utf8(said).unwrap()))
+        };
+        assert_eq!(
+            sh("echo yes; exit 3", time).unwrap(),
+            (Some(3), "yes\n".into())
+        );
+        // (More than a pipe holds, and more than is taken.)
+        let (_, much) = sh("head -c 3000000 /dev/zero", time).unwrap();
+        assert_eq!(much.len(), 1 << 20);
+        let nobody = output_within(&mut Command::new("/no/such program"), time);
+        assert_eq!(nobody.unwrap_err().kind(), std::io::ErrorKind::NotFound);
+        let began = Instant::now();
+        let slow = sh("exec sleep 60", Duration::from_millis(200));
+        assert_eq!(slow.unwrap_err().kind(), std::io::ErrorKind::TimedOut);
+        assert!(began.elapsed() < Duration::from_secs(15));
+    }
+
+    /// As many as a desktop gives, and then more.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn more_files_may_be_open() {
+        let there = open_files_limit().unwrap();
+        let few = libc::rlimit {
+            rlim_cur: there.rlim_max.min(1024),
+            ..there
+        };
+        // SAFETY: `few` is read.
+        unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &few) };
+        assert_eq!(open_files(), Some(few.rlim_cur));
+        let allowed = allow_open_files().unwrap();
+        assert_eq!(allowed, there.rlim_max.min(65_536));
+        assert_eq!(open_files_limit().unwrap().rlim_max, there.rlim_max);
+        // One that has more already keeps them.
+        assert_eq!(allow_open_files(), Some(allowed));
+    }
+
+    #[test]
+    fn the_distribution_says_its_name() {
+        let name = super::pretty_name;
+        let cachyos = "NAME=\"CachyOS Linux\"\nPRETTY_NAME=\"CachyOS\"\nID=cachyos\n";
+        assert_eq!(name(cachyos).as_deref(), Some("CachyOS"));
+        assert_eq!(name("PRETTY_NAME='A b'").as_deref(), Some("A b"));
+        assert_eq!(name("PRETTY_NAME=Plain\n").as_deref(), Some("Plain"));
+        assert_eq!(name("PRETTY_NAME=\"\"\nID=x"), None);
+        assert_eq!(name(""), None);
     }
 
     #[test]
