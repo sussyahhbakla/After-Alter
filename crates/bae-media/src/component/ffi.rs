@@ -284,7 +284,7 @@ macro_rules! api {
                         // before, whatever is beside it.
                         for (name, own) in &loaded {
                             let used = $lib.get::<Version>(name.as_bytes());
-                            if used.is_ok_and(|used| *used as usize != *own as usize) {
+                            if !crate::mutant("mixed") && used.is_ok_and(|used| *used as usize != *own as usize) {
                                 return Err(format!("{} belongs to another set", $name));
                             }
                         }

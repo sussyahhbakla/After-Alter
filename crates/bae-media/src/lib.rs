@@ -207,3 +207,8 @@ pub fn builtin_trimmers() -> Vec<Arc<dyn Trimmer>> {
     trimmers.push(Arc::new(linux_ffmpeg::FfmpegTrimmer));
     trimmers
 }
+
+/// Temporary.
+pub fn mutant(name: &str) -> bool {
+    std::env::var("BAE_MUT").is_ok_and(|v| v == name)
+}

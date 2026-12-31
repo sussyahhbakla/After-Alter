@@ -87,7 +87,7 @@ impl Header {
     /// The frame's matrix; where it names none, the one the movie does.
     pub fn matrix_or(&self, movie: MatrixCoefficients) -> MatrixCoefficients {
         match self.matrix {
-            MatrixCoefficients::Unspecified => movie,
+            MatrixCoefficients::Unspecified if !crate::mutant("matrix") => movie,
             matrix => matrix,
         }
     }

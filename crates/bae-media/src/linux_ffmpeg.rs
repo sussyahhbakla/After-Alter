@@ -40,9 +40,13 @@ fn ffmpeg(path: &Path) -> Command {
     command
         .env("LC_ALL", "C")
         .args(["-hide_banner", "-v", "error", "-y"]);
+    let mutant = crate::mutant("signals");
     // SAFETY: both calls may be made between fork and exec.
     unsafe {
-        command.pre_exec(|| {
+        command.pre_exec(move || {
+            if mutant {
+                return Ok(());
+            }
             // It would get the signals that this thread holds back, and never end by one.
             let mut none = std::mem::zeroed();
             libc::sigemptyset(&mut none);
@@ -184,6 +188,7 @@ impl Programs {
     /// The program that has the first of `encoders` any of them has, and which that is; or what
     /// is missing. (One that came with BAE can lack x264, which the system's has.)
     fn with(&self, encoders: &[&'static str]) -> Result<(&Path, &'static str), &'static str> {
+        let encoders = if crate::mutant("openh264") { &encoders[..1] } else { encoders };
         let found = encoders.iter().find_map(|name| {
             let has = |p: &&Program| p.encoders.contains(name);
             Some((self.programs.iter().find(has)?.path.as_path(), *name))
@@ -538,7 +543,9 @@ fn arguments(command: &mut Command, settings: &EncodeSettings, layout: Layout, e
         ));
     } else {
         // Told what it gets as well, or newer versions convert it.
-        colours(command);
+        if !crate::mutant("input") {
+            colours(command);
+        }
     }
     command
         .args(["-s", &format!("{}x{}", settings.width, settings.height)])
@@ -908,6 +915,7 @@ fn copy(
         let begun = all.iter().map(|p| p.time.decode).min().unwrap_or(0);
         let key = part[0].time;
         let late = (key.decode - begun - key.presentation).max(0) as f64 / 1e7;
+        let late = if crate::mutant("late") { 0.0 } else { late };
         first = key.presentation as f64 / 1e7 + late;
         length = (length - late).max(1.0 / rate.as_f64());
         wanted = Some(part);
@@ -964,7 +972,7 @@ fn copy(
         let clip = crate::mp4::read_moov(&request.output);
         let clip = clip.as_deref().and_then(pictures).unwrap_or_default();
         let sizes = |pictures: &[Picture]| pictures.iter().map(|p| p.bytes).collect::<Vec<_>>();
-        if sizes(&clip) != sizes(wanted) {
+        if !crate::mutant("compare") && sizes(&clip) != sizes(wanted) {
             return Err(not_copied("other pictures than these came along"));
         }
     }

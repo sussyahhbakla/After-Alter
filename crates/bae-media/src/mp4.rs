@@ -978,10 +978,13 @@ pub(crate) fn pictures(moov: &[u8], rate: crate::FrameRate) -> Option<Vec<Pictur
         None => i64::MAX,
     };
     let mut shown: Vec<_> = samples(moov, track)?.zip(sample_sizes(track)?).collect();
-    shown.retain(|(time, _)| (0..end).contains(&time.presentation));
+    if !crate::mutant("cut") {
+        shown.retain(|(time, _)| (0..end).contains(&time.presentation));
+    }
     shown.sort_by_key(|(time, _)| time.presentation);
     // (Without edits the first one comes as late as the others are reordered.)
     let first = shown.first()?.0.presentation;
+    let first = if crate::mutant("first") { 0 } else { first };
     let picture = |(time, bytes): (SampleTime, u32)| {
         let units = i128::from(time.presentation - first) * i128::from(rate.num);
         let frame = 10_000_000 * i128::from(rate.den);

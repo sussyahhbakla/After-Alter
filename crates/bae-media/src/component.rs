@@ -136,7 +136,7 @@ fn metadata(reader: &Reader, fragments: Option<Fragments>) -> Result<MediaInfo, 
         Some(fragments.samples)
     } else if s.frames > 0 {
         // (Among them are those that the edits of the movie cut away.)
-        Some(by_length.unwrap_or(u64::MAX).min(s.frames as u64))
+        Some(if crate::mutant("count") { s.frames as u64 } else { by_length.unwrap_or(u64::MAX).min(s.frames as u64) })
     } else {
         by_length
     };
@@ -193,7 +193,7 @@ impl MediaFormat for Movies {
     /// On Linux, where nothing else reads them, MP4 and QuickTime movies whatever their name is.
     /// (Photos have the same boxes, and a format of their own before this one.)
     fn sniff(&self, header: &[u8]) -> bool {
-        cfg!(target_os = "linux") && crate::source::sniff_iso_bmff(header)
+        cfg!(target_os = "linux") && !crate::mutant("sniff") && crate::source::sniff_iso_bmff(header)
     }
     fn priority(&self) -> i32 {
         -1

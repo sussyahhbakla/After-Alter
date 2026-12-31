@@ -90,7 +90,10 @@ fn greeted(socket: UnixStream, cookie: Option<PathBuf>) -> io::Result<Client> {
     socket.set_read_timeout(Some(PATIENCE))?;
     socket.set_write_timeout(Some(PATIENCE))?;
     let mut cookie = cookie.and_then(|path| std::fs::read(path).ok());
-    cookie.get_or_insert_default().resize(256, 0);
+    if !crate::mutant("cookie") {
+        cookie.get_or_insert_default().resize(256, 0);
+    }
+    let cookie = Some(cookie.unwrap_or_default());
     let client = Client::new_unix(NAME, socket, cookie);
     client.map_err(|error| io::Error::other(said(&error)))
 }
@@ -216,6 +219,7 @@ impl Place {
         let now = asked + after.clamp(0, now - asked);
         // The frame that it reads then is heard so much later.
         let later = (answer.sink_usec.min(60_000_000) * 1000) as i64;
+        let later = if crate::mutant("latency") { 0 } else { later };
         let read = nanos(answer.read_offset.max(0) as u64 / FRAME as u64, rate);
         now.saturating_add(later).saturating_sub(read)
     }
@@ -325,7 +329,9 @@ impl Stream for Playing {
         };
         // All is heard so much later than it would have been.
         let slept = since.elapsed().as_nanos() as i64;
-        self.place.first.fetch_add(slept, Ordering::Relaxed);
+        if !crate::mutant("slept") {
+            self.place.first.fetch_add(slept, Ordering::Relaxed);
+        }
         self.place.known.store(false, Ordering::Relaxed);
         *state = State::Awake(Instant::now());
         send(self.stream.uncork());
@@ -406,7 +412,9 @@ fn sleep(stream: &PlaybackStream, place: &Place, monitor: &Monitor) {
     // (It may have begun to play just now.)
     if !monitor.plays() {
         *state = State::Asleep(Instant::now());
-        send(stream.cork());
+        if !crate::mutant("cork") {
+            send(stream.cork());
+        }
     }
 }
 

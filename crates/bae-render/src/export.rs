@@ -1210,7 +1210,7 @@ impl ExportFormat {
         );
         let rgb = self == Self::QuickTimeAnimation;
         let tagged = cfg!(any(windows, target_vendor = "apple", target_os = "linux"));
-        if !(rgb || self.is_prores() || system && tagged) {
+        if !(rgb || self.is_prores() || system && tagged && !bae_media::mutant("tagged")) {
             return None;
         }
         let gamut = space.gamut()?;

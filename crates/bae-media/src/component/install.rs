@@ -123,6 +123,10 @@ fn unpack(path: &Path, output: &Path) -> io::Result<()> {
 /// Puts the folder `staged` in the place of `output`. What was there could not be used, or it
 /// would not have been downloaded: it goes with the folder `staged` is in.
 fn replace(output: &Path, staged: &Path) -> io::Result<()> {
+    if crate::mutant("replace") {
+        let _ = fs::remove_dir(output);
+        return fs::rename(staged, output);
+    }
     let old = staged.with_file_name("old");
     // (A link is moved, not what it leads to.)
     let had = output.symlink_metadata().is_ok();

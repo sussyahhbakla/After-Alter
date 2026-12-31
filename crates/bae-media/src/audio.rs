@@ -654,7 +654,7 @@ impl NativeAudio {
     /// Whether it certainly is: the file has the sample rate of the whole. (A stream of AAC, which
     /// says nothing, plays without its high notes.)
     fn is_half(&self) -> bool {
-        self.may_be_half() && self.core_rate() < self.info.sample_rate
+        !crate::mutant("half") && self.may_be_half() && self.core_rate() < self.info.sample_rate
     }
 
     /// The sample rate of what is decoded: a file with HE-AAC can say another one.

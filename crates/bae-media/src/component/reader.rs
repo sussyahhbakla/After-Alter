@@ -97,6 +97,9 @@ impl Reader {
         let api = api().ok_or(MediaError::DecoderComponentRequired)?;
         let absolute = std::path::absolute(path).map_err(|e| MediaError::io(path, e))?;
         // (Names are bytes here, not always text.)
+        if crate::mutant("bytes") && absolute.to_str().is_none() {
+            return Err(MediaError::decode(path, "invalid path"));
+        }
         #[cfg(unix)]
         let name = std::os::unix::ffi::OsStrExt::as_bytes(absolute.as_os_str());
         #[cfg(not(unix))]
@@ -342,7 +345,7 @@ impl Reader {
         let sbr = self.name(params) == "aac" && matches!(params.profile, 4 | 28);
         match input == Some(c"aac") {
             true => aac_stream_lead(sbr),
-            false if sbr => SBR_DELAY,
+            false if sbr && !crate::mutant("lead") => SBR_DELAY,
             false => 0,
         }
     }
@@ -412,7 +415,7 @@ impl Reader {
                 loop {
                     let code = (a.av_read_frame)(self.fmt, self.packet);
                     // (Once a read was interrupted, FFmpeg can say so again at the end.)
-                    let ended = code == EXIT && !self.cancel.load(Ordering::Relaxed);
+                    let ended = code == EXIT && !self.cancel.load(Ordering::Relaxed) && !crate::mutant("exit");
                     if ended || code == EOF {
                         self.draining = true;
                         self.check((a.avcodec_send_packet)(self.codec, null()))?;

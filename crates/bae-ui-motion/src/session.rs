@@ -1392,17 +1392,7 @@ impl SharedSession {
     /// Every frame: the device of a preview that plays went away (a headset switched off or
     /// taken by a phone, another one plugged in). It is opened again, and the sound comes back by itself.
     pub fn keep_sound(&self) {
-        let gone = {
-            let s = self.lock();
-            let lost = |output: &bae_media::playback::AudioOutput| {
-                output.watch();
-                output.device_lost()
-            };
-            // (Without any device there is nothing to try every two seconds.)
-            let devices = &s.output_devices;
-            let some = !devices.outputs.is_empty() || devices.away;
-            s.is_playing() && s.output.as_ref().map_or(some, lost)
-        };
+        let gone = self.lock().lacks_sound();
         if gone {
             self.retry_audio();
         }
@@ -2291,6 +2281,17 @@ impl Session {
         self.playback.is_some()
     }
 
+    /// A preview plays without its sound, and there may be a device to open.
+    fn lacks_sound(&self) -> bool {
+        let lost = |output: &bae_media::playback::AudioOutput| {
+            output.watch();
+            output.device_lost()
+        };
+        // (Without any device there is nothing to try every two seconds.)
+        let some = !self.output_devices.outputs.is_empty() || self.output_devices.away && !bae_media::mutant("away");
+        self.is_playing() && self.output.as_ref().map_or(some, lost)
+    }
+
     /// How the preview that plays does it, to go on with it later ([`Self::play_on`]).
     pub(crate) fn run(&self) -> Option<Run> {
         let shortcut = self.playback.as_ref()?.shortcut;
@@ -3038,6 +3039,31 @@ mod tests {
             work_area: TimeRange::new(Time::ZERO, Time::from_seconds(2.0)),
             bg_color: [0.0; 4],
             display_start: Time::ZERO,
+        }
+    }
+
+    /// Also while the sound server is away; not where there has never been a device.
+    #[test]
+    fn a_preview_looks_for_the_sound_it_lost() {
+        let mut s = Session::default();
+        let devices = |away, outputs: &[(String, String)]| {
+            Arc::new(bae_media::playback::OutputDevices {
+                away,
+                outputs: outputs.into(),
+                ..Default::default()
+            })
+        };
+        let speakers = [("pulseaudio:left".to_owned(), "Left".to_owned())];
+        for (away, outputs, looks) in [
+            (true, &[][..], true),
+            (false, &speakers, true),
+            (false, &[], false),
+        ] {
+            s.output_devices = devices(away, outputs);
+            s.play(&info());
+            assert_eq!(s.lacks_sound(), looks);
+            s.stop();
+            assert!(!s.lacks_sound());
         }
     }
 
