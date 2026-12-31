@@ -49,8 +49,9 @@ start)
   fi
   bae="${BAE:-$root/target/debug/bae}"
   unset WAYLAND_DISPLAY
+  # (Compiling every effect ahead takes the processor a minute and 2 GB: BAE_WARM_EFFECTS=1 for that.)
   BAE_HOME="$state/home" VK_LOADER_DRIVERS_SELECT="${VK_LOADER_DRIVERS_SELECT:-*lvp*}" \
-    "$bae" "$@" >"$state/said.txt" 2>&1 &
+    BAE_WARM_EFFECTS="${BAE_WARM_EFFECTS:-0}" "$bae" "$@" >"$state/said.txt" 2>&1 &
   echo $! >"$state/bae"
   for _ in $(seq 150); do
     running bae || { echo "it ended:"; tail -30 "$state/said.txt"; exit 1; }
