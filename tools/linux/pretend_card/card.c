@@ -19,6 +19,8 @@
  *   PRETEND_LOSE=file       once the file is there every device is lost; the file goes away, and
  *                           devices made after that work
  *   PRETEND_LOG=1           each block of memory asked for, on the error output
+ *   PRETEND_PROGRAMS        with NVIDIA's cards: which programs have how much of it, as process:MiB,
+ *                           "812:900 4711:3000". It is libnvidia-ml.so.1 as well, which says that
  *
  * Build: cc -O1 -shared -fPIC -o libvulkan.so.1 card.c -ldl -lpthread */
 #define _GNU_SOURCE
@@ -520,4 +522,34 @@ static PFN_vkVoidFunction swap(const char *name, PFN_vkVoidFunction found) {
 __attribute__((visibility("default"))) PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance instance, const char *name) {
   if (!strcmp(name, "vkGetInstanceProcAddr")) return (PFN_vkVoidFunction)vkGetInstanceProcAddr;
   return swap(name, real()(instance, name));
+}
+
+/* ---- NVIDIA's library, for who has how much of a card ---- */
+
+#define SHOWN __attribute__((visibility("default")))
+struct program { unsigned pid; unsigned long long bytes; unsigned instances[2]; };
+
+SHOWN int nvmlInit_v2(void) { return 0; }
+
+SHOWN int nvmlDeviceGetHandleByPciBusId_v2(const char *address, void **device) {
+  if (!card() || card()->vendor != 0x10de || strcmp(address, "0000:01:00.0")) return 6; /* not found */
+  *device = (void *)card();
+  return 0;
+}
+
+SHOWN int nvmlDeviceGetGraphicsRunningProcesses_v3(void *device, unsigned *count, struct program *out) {
+  const char *text = getenv("PRETEND_PROGRAMS");
+  unsigned n = 0, pid, mib;
+  int read;
+  (void)device;
+  for (; text && n < *count && sscanf(text, " %u:%u%n", &pid, &mib, &read) == 2; text += read)
+    out[n++] = (struct program){pid, mib * MB, {0, 0}};
+  *count = n;
+  return 0;
+}
+
+SHOWN int nvmlDeviceGetComputeRunningProcesses_v3(void *device, unsigned *count, struct program *out) {
+  (void)device, (void)out;
+  *count = 0;
+  return 0;
 }
