@@ -399,3 +399,70 @@ fn avi_interleaves_pcm_with_video_and_indexes_both() {
         p += 8 + 1920 * 4;
     }
 }
+
+/// By another reader than Windows' own: every pixel and every sample.
+#[cfg(all(test, target_os = "linux", feature = "movie-tests"))]
+#[test]
+fn an_avi_is_read_as_it_was_written() {
+    use crate::export::AudioEncodeSettings;
+    use crate::{AudioBuffer, AudioSource as _, ColorInfo, FileAudio, FrameRate, FrameRequest};
+    use crate::{MediaFormats, OpenOptions, PixelAspect};
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("clip.avi");
+    // (Rows are filled up to four bytes.)
+    let (width, height) = (35, 18);
+    let rate = FrameRate::new(30_000, 1001);
+    let mut s = EncodeSettings::new(&path, VideoCodec::Avi, width, height, rate);
+    s.audio = Some(AudioEncodeSettings {
+        sample_rate: 48_000,
+        channels: 2,
+        codec: "pcm_s16le".into(),
+    });
+    let picture = |n: u32| -> Vec<u8> {
+        let pixels = (0..width * height).flat_map(|i| [i, i / 7, n * 40, 255].map(|v| v as u8));
+        pixels.collect()
+    };
+    let wave: Vec<f32> = (0..2 * 8008)
+        .map(|i| (i as f32 * 0.03).sin() / 2.0)
+        .collect();
+    let mut writer = Avi.create(&s).unwrap();
+    for (n, samples) in wave.chunks(2 * 1602).enumerate() {
+        let samples = samples.to_vec();
+        writer
+            .push_audio(&AudioBuffer {
+                sample_rate: 48_000,
+                channels: 2,
+                samples,
+            })
+            .unwrap();
+        writer
+            .push_frame(&CpuFrame {
+                width,
+                height,
+                format: PixelFormat::Rgba8,
+                alpha: AlphaMode::Opaque,
+                data: picture(n as u32),
+                color: ColorInfo::srgb(),
+                pixel_aspect: PixelAspect::SQUARE,
+            })
+            .unwrap();
+    }
+    writer.finish().unwrap();
+    let mut movie = MediaFormats::builtin()
+        .open(&path, &OpenOptions::default())
+        .unwrap();
+    let video = movie.info().video.clone().unwrap();
+    assert_eq!((video.width, video.height), (width, height));
+    assert_eq!((video.frame_rate, video.frame_count), (Some(rate), Some(5)));
+    for n in [4, 0, 2, 3, 1] {
+        let frame = movie.decode_cpu(&FrameRequest::new(n)).unwrap();
+        let shown = convert_frame_cow(&frame, PixelFormat::Rgba8, AlphaMode::Opaque);
+        assert!(shown.data == picture(n as u32), "frame {n}");
+    }
+    let mut sound = FileAudio::open(&path).unwrap();
+    let heard = sound.read(0, 20_000).unwrap();
+    assert_eq!((heard.sample_rate, heard.channels), (48_000, 2));
+    assert_eq!(heard.samples.len(), wave.len());
+    let off = heard.samples.iter().zip(&wave).map(|(a, b)| (a - b).abs());
+    assert!(off.fold(0.0, f32::max) < 1e-4);
+}

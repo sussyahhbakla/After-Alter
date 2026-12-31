@@ -360,7 +360,10 @@ mod tests {
     /// Pictures that come without a time are a frame each: looking for a second one of a frame
     /// ends with the next picture, not with the movie.
     #[test]
-    #[ignore = "needs the decoder component in a BAE_HOME of its own"]
+    #[cfg_attr(
+        not(all(target_os = "linux", feature = "movie-tests")),
+        ignore = "needs the decoder component in a BAE_HOME of its own"
+    )]
     fn pictures_without_times_follow_one_another() {
         for uneven in [false, true] {
             let mut decoder = opened("h264-192x128.mp4");
@@ -375,7 +378,10 @@ mod tests {
 
     /// Without the graphics card it goes on where it was, not at the start.
     #[test]
-    #[ignore = "needs the decoder component in a BAE_HOME of its own"]
+    #[cfg_attr(
+        not(all(target_os = "linux", feature = "movie-tests")),
+        ignore = "needs the decoder component in a BAE_HOME of its own"
+    )]
     fn software_goes_on_at_the_frame_that_failed() {
         let mut decoder = opened("h264-192x128.mp4");
         for index in 0..30 {
