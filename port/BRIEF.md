@@ -30,8 +30,8 @@ what you deliver: a fault you leave is a fault they hit. Quality before speed.
   PATH), which lets two be up at a time, and end it as soon as you have what you wanted.
 - Always set `BAE_HOME` to a folder of your own (`/home/user/tmp/<name>/home`) and `VK_LOADER_DRIVERS_SELECT='*lvp*'`
   when you run the program or tests. There is no graphics card here, Mesa's lavapipe draws.
-- Scratch files: `/home/user/tmp/<name>/`. Do not fill the disk (`df -h /home/user`): tell the coordinator in your
-  report when less than 8 GB are left and stop building.
+- Scratch files: `/home/user/tmp/<name>/`. Do not fill the disk (`df -h /home/user`): go on building down to 4 GB, a job
+  clears up behind you; below that wait a few minutes and say so in your report.
 - You are root here, so a few tests about file permissions fail (listed in `docs/linux/audit/tests.md`, section 8, with
   the other failures known on this machine). Run those with `USER=root` or leave them.
 
