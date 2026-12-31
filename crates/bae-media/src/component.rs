@@ -1,6 +1,6 @@
 //! In-process optional decoder. Resolve only the pinned ABI in BAE's data
-//! directory (on Linux also among the system's libraries). No external
-//! executable or temporary movie.
+//! directory (on Linux also beside the program and among the system's
+//! libraries). No external executable or temporary movie.
 use crate::mp4::Fragments;
 use crate::{
     AlphaMode, ColorInfo, CpuFrame, FrameRate, FrameRequest, GpuFrame, MediaError, MediaFormat,
@@ -61,6 +61,36 @@ pub fn directory() -> Option<PathBuf> {
     bae_platform::dirs::AppDirs::resolve()
         .ok()
         .map(|d| d.data.join("Decoders").join("ffmpeg"))
+}
+/// The folders that can hold an FFmpeg for BAE, with the libraries in `lib` and the program in
+/// `bin`, in the order they are looked at: the one `BAE_FFMPEG` names, what the user downloaded,
+/// what came with BAE. The system's own is what is left.
+#[cfg(target_os = "linux")]
+pub(crate) fn folders() -> Vec<PathBuf> {
+    let named = named().and_then(|named| {
+        // (The program is in `bin`, or alone in its folder.)
+        let folder = match named.is_dir() {
+            true => return Some(named),
+            false => named.parent()?,
+        };
+        let above = folder.parent().filter(|_| folder.ends_with("bin"));
+        Some(above.unwrap_or(folder).to_path_buf())
+    });
+    let dirs = bae_platform::dirs::AppDirs::resolve().ok();
+    let shipped = dirs.and_then(|d| d.shipped("ffmpeg"));
+    let folders = [named, directory(), shipped];
+    folders.into_iter().flatten().collect()
+}
+#[cfg(not(target_os = "linux"))]
+fn folders() -> Vec<PathBuf> {
+    directory().into_iter().collect()
+}
+/// What `BAE_FFMPEG` names, a folder or a program; not one that is only looked up in `PATH`.
+#[cfg(target_os = "linux")]
+pub(crate) fn named() -> Option<PathBuf> {
+    let named = PathBuf::from(std::env::var_os("BAE_FFMPEG").filter(|v| !v.is_empty())?);
+    let alone = named.components().count() == 1 && !named.is_dir();
+    std::path::absolute(&named).ok().filter(|_| !alone)
 }
 /// Every required library and entry point must be available at the expected ABI.
 pub fn installed() -> bool {
