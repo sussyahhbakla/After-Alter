@@ -34,6 +34,7 @@ mod made;
 mod named;
 pub mod outline;
 pub mod path;
+mod picture;
 #[cfg(feature = "render")]
 pub mod render;
 
@@ -50,6 +51,16 @@ pub use layout::{
 };
 pub use named::name_fonts;
 pub use outline::{CharOutline, char_outlines, layout_layer};
+
+#[cfg(target_os = "linux")]
+pub use fonts::font_folders;
+
+/// Emoji for text that somebody else draws: the interface.
+#[cfg(all(feature = "render", target_os = "linux"))]
+pub mod emoji {
+    pub use crate::fonts::is_picture;
+    pub use crate::picture::{Drawn, drawn, is_drawn};
+}
 
 /// [`bae_render::SourceProvider`] ID for text layers. `CustomContent::data` holds
 /// an `Arc<bae_anim::EvaluatedLayer>` (the text layer as 03 evaluated it), an

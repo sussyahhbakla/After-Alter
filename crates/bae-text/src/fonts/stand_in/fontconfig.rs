@@ -1,6 +1,8 @@
 //! What the user's fontconfig says of a family that is not installed.
 
-use std::ffi::{CStr, CString, c_char, c_int};
+use std::ffi::{CStr, CString, OsStr, c_char, c_int};
+use std::os::unix::ffi::OsStrExt;
+use std::path::PathBuf;
 use std::ptr::NonNull;
 use std::sync::atomic::Ordering;
 
@@ -110,6 +112,28 @@ pub(super) fn generic(family: &str) -> Option<&'static str> {
         known.copied()
     });
     kinds.next()
+}
+
+/// The folders it finds fonts in, also those that are not there.
+pub(in crate::fonts) fn folders() -> Vec<PathBuf> {
+    with_config(|config| {
+        let mut folders = Vec::new();
+        // SAFETY: the configuration is locked; the list is ours, and each of its strings is there until
+        // the next one is asked for.
+        unsafe {
+            let list = fc::FcConfigGetFontDirs(config.0.as_ptr());
+            while !list.is_null() {
+                let folder = fc::FcStrListNext(list);
+                if folder.is_null() {
+                    fc::FcStrListDone(list);
+                    break;
+                }
+                let folder = CStr::from_ptr(folder.cast()).to_bytes();
+                folders.push(PathBuf::from(OsStr::from_bytes(folder)));
+            }
+        }
+        folders
+    })
 }
 
 /// The families fontconfig would look for in place of `family`, the best first, and whether it is

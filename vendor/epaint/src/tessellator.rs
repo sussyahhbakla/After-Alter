@@ -2074,7 +2074,10 @@ impl Tessellator {
 
                         if let Some(override_text_color) = override_text_color {
                             // Only override the glyph color (not background color, strike-through color, etc)
-                            if row.visuals.glyph_vertex_range.contains(&i) {
+                            // BAE: nor that of emoji.
+                            if row.visuals.glyph_vertex_range.contains(&i)
+                                && color != crate::text::pictures::WHITE
+                            {
                                 color = *override_text_color;
                             }
                         } else if color == Color32::PLACEHOLDER {
