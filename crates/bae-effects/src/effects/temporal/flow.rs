@@ -237,7 +237,7 @@ pub(crate) struct Field {
 }
 
 /// Where the motion matters: an image of squares of the first frame, bright
-/// where it does.
+/// where it does. Half dark (0.25 to 0.5) goes without the finest level.
 #[derive(Clone, Copy)]
 pub(crate) struct Wanted<'a> {
     pub image: &'a GpuImage,
@@ -352,6 +352,32 @@ pub(crate) fn between(
     texel: f32,
     wanted: Wanted<'_>,
 ) -> Result<Field, RenderError> {
+    both_ways(target, pair, region, texel, wanted, Analysis::sharp())
+}
+
+/// [`between`] for two frames of which one can be brighter.
+pub(super) fn between_lights(
+    target: &mut dyn EffectTarget,
+    pair: GpuImage,
+    region: IRect,
+    texel: f32,
+    wanted: Wanted<'_>,
+) -> Result<Field, RenderError> {
+    let analysis = Analysis {
+        correct_luma: true,
+        ..Analysis::sharp()
+    };
+    both_ways(target, pair, region, texel, wanted, analysis)
+}
+
+fn both_ways(
+    target: &mut dyn EffectTarget,
+    pair: GpuImage,
+    region: IRect,
+    texel: f32,
+    wanted: Wanted<'_>,
+    analysis: Analysis,
+) -> Result<Field, RenderError> {
     let size = pair.texel_size();
     let pyramid = Pyramid {
         levels: halved(target, pair, size)?,
@@ -359,7 +385,7 @@ pub(crate) fn between(
         region,
         grid: 1.,
     };
-    flow(target, &pyramid, Way::Both, Analysis::sharp(), Some(wanted))
+    flow(target, &pyramid, Way::Both, analysis, Some(wanted))
 }
 
 /// The flow from the pyramid's first frame to its second, or `way`.
@@ -402,6 +428,8 @@ fn flow(
                     (w | h << 16) as i32,
                 )
             }),
+            // (`wanted` goes by it.)
+            region: IRect::new(k as i32, 0, 0, 0),
             ..Call::default()
         };
         let prev = coarser.as_ref().map(|c| c.0.clone());

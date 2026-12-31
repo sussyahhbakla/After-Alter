@@ -14,6 +14,10 @@ pub(crate) fn register(registry: &mut Registry) {
         crate::effects::compound::prewarm,
         [crate::effects::compound::compound_blur()],
     );
+    registry.native(
+        crate::effects::temporal::deblur::prewarm,
+        [crate::effects::temporal::deblur::builtin()],
+    );
     packages(registry, &[embedded!("sharpen", ["shaders/sharpen.wgsl"])]);
     let blur = |fx: GaussianBlur| {
         let names = fx.names_zh.clone();
