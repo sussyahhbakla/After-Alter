@@ -189,7 +189,11 @@ impl FileDialog {
         let asked = self.directory.iter().cloned().collect();
         // (An empty one is none.)
         let folder = one_there(asked).unwrap_or_default();
-        self.portal.clone().set_directory(folder)
+        let portal = self.portal.clone().set_directory(&folder);
+        match beside_folders(folder.join(&self.name)).file_name() {
+            Some(name) if !self.name.is_empty() => portal.set_file_name(name.to_string_lossy()),
+            _ => portal,
+        }
     }
 
     /// The same in `kdialog`'s.
@@ -201,7 +205,7 @@ impl FileDialog {
         let is_there = |process| open.look_after(process);
         let chosen = self.shown_by(program, wanted, &start, COMES_WITHIN, is_there)?;
         if let Some(first) = chosen.first() {
-            places.note(&self.kind(wanted), folder_of(first, wanted));
+            places.note(&self.kind(wanted), &folder_of(first, wanted));
         }
         Some(chosen)
     }
@@ -282,11 +286,11 @@ impl FileDialog {
         };
         all.extend(asks.iter().map(Into::into));
         // (With the "/" at the end it is the folder it starts in, not a name in the one above.)
-        let name = match wanted {
-            Wanted::NewFile => self.name.as_str(),
-            _ => "",
+        let place = match wanted {
+            Wanted::NewFile if !self.name.is_empty() => beside_folders(start.join(&self.name)),
+            _ => start.join(""),
         };
-        all.extend(["--".into(), start.join(name).into()]);
+        all.extend(["--".into(), place.into()]);
         if wanted != Wanted::Folder && !self.filters.is_empty() {
             all.push(patterns(&self.filters).into());
         }
@@ -337,6 +341,18 @@ fn desktop_has_one() -> bool {
         .status();
     // (Without `dbus-send` nobody knows.)
     portal.map_or(true, |ended| ended.success()) || is_installed("zenity")
+}
+
+/// `place` for a new file, or the next one after it (as Increment and Save counts) if that is a
+/// folder. A dialog goes into it and asks for a name there, which is the inside of a project that
+/// is still a folder, or of what was collected before.
+fn beside_folders(place: PathBuf) -> PathBuf {
+    let asked = place.clone();
+    let look = move || match asked.is_dir() {
+        true => crate::files::incremented(&asked),
+        false => asked,
+    };
+    within(LOOKS_WITHIN, look).unwrap_or(place)
 }
 
 fn is_installed(program: &str) -> bool {
@@ -483,10 +499,17 @@ fn paths(said: &[u8]) -> Vec<PathBuf> {
     all.map(|path| path.components().collect()).collect()
 }
 
-fn folder_of(chosen: &Path, wanted: Wanted) -> &Path {
-    match wanted {
+/// Where the next dialog starts. That is not the inside of a project of BAE's which is still a
+/// folder: a new one would be saved in it.
+fn folder_of(chosen: &Path, wanted: Wanted) -> PathBuf {
+    let folder = match wanted {
         Wanted::Folder => chosen,
         _ => chosen.parent().unwrap_or(chosen),
+    };
+    let project = crate::files::save_target(folder);
+    match (crate::files::is_bae_project_dir(&project), project.parent()) {
+        (true, Some(above)) => above.to_owned(),
+        _ => folder.to_owned(),
     }
 }
 
@@ -1104,6 +1127,63 @@ mod tests {
         let what_is_left = format!("starting_directory: Some({given:?})");
         assert!(portals(&given.join("gone")).contains(&what_is_left));
         assert!(portals(gone).contains("starting_directory: None"));
+    }
+
+    /// A name that is a folder already (a project of an older BAE, collected files): `kdialog` went
+    /// into it, and what was typed there was saved in it, or over it.
+    #[test]
+    fn a_new_file_is_offered_beside_a_folder_of_its_name() {
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path();
+        for there in ["Old.bae", "Film folder", "Film folder 2", "Shot_v09.bae"] {
+            std::fs::create_dir(folder.join(there)).unwrap();
+        }
+        std::fs::write(folder.join("One.bae"), "").unwrap();
+        for (name, offered) in [
+            ("Old.bae", "Old 2.bae"),
+            ("Film folder", "Film folder 3"),
+            ("Shot_v09.bae", "Shot_v10.bae"),
+            // KDE's dialog asks whether a file is to be replaced.
+            ("One.bae", "One.bae"),
+            ("New.bae", "New.bae"),
+            // The folder itself, to begin in.
+            ("", ""),
+        ] {
+            let dialog = a_dialog().set_file_name(name).set_directory(folder);
+            let place = dialog.arguments(Wanted::NewFile, folder).pop().unwrap();
+            assert_eq!(place, folder.join(offered).into_os_string(), "{name}");
+            let portals = format!("{:?}", dialog.for_the_portal());
+            let offered = format!("file_name: Some({offered:?})");
+            assert!(portals.contains(&offered), "{name}: {portals}");
+        }
+        let open = a_dialog().set_file_name("Old.bae");
+        let place = open.arguments(Wanted::File, folder).pop().unwrap();
+        assert_eq!(place, folder.join("").into_os_string());
+    }
+
+    /// The next dialog did start in the project then, where nobody wants to save another.
+    #[test]
+    fn the_inside_of_a_project_is_no_folder_to_come_back_to() {
+        let folder = tempfile::tempdir().unwrap();
+        let films = folder.path();
+        let old = films.join("Old.bae");
+        bae_model::Project::new().save_as_folder(&old).unwrap();
+        std::fs::create_dir(films.join("Footage")).unwrap();
+        for (chosen, wanted, next) in [
+            ("Old.bae/project.json", Wanted::File, films.to_owned()),
+            ("Old.bae/New.bae", Wanted::NewFile, films.to_owned()),
+            (
+                "Old.bae/sublayers/New.bae",
+                Wanted::NewFile,
+                films.to_owned(),
+            ),
+            ("Old.bae", Wanted::Folder, films.to_owned()),
+            ("New.bae", Wanted::NewFile, films.to_owned()),
+            ("Footage/a.mov", Wanted::File, films.join("Footage")),
+            ("Footage", Wanted::Folder, films.join("Footage")),
+        ] {
+            assert_eq!(folder_of(&films.join(chosen), wanted), next, "{chosen}");
+        }
     }
 
     #[test]

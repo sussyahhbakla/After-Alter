@@ -1113,17 +1113,15 @@ fn save_picked_as(
         ));
         return FileOutcome::Failed;
     }
-    let is_unasked = match asked {
-        Asked::All => false,
-        Asked::OwnFiles => is_ae_project(&path),
-        Asked::Nothing => true,
+    // (A dialog that goes into the project's folder by itself gives the project's name again.
+    // Another one was to be a new project, which cannot be there.)
+    let is_new_name =
+        cfg!(target_os = "linux") && path != picked && picked.file_name() != path.file_name();
+    let is_asked = match is_open_project {
+        true => !is_new_name,
+        false => !asked.leaves(&path),
     };
-    if is_unasked
-        && path.exists()
-        && !path.is_dir()
-        && !is_open_project
-        && !dialogs.confirm_replace(&name)
-    {
+    if !is_asked && !dialogs.confirm_replace(&name) {
         return FileOutcome::Cancelled;
     }
     if is_bae_project_dir(&path) && !is_open_project {
@@ -2285,6 +2283,40 @@ mod tests {
             assert_eq!(d.asked_replace.pop().as_deref(), Some("Old.bae"), "{named}");
             assert!(d.asked_replace.is_empty() && is_bae_project_dir(&old));
         }
+    }
+
+    /// Another name in the open project's own folder was to be a new project. That cannot be
+    /// there, and the one that is open is not given up for it without a question.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_new_name_in_the_projects_own_folder_is_asked_about() {
+        let dir = tempfile::tempdir().unwrap();
+        let old = dir.path().join("Old.bae");
+        let mut doc = Document::new(None);
+        edit(&mut doc, "/Before");
+        doc.save_as_folder(&old).unwrap();
+        edit(&mut doc, "/After");
+        let kept = |name: &str| {
+            let mut kept = Document::new(None);
+            kept.open(&old).unwrap();
+            has(&kept, name)
+        };
+        let mut d = Script {
+            confirms: true,
+            ..Default::default()
+        };
+        for named in ["Old.bae/New version", "Old.bae/sublayers/New.bae"] {
+            d.save.push_back(Some(dir.path().join(named)));
+            d.replace.push_back(false);
+            let outcome = cmd(&mut doc, &mut d, ids::SAVE_AS);
+            assert_eq!(outcome, FileOutcome::Cancelled, "{named}");
+            assert_eq!(d.asked_replace.pop().as_deref(), Some("Old.bae"), "{named}");
+            assert!(kept("/Before") && !kept("/After") && doc.is_dirty());
+        }
+        // The same name there is what a dialog gives that went into the folder by itself.
+        d.save.push_back(Some(old.join("Old.bae")));
+        assert_eq!(cmd(&mut doc, &mut d, ids::SAVE_AS), FileOutcome::Saved);
+        assert!(d.asked_replace.is_empty() && kept("/After"));
     }
 
     /// The question comes when the save dialog has just closed: a second Return that was meant for
