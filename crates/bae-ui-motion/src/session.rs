@@ -1399,10 +1399,9 @@ impl SharedSession {
                 output.device_lost()
             };
             // (Without any device there is nothing to try every two seconds.)
-            s.is_playing()
-                && s.output
-                    .as_ref()
-                    .map_or(!s.output_devices.outputs.is_empty(), lost)
+            let devices = &s.output_devices;
+            let some = !devices.outputs.is_empty() || devices.away;
+            s.is_playing() && s.output.as_ref().map_or(some, lost)
         };
         if gone {
             self.retry_audio();
@@ -2847,7 +2846,11 @@ impl Session {
             return;
         }
         self.playback_stats.drawn = None;
-        if pb.holding && pb.requested.elapsed() < PREROLL_MAX {
+        // The device may have slept: the first sounds would be lost.
+        let waking = pb.ordinal == 0
+            && pb.sound.is_some()
+            && self.output.as_ref().is_some_and(|output| output.waking());
+        if waking || pb.holding && pb.requested.elapsed() < PREROLL_MAX {
             pb.started = now;
             return;
         }

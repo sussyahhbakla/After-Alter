@@ -98,6 +98,11 @@ impl MediaSource for StillSource {
         let path = &self.info.path;
         let video = self.video();
         let (width, height, format, data) = match self.codec {
+            #[cfg(target_os = "linux")]
+            StillCodec::Photo(photo) => {
+                crate::linux_heif::decoded(path).ok_or_else(|| photo.error())?
+            }
+            #[cfg(not(target_os = "linux"))]
             StillCodec::Photo(photo) => {
                 let (picture, _) = crate::small::photo(path, false).ok_or_else(|| photo.error())?;
                 let [w, h] = picture.size;

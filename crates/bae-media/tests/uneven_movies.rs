@@ -2,7 +2,7 @@
 //! to the frame it is nearest to, a frame with none shows the one before, one with several the last
 //! of them, whichever way the decoder got there. Each picture says which one it is
 //! (`fixtures/generate_uneven.py`).
-#![cfg(any(windows, target_os = "macos"))]
+#![cfg(any(windows, target_os = "macos", feature = "movie-tests"))]
 
 use bae_media::{
     CpuFrame, FrameRate, FrameRequest, MediaError, MediaFormats, MediaSource, OpenOptions,

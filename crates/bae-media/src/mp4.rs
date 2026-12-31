@@ -342,6 +342,13 @@ pub(crate) fn video_range(moov: &[u8]) -> Option<(i64, i64)> {
     Some((ticks(start)?, ticks(duration.checked_sub(start)?)?))
 }
 
+/// How many units a second of the picture's times has.
+#[cfg(target_os = "linux")]
+pub(crate) fn video_timescale(moov: &[u8]) -> Option<u32> {
+    // (`mdhd` has it where `mvhd` does.)
+    mvhd_timescale(find_path(video_track(moov)?, &[b"mdia", b"mdhd"])?)
+}
+
 /// The samples of a track of a movie in fragments, whose header has the length of the first
 /// fragment alone, or none.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -529,7 +536,7 @@ pub(crate) fn video_sample_sizes(moov: &[u8]) -> Option<Vec<u32>> {
 }
 
 /// The same of any track (`stsz`).
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 fn sample_sizes(trak: &[u8]) -> Option<Vec<u32>> {
     let stsz = find_path(trak, &[b"mdia", b"minf", b"stbl", b"stsz"])?;
     // Version and flags, one size for all samples (or 0), the count, then
@@ -832,7 +839,6 @@ fn sample_table(stbl: &[u8]) -> Option<impl Iterator<Item = TableSample> + '_> {
 /// Decode and presentation time of a video sample, in Media Foundation's
 /// 100 ns units from the first frame shown (as [`video_range`]'s start).
 #[cfg(any(windows, target_os = "linux", test))]
-#[cfg_attr(target_os = "linux", allow(dead_code))]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct SampleTime {
     pub decode: i64,
@@ -946,9 +952,46 @@ impl Edited {
 /// The samples of the first video track in decode order. `None` for
 /// fragmented movies, edit lists that are not a plain offset
 /// ([`media_start`]) and inconsistent tables.
-#[cfg(any(windows, target_os = "linux", test))]
+#[cfg(any(windows, test))]
 pub(crate) fn video_samples(moov: &[u8]) -> Option<impl Iterator<Item = SampleTime> + '_> {
     samples(moov, video_track(moov)?)
+}
+
+/// A picture that a movie shows.
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Picture {
+    pub time: SampleTime,
+    /// Which frame it is, counted from the first one.
+    pub frame: i64,
+    /// Of the compressed picture.
+    pub bytes: u32,
+}
+
+/// The pictures a movie shows at `rate`, in this order: without those its edits cut away. `None`
+/// as from [`samples`].
+#[cfg(target_os = "linux")]
+pub(crate) fn pictures(moov: &[u8], rate: crate::FrameRate) -> Option<Vec<Picture>> {
+    let track = video_track(moov)?;
+    let end = match first_edit(track) {
+        Some(_) => video_range(moov)?.1,
+        None => i64::MAX,
+    };
+    let mut shown: Vec<_> = samples(moov, track)?.zip(sample_sizes(track)?).collect();
+    shown.retain(|(time, _)| (0..end).contains(&time.presentation));
+    shown.sort_by_key(|(time, _)| time.presentation);
+    // (Without edits the first one comes as late as the others are reordered.)
+    let first = shown.first()?.0.presentation;
+    let picture = |(time, bytes): (SampleTime, u32)| {
+        let units = i128::from(time.presentation - first) * i128::from(rate.num);
+        let frame = 10_000_000 * i128::from(rate.den);
+        Picture {
+            time,
+            frame: ((units + frame / 2) / frame) as i64,
+            bytes,
+        }
+    };
+    Some(shown.into_iter().map(picture).collect())
 }
 
 #[cfg(any(windows, target_os = "linux", test))]
