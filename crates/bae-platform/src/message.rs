@@ -22,7 +22,7 @@ pub fn say(title: &str, text: &str) {
         return;
     }
     let set = |name: &&str| std::env::var_os(name).is_some_and(|value| !value.is_empty());
-    if !["WAYLAND_DISPLAY", "DISPLAY"].iter().any(|name| set(name)) {
+    if !["WAYLAND_DISPLAY", "DISPLAY"].iter().any(set) {
         return;
     }
     let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();

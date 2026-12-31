@@ -47,7 +47,7 @@ fn files_from_outside_are_taken_for_what_they_are() {
     };
 
     let mut h = gui();
-    let dirs = bae_platform::AppDirs::under_root(&tmp.path().join("home"));
+    let dirs = bae_platform::AppDirs::under_root(tmp.path().join("home"));
     let source = bae_market::Source::bae();
     let market = bae_ui_market::Service::start(&dirs, source, None, |_| {});
     h.state_mut().app.insert_resource(market.clone());
