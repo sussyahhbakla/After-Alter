@@ -12,6 +12,10 @@ Windows. Without --symbols the script downloads it with `gh` into
 folder (e.g. --symbols target/release, which holds bae.dSYM or bae.pdb next
 to the binary).
 
+Linux: --symbols is the file `...debug` that was written beside the package
+when it was made (cargo xtask dist, tools/linux/package.sh), or its folder.
+Take the one of the same version: `build:` has to be the commit it was made of.
+
 Needs llvm-symbolizer (Homebrew `llvm`, or any LLVM install); on macOS the
 Xcode command-line tools' `atos` works for macOS reports too.
 """
@@ -46,6 +50,8 @@ def parse(report: str):
                 ("macos", "x86_64"): "x86_64-apple-darwin",
                 ("windows", "x86_64"): "x86_64-pc-windows-msvc",
                 ("windows", "aarch64"): "aarch64-pc-windows-msvc",
+                ("linux", "x86_64"): "x86_64-unknown-linux-gnu",
+                ("linux", "aarch64"): "aarch64-unknown-linux-gnu",
             }.get((os_name, arch))
         elif line.startswith("frames"):
             in_frames = True
@@ -89,6 +95,11 @@ def debug_file(symbols: Path, target: str) -> Path:
         found = sorted(symbols.rglob("bae.dSYM/Contents/Resources/DWARF/bae"))
         if not found:
             sys.exit(f"no bae.dSYM under {symbols}")
+        return found[0]
+    if "linux" in target:
+        found = [symbols] if symbols.is_file() else sorted(symbols.glob("*.debug"))
+        if len(found) != 1:
+            sys.exit(f"{symbols} has {len(found)} files .debug in place of one: pass --symbols FILE")
         return found[0]
     found = sorted(symbols.rglob("bae.exe"))
     if not found or not found[0].with_name("bae.pdb").exists():
@@ -145,7 +156,8 @@ def main():
     sys.stdout.reconfigure(errors="replace")
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("report", type=Path)
-    ap.add_argument("--symbols", type=Path, help="folder with bae.dSYM, or bae.exe and bae.pdb")
+    ap.add_argument("--symbols", type=Path,
+                    help="folder with bae.dSYM, or bae.exe and bae.pdb; Linux: the file .debug")
     args = ap.parse_args()
     build, target, frames = parse(args.report.read_text(errors="replace"))
     if not frames:
@@ -154,6 +166,8 @@ def main():
         sys.exit("cannot tell the platform from the report's `os:` line")
     if args.symbols:
         symbols = args.symbols
+    elif "linux" in target:
+        sys.exit(f"pass --symbols FILE: the .debug file made with the package of {build or '?'}")
     elif build:
         symbols = download(build, target)
     else:

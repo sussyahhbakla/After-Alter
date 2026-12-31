@@ -489,7 +489,13 @@ fn package_linux(
     let name = format!("{BUNDLE_NAME}-{version}-{}-linux", target.arch());
     let stage = dist.join(&name);
     recreate_dir(&stage)?;
-    copy_file(app_binary, &stage.join(APP_BIN))?;
+    let symbols = dist.join(format!("{name}.debug"));
+    let _ = fs::remove_file(&symbols); // (an earlier build's)
+    if strip(app_binary, &stage.join(APP_BIN), Some(&symbols))? {
+        println!("{} names what a crash report lists", symbols.display());
+    } else {
+        println!("note: crash reports of this build cannot be read: it has no symbols");
+    }
     for doc in ["LICENSE", "README.md"] {
         copy_file(&ws.workspace_root.join(doc), &stage.join(doc))?;
     }
@@ -517,6 +523,39 @@ fn package_linux(
             .arg(&name),
     )?;
     Ok((stage, archive))
+}
+
+/// Copies the Linux program `from` to `to` without its symbols. What names the frames of its crash
+/// reports goes into `symbols` (`tools/crash/symbolize.py`). `false` for a program that has none.
+pub(crate) fn strip(from: &Path, to: &Path, symbols: Option<&Path>) -> Result<bool> {
+    let program = fs::read(from).with_context(|| format!("failed to read {}", from.display()))?;
+    if !has_symbols(&program) {
+        copy_file(from, to)?;
+        return Ok(false);
+    }
+    let objcopy =
+        |option: &str, to: &Path| util::run(Command::new("objcopy").arg(option).arg(from).arg(to));
+    if let Some(symbols) = symbols {
+        objcopy("--only-keep-debug", symbols)?;
+    }
+    objcopy("--strip-all", to)?;
+    Ok(true)
+}
+
+/// Whether the ELF program has the names of its functions in it: a section `.symtab`.
+fn has_symbols(elf: &[u8]) -> bool {
+    let number = |at: usize, bytes: usize| {
+        let bytes = elf.get(at..at + bytes)?.iter().rev();
+        Some(bytes.fold(0, |n, byte| n << 8 | usize::from(*byte)))
+    };
+    let sections = || {
+        let (table, size) = (number(0x28, 8)?, number(0x3a, 2)?);
+        let (count, names) = (number(0x3c, 2)?, number(0x3e, 2)?);
+        let names = number(table + names * size + 0x18, 8)?;
+        let name = |section| elf.get(names + number(table + section * size, 4)?..);
+        Some((0..count).any(|s| name(s).is_some_and(|n| n.starts_with(b".symtab\0"))))
+    };
+    elf.starts_with(b"\x7fELF\x02\x01") && sections().unwrap_or(false)
 }
 
 #[cfg(unix)]
@@ -1407,6 +1446,31 @@ mod tests {
                 "shaders/fxc/v1/test.dxbc",
             ]
         );
+    }
+
+    /// The names stay out of the package, and in the file beside it.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn a_linux_program_is_split_from_its_symbols() {
+        let tmp = scratch_dir("strip");
+        let program = std::env::current_exe().unwrap();
+        let (bae, symbols) = (tmp.join("bae"), tmp.join("bae.debug"));
+        assert!(strip(&program, &bae, Some(&symbols)).unwrap());
+        let read = |path: &Path| fs::read(path).unwrap();
+        assert!(!has_symbols(&read(&bae)) && has_symbols(&read(&symbols)));
+        assert!(read(&bae).len() < read(&program).len());
+        let runs = Command::new(&bae).arg("--list").output().unwrap();
+        assert!(runs.status.success());
+        // One that has none, and what is no program.
+        fs::remove_file(&symbols).unwrap();
+        let script = tmp.join("script");
+        fs::write(&script, "#!/bin/sh\n").unwrap();
+        for program in [&bae, &script] {
+            let copy = tmp.join("copy");
+            assert!(!strip(program, &copy, Some(&symbols)).unwrap());
+            assert!(read(&copy) == read(program) && !symbols.exists());
+        }
+        fs::remove_dir_all(&tmp).unwrap();
     }
 
     #[test]
