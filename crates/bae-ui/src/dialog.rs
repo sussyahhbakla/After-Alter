@@ -1911,6 +1911,8 @@ pub struct Alert {
     pub title: String,
     pub message: String,
     pub buttons: Vec<AlertButton>,
+    /// [`Self::read_first`].
+    pub read_first: bool,
 }
 
 impl Alert {
@@ -1921,6 +1923,7 @@ impl Alert {
             title: "BAE".to_owned(),
             message: message.into(),
             buttons,
+            read_first: false,
         }
     }
 
@@ -1931,6 +1934,13 @@ impl Alert {
             message,
             vec![AlertButton::new(tr("OK")).default().cancel()],
         )
+    }
+
+    /// Keys answer it once somebody can have read it. For one that comes when another dialog has
+    /// just closed: a key that was meant for that one is pressed twice, or still held.
+    pub fn read_first(mut self, read_first: bool) -> Self {
+        self.read_first = read_first;
+        self
     }
 
     /// The buttons left to right on this platform.
@@ -1952,6 +1962,21 @@ impl Alert {
     fn focused(&self, ctx: &egui::Context, id: Id) -> Option<usize> {
         let focused = ctx.memory(|m| m.focused())?;
         (0..self.buttons.len()).find(|n| id.with(n) == focused)
+    }
+
+    /// Drops the keys that were meant for what was there before the alert.
+    fn drop_late_keys(&self, ctx: &egui::Context, id: Id) {
+        let now = ctx.input(|i| i.time);
+        let since = ctx.data_mut(|d| *d.get_temp_mut_or(id, now));
+        let is_unread = now - since < ALERT_UNREAD;
+        if self.read_first {
+            ctx.input_mut(|i| {
+                i.events.retain(|event| {
+                    let is_late = |repeat| is_unread || repeat;
+                    !matches!(event, egui::Event::Key { pressed: true, repeat, .. } if is_late(*repeat))
+                });
+            });
+        }
     }
 
     /// Tab, Shift+Tab and the arrows go from button to button. (Left to egui, they went through
@@ -2024,6 +2049,8 @@ const ALERT_MIN: f32 = 280.0;
 const ALERT_MAX: f32 = 440.0;
 const ALERT_PAD: f32 = 32.0;
 const ALERT_BUTTON_GAP: f32 = 10.0;
+/// For so many seconds nobody can have read an alert ([`Alert::read_first`]).
+const ALERT_UNREAD: f64 = 1.0;
 const ALERT_RULE: Color32 = Color32::from_rgb(0x4a, 0x4a, 0x4a);
 pub(crate) const ALERT_RING: Color32 = Color32::from_rgb(0x37, 0x8e, 0xf0);
 
@@ -2039,6 +2066,7 @@ fn alert_label(b: &AlertButton) -> String {
 /// Draws `alert` (modal, centred over the window); the index of the button
 /// chosen, by click or key, when one was.
 pub fn alert(ctx: &egui::Context, id: Id, alert: &Alert) -> Option<usize> {
+    alert.drop_late_keys(ctx, id);
     alert.move_ring(ctx, id);
     block_background(ctx, id);
     let mut chosen = alert.pressed(ctx, id);
@@ -2161,6 +2189,7 @@ pub fn alert(ctx: &egui::Context, id: Id, alert: &Alert) -> Option<usize> {
     }
     if chosen.is_some() {
         // The next alert may be under the same id.
+        ctx.data_mut(|d| d.remove::<f64>(id));
         if let Some(n) = alert.focused(ctx, id) {
             ctx.memory_mut(|m| m.surrender_focus(id.with(n)));
         }
@@ -2397,6 +2426,39 @@ mod alert_tests {
                     assert_eq!(frames.ringed(&alert), "Save");
                 }
                 assert!(!frames.behind, "{answer:?} went behind the question");
+            }
+        }
+    }
+
+    /// The save dialog has just closed. A second Return, or the one that is still held, was meant
+    /// for that: it does not answer a question that nobody has read.
+    #[test]
+    fn a_key_that_was_meant_for_the_dialog_before_answers_nothing() {
+        use egui::{Key, Modifiers};
+        let press = |k| key(k, Modifiers::NONE);
+        let release = |k| egui::Event::Key {
+            key: k,
+            physical_key: None,
+            pressed: false,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        for (k, button) in [(Key::Enter, 0), (Key::D, 1), (Key::Escape, 2)] {
+            // One that comes by itself is answered at once.
+            let alert = save_alert();
+            let mut frames = Frames::new(&alert);
+            assert_eq!(frames.press(&alert, 0.1, press(k)), Some(button));
+            let alert = save_alert().read_first(true);
+            let mut frames = Frames::new(&alert);
+            for _twice in 0..2 {
+                assert_eq!(frames.press(&alert, 0.3, press(k)), None, "{k:?}");
+                for _ in 0..100 {
+                    assert_eq!(frames.press(&alert, 0.04, press(k)), None, "held {k:?}");
+                }
+                assert_eq!(frames.press(&alert, 0.1, release(k)), None);
+                assert_eq!(frames.press(&alert, 0.1, press(k)), Some(button), "{k:?}");
+                // (The next question may be the answer to this one.)
+                frames.press(&alert, 0.0, release(k));
             }
         }
     }

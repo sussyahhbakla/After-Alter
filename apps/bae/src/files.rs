@@ -243,6 +243,8 @@ pub struct Asking<'a> {
     pickers: &'a mut dyn FileDialogs,
     replay: std::collections::VecDeque<Answer>,
     answered: Vec<Answer>,
+    /// A file dialog was open in this run: what it asks or says comes right after that one.
+    had_a_dialog: bool,
     asked: Option<Question>,
     errors: Vec<String>,
 }
@@ -259,6 +261,7 @@ impl<'a> Asking<'a> {
             pickers,
             replay: replay.into(),
             answered: Vec::new(),
+            had_a_dialog: false,
             asked: None,
             errors: Vec::new(),
         }
@@ -294,6 +297,7 @@ impl<'a> Asking<'a> {
             Some(Answer::Picked(path)) => path,
             _ => {
                 self.replay.clear();
+                self.had_a_dialog = true;
                 show(&mut *self.pickers)
             }
         };
@@ -309,7 +313,8 @@ impl<'a> Asking<'a> {
             .errors
             .iter()
             .map(|message| {
-                crate::ui::PendingAlert::new(Alert::ok(AlertKind::Error, message.as_str()))
+                let alert = Alert::ok(AlertKind::Error, message.as_str());
+                crate::ui::PendingAlert::new(alert.read_first(self.had_a_dialog))
             })
             .collect();
         let Some(question) = self.asked else {
@@ -332,7 +337,7 @@ impl<'a> Asking<'a> {
                     tr("“{}” already exists. Do you want to replace it?").replace("{}", name),
                     tr("The existing project is replaced. This cannot be undone.")
                 ),
-                vec![AlertButton::new(tr("Replace")).key('R').default(), cancel()],
+                vec![AlertButton::new(tr("Replace")).key('R'), cancel().default()],
                 vec![Some(Answer::Replace), None],
             ),
             Question::Revert => (
@@ -391,10 +396,9 @@ impl<'a> Asking<'a> {
                 Some(again)
             })
             .collect();
-        out.push(crate::ui::PendingAlert {
-            alert: Alert::new(AlertKind::Warning, message, buttons),
-            then,
-        });
+        let alert = Alert::new(AlertKind::Warning, message, buttons);
+        let alert = alert.read_first(self.had_a_dialog);
+        out.push(crate::ui::PendingAlert { alert, then });
         out
     }
 }
@@ -420,6 +424,7 @@ impl FileDialogs for Asking<'_> {
             Some(Answer::Picked(path)) => path.map(|p| (p, false)),
             _ => {
                 self.replay.clear();
+                self.had_a_dialog = true;
                 self.pickers.pick_save_as(name, dir)
             }
         };
@@ -2182,6 +2187,35 @@ mod tests {
             assert_eq!(d.asked_replace.pop().as_deref(), Some("Old.bae"), "{named}");
             assert!(d.asked_replace.is_empty() && is_bae_project_dir(&old));
         }
+    }
+
+    /// The question comes when the save dialog has just closed: a second Return that was meant for
+    /// that one gives nobody's project up, nor does it close a box before anybody has read it.
+    #[test]
+    fn a_return_for_the_save_dialog_answers_no_question() {
+        let dir = tempfile::tempdir().unwrap();
+        Document::new(None)
+            .save_as(&dir.path().join("Three.bae"))
+            .unwrap();
+        let mut doc = Document::new(None);
+        edit(&mut doc, "/Mine");
+        let mut d = Script::default();
+        let mut asked = |inv: &Invocation, picks: Option<&str>| {
+            d.save.extend(picks.map(|name| Some(dir.path().join(name))));
+            let (_, mut alerts) = ask(&mut doc, &mut d, inv);
+            assert_eq!(alerts.len(), 1);
+            alerts.remove(0)
+        };
+        let save_as = Invocation::new(ids::SAVE_AS);
+        let replace = asked(&save_as, Some("Three"));
+        let default = replace.alert.buttons.iter().position(|b| b.default);
+        assert_eq!(replace.then[default.unwrap()], None, "it is Cancel");
+        assert!(replace.alert.read_first);
+        let failed = asked(&save_as, Some("no such folder/Four"));
+        assert!(failed.alert.read_first && failed.then == [None]);
+        // Closing the project shows no dialog before it asks.
+        let close = asked(&Invocation::new(ids::CLOSE_PROJECT), None);
+        assert!(!close.alert.read_first);
     }
 
     /// `Film.BAE` is saved as `Film.bae`: another file on most Linux disks.
