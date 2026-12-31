@@ -452,6 +452,7 @@ const NOT_IN_PARTS: &[&str] = &[
     "ADBE Block Dissolve",
     "ADBE Box Blur",
     "ADBE Box Blur2",
+    "ADBE CameraShakeDeblur",
     "ADBE Drop Shadow",
     "ADBE Echo",
     "ADBE Fast Blur",
