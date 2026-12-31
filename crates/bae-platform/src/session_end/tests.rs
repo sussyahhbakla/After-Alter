@@ -114,12 +114,11 @@ impl Program {
         assert_eq!(told, Err(RecvTimeoutError::Timeout));
     }
 
-    /// It ends by itself.
+    /// It ends by itself. (The thread that tells is over then.)
     fn leaves(self) {
-        let thread = self.session.thread.clone();
         drop(self.session);
-        let thread = thread.lock().unwrap().take().unwrap();
-        thread.join().unwrap();
+        let told = self.told.recv_timeout(Duration::from_secs(20));
+        assert_eq!(told, Err(RecvTimeoutError::Disconnected));
     }
 }
 
@@ -334,7 +333,7 @@ mod desktop {
 
     /// The function of this name in either library.
     macro_rules! function {
-        ($name:literal, fn($($type:ty),*) $(-> $back:ty)?) => {{
+        ($name:literal, fn($($type:ty),* $(,)?) $(-> $back:ty)?) => {{
             let all = [library(c"libSM.so.6"), library(c"libICE.so.6")];
             let found = all.map(|one| libc::dlsym(one, $name.as_ptr()));
             let found = found.into_iter().find(|found| !found.is_null());
