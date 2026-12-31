@@ -258,7 +258,7 @@ pub(crate) fn name_field(
     }
     let r = ui
         .add(
-            TextEdit::singleline(name)
+            TextEdit::singleline(&mut bae_ui::Characters(name))
                 .id(id)
                 .desired_width(width)
                 .text_color(color::TEXT_STRONG),

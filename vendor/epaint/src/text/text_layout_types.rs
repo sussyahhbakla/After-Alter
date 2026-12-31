@@ -874,6 +874,9 @@ pub struct RowVisuals {
     ///
     /// The glyph vertices comes after backgrounds (if any), but before any underlines and strikethrough.
     pub glyph_vertex_range: Range<usize>,
+
+    /// BAE: the first of the four vertices of each glyph that is a picture (`text::pictures`).
+    pub pictures: Vec<u32>,
 }
 
 impl Default for RowVisuals {
@@ -883,6 +886,7 @@ impl Default for RowVisuals {
             mesh_bounds: Rect::NOTHING,
             glyph_index_start: 0,
             glyph_vertex_range: 0..0,
+            pictures: Vec::new(),
         }
     }
 }
@@ -968,7 +972,8 @@ impl Row {
     /// Returns something in the range `[0, char_count_excluding_newline()]`.
     pub fn char_at(&self, desired_x: f32) -> CharIndex {
         for (i, glyph) in self.glyphs.iter().enumerate() {
-            if desired_x < glyph.logical_rect().center().x {
+            // BAE: what has no width belongs to the character before it.
+            if glyph.advance_width > 0.0 && desired_x < glyph.logical_rect().center().x {
                 return CharIndex(i);
             }
         }
@@ -1332,7 +1337,8 @@ impl Galley {
             Default::default()
         } else {
             CCursor {
-                index: cursor.index - 1,
+                // BAE: one to the reader.
+                index: super::characters::before(self.text(), cursor.index),
                 prefer_next_row: true, // default to this when navigating. It is more often useful to put cursor at the beginning of a row than at the end.
             }
         }
@@ -1340,7 +1346,8 @@ impl Galley {
 
     pub fn cursor_right_one_character(&self, cursor: &CCursor) -> CCursor {
         CCursor {
-            index: (cursor.index + 1).min(self.end().index),
+            // BAE: one to the reader.
+            index: super::characters::after(self.text(), cursor.index).min(self.end().index),
             prefer_next_row: true, // default to this when navigating. It is more often useful to put cursor at the beginning of a row than at the end.
         }
     }

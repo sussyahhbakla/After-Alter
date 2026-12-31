@@ -781,7 +781,7 @@ pub fn tall(ui: &mut Ui) {
 }
 
 /// A text field [`CONTROL_H`] high and `width` wide.
-pub fn text_edit(text: &mut String, width: f32) -> egui::TextEdit<'_> {
+pub fn text_edit(text: &mut dyn egui::TextBuffer, width: f32) -> egui::TextEdit<'_> {
     egui::TextEdit::singleline(text)
         .desired_width(width)
         .margin(vec2(8.0, 5.0))
@@ -800,7 +800,7 @@ pub fn name_field(
     focused: &mut bool,
 ) -> egui::Response {
     let r = ui
-        .add(text_edit(name, width).id(id))
+        .add(text_edit(&mut crate::Characters(name), width).id(id))
         .labeled(egui::WidgetType::TextEdit, label);
     if !*focused {
         r.request_focus();

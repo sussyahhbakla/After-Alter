@@ -91,7 +91,7 @@ pub(super) fn warning(pending: &mut Vec<String>) -> Option<Dialog> {
     }
     let missing: Vec<_> = std::mem::take(pending)
         .into_iter()
-        .filter(|name| catalog.lookup(name).is_none())
+        .filter(|name| catalog.lookup(name).is_none() && !crate::fonts_used::nobody_lacks(name))
         .collect();
     #[cfg(target_os = "linux")]
     let missing = worth_a_box(missing);
@@ -148,5 +148,21 @@ mod tests {
         assert_eq!(said[0], arial);
         assert!(said[1].starts_with("NoSuchFont-Bold"), "{said:?}");
         assert!(worth_a_box(Vec::new()).is_empty());
+    }
+
+    /// Every system has its own font for emoji, and After Effects one that is on no computer: any other
+    /// one does for them.
+    #[test]
+    fn emoji_open_no_box() {
+        let emoji = [bae_text::EMOJI, "SegoeUIEmoji", "AppleColorEmoji"];
+        for font in emoji {
+            let missing = worth_a_box(vec![font.to_owned()]);
+            if with_stand_in(font).0 == font {
+                // (There is no font for emoji here.)
+                assert_eq!(missing, [font]);
+            } else {
+                assert!(missing.is_empty(), "{missing:?}");
+            }
+        }
     }
 }
