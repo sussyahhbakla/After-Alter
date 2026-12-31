@@ -2809,12 +2809,20 @@ impl Session {
         output.set_loop(repeat);
         let device = sound::Device {
             ready: output.ready(),
+            later: output.later(),
             heard: Duration::from_secs_f64(output.elapsed().as_seconds().max(0.)),
         };
         match sound.step(clock, now, device) {
             sound::Step::Run => {}
             sound::Step::Play => output.release(),
-            sound::Step::Clock(at) => pb.started = now.checked_sub(at).unwrap_or(now),
+            sound::Step::Clock(at) => {
+                pb.started = now.checked_sub(at).unwrap_or(now);
+                if at.is_zero() {
+                    // (It waits for the sound: that is no slow preview.)
+                    let stats = &mut self.playback_stats;
+                    (stats.sample, stats.frames) = (Some(now), 0);
+                }
+            }
             sound::Step::Cue(due) => match pb.position(due, repeat) {
                 Some(at) => output.cue(at, pb.range, repeat),
                 None => {
@@ -2853,6 +2861,7 @@ impl Session {
             && self.output.as_ref().is_some_and(|output| output.waking());
         if waking || pb.holding && pb.requested.elapsed() < PREROLL_MAX {
             pb.started = now;
+            self.playback_stats.sample = Some(now);
             return;
         }
         pb.unseen += 1;

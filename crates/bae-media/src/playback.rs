@@ -61,9 +61,18 @@ struct Monitor {
     audible: AtomicBool,
     /// How often the device has asked for sound: all the time, also where it gets silence.
     asks: AtomicU64,
+    /// When that is heard which it is given next, by the clock of [`Sink::pull`].
+    next: AtomicU64,
 }
 
 impl Monitor {
+    /// The device was given `frames`, the first of which is heard at `nanos`.
+    fn given(&self, nanos: u64, frames: usize, rate: u32) {
+        let length = frames as u64 * 1_000_000_000 / u64::from(rate.max(1));
+        self.next
+            .store(nanos.saturating_add(length), Ordering::Relaxed);
+    }
+
     /// There is sound to play, or to get ready for that.
     #[cfg(target_os = "linux")]
     fn plays(&self) -> bool {
@@ -519,6 +528,12 @@ impl AudioOutput {
     pub fn elapsed(&self) -> Time {
         sample_to_time(self.heard() as i64, self.rate)
     }
+    /// How long sound that is played now is on its way to the ear: through the device's buffer,
+    /// and through the air to a headset or a loudspeaker in the network.
+    pub fn later(&self) -> Duration {
+        let next = self.monitor.next.load(Ordering::Relaxed);
+        Duration::from_nanos(next.saturating_sub(self.stream.now()))
+    }
     /// The negotiated device sample rate, in Hz.
     pub fn sample_rate(&self) -> u32 {
         self.rate
@@ -664,7 +679,10 @@ fn stream<T: SizedSample + FromSample<f32>>(
     device.build_output_stream(
         config,
         move |data: &mut [T], info| {
-            sink.pull(data, channels, info.timestamp().playback.as_nanos() as u64)
+            let nanos = info.timestamp().playback.as_nanos() as u64;
+            sink.pull(data, channels, nanos);
+            let frames = data.len() / channels.max(1);
+            sink.monitor.given(nanos, frames, config.sample_rate);
         },
         move |error| {
             tracing::warn!(%error, "Audio device callback");
