@@ -101,7 +101,7 @@ pub fn listen(mut told: impl FnMut(Signal) + Send + 'static) -> io::Result<()> {
 type Handler = extern "C" fn(c_int, *mut libc::siginfo_t, *mut c_void);
 
 /// No memory, no lock: whatever thread this is, it may have been in the middle of either.
-extern "C" fn heard(number: c_int, about: *mut libc::siginfo_t, _: *mut c_void) {
+extern "C" fn heard(number: c_int, about: *mut libc::siginfo_t, context: *mut c_void) {
     // SAFETY: what the system says about the signal, and functions that may be called here.
     unsafe {
         let error = *libc::__errno_location();
@@ -109,9 +109,10 @@ extern "C" fn heard(number: c_int, about: *mut libc::siginfo_t, _: *mut c_void) 
             libc::SI_USER | libc::SI_QUEUE | libc::SI_TKILL => (*about).si_pid(),
             _ => 0,
         };
-        // (`abort` after a crash, which was reported already: it ends the process once this
-        // returns.)
-        if number != libc::SIGABRT || from != libc::getpid() {
+        if number == libc::SIGABRT && from == libc::getpid() {
+            // (`abort`, which ends the process once this returns.)
+            super::faults::crashed(number, about, context);
+        } else {
             let said = [number, from];
             libc::write(HEARD.load(Ordering::Acquire), said.as_ptr().cast(), 8);
         }
