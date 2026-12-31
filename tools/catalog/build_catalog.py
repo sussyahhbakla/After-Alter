@@ -106,6 +106,27 @@ def param(match, d, names, blob):
     return p
 
 
+def parameters(defs, units):
+    """The parameters described by the chunks of a `parT` list."""
+    params, i = [], 0
+    while i < len(defs):
+        if defs[i][0] != "tdmn":
+            i += 1
+            continue
+        mn, group = text(defs[i][1]), {}
+        i += 1
+        while i < len(defs) and defs[i][0] != "tdmn":
+            group.setdefault(defs[i][0], defs[i][1])
+            i += 1
+        if mn.endswith("-0000") or mn == "ADBE Effect Built In Params" or "pard" not in group:
+            continue
+        p = param(mn, group["pard"], text(group["pdnm"]) if "pdnm" in group else None, group.get("aRbp"))
+        if units.get(mn):
+            p["unit"] = units[mn]
+        params.append(p)
+    return params
+
+
 def main():
     aep, guide, out = map(pathlib.Path, sys.argv[1:4])
     src = aep / "src/py_aep/data"
@@ -120,23 +141,7 @@ def main():
     effects = []
     for match, name in names.items():
         root = chunks((src / "effects" / (match.replace("/", "_") + ".sspc")).read_bytes())[0][1]
-        defs = next(k[1] for k in root if k[0] == "parT")
-        params, i = [], 0
-        while i < len(defs):
-            if defs[i][0] != "tdmn":
-                i += 1
-                continue
-            mn, group = text(defs[i][1]), {}
-            i += 1
-            while i < len(defs) and defs[i][0] != "tdmn":
-                group.setdefault(defs[i][0], defs[i][1])
-                i += 1
-            if mn.endswith("-0000") or mn == "ADBE Effect Built In Params" or "pard" not in group:
-                continue
-            p = param(mn, group["pard"], text(group["pdnm"]) if "pdnm" in group else None, group.get("aRbp"))
-            if units.get(mn):
-                p["unit"] = units[mn]
-            params.append(p)
+        params = parameters(next(k[1] for k in root if k[0] == "parT"), units)
         # Effects left without a category are controller rigs used by presets; they never appear in the menu.
         category = CATEGORY_FIXES.get(match) or cats.get(match, "").lstrip("\\_")
         if match.startswith("ADBE OCIO "):
@@ -152,4 +157,5 @@ def main():
     print("  " + ", ".join(m for m in missing if not m.startswith(("ADBE CM ", "ADBE DE "))))
 
 
-main()
+if __name__ == "__main__":
+    main()
