@@ -19,7 +19,8 @@
  *                           (as Linux does for AMD and Intel). Default: as the maker's driver
  *   PRETEND_LOSE=file       once the file is there every device is lost; the file goes away, and
  *                           devices made after that work, PRETEND_LOST_FOR seconds later (0): until
- *                           then the driver is busy with the card and makes none
+ *                           then the driver is busy with the card and makes none (of twins, the
+ *                           other one works)
  *   PRETEND_LOG=1           each block of memory asked for, on the error output, and each device made
  *                           and destroyed: a lost one that stays keeps its memory
  *   PRETEND_PROGRAMS        with NVIDIA's cards: which programs have how much of it, as process:MiB,
@@ -385,7 +386,8 @@ static void VKAPI_CALL give_back(VkDevice d, VkDeviceMemory m, const VkAllocatio
 /* ---- losing it ---- */
 
 static time_t lost_at;
-static struct { VkDevice device; int lost; } made[64];
+static int away[8]; /* the cards that were lost then */
+static struct { VkDevice device; int card, lost; } made[64];
 static struct { VkQueue queue; VkDevice device; } queues[64];
 
 /* (With the lock.) */
@@ -399,7 +401,7 @@ static void say_devices(const char *what) {
 }
 
 static VkResult VKAPI_CALL create(VkPhysicalDevice p, const VkDeviceCreateInfo *info, const VkAllocationCallbacks *c, VkDevice *out) {
-  if (lost_at && time(NULL) - lost_at < (time_t)number("PRETEND_LOST_FOR", 0)) return VK_ERROR_INITIALIZATION_FAILED;
+  if (away[number_of(p)] && time(NULL) - lost_at < (time_t)number("PRETEND_LOST_FOR", 0)) return VK_ERROR_INITIALIZATION_FAILED;
   VkDeviceCreateInfo behind = *info;
   const char **names = calloc(info->enabledExtensionCount + 1, sizeof *names);
   if (!names) return VK_ERROR_OUT_OF_HOST_MEMORY;
@@ -417,6 +419,7 @@ static VkResult VKAPI_CALL create(VkPhysicalDevice p, const VkDeviceCreateInfo *
   for (int i = 0; result == VK_SUCCESS && i < 64; i++)
     if (!made[i].device) {
       made[i].device = *out;
+      made[i].card = number_of(p);
       made[i].lost = 0;
       break;
     }
@@ -458,8 +461,9 @@ static int lost(VkDevice d) {
   int count = 0, answer = 0;
   pthread_mutex_lock(&lock);
   int now = !unlink(file); /* who takes it away loses them all */
+  if (now) memset(away, 0, sizeof away);
   for (int i = 0; i < 64; i++) {
-    if (now && made[i].device && !made[i].lost) gone[count++] = made[i].device;
+    if (now && made[i].device && !made[i].lost) gone[count++] = made[i].device, away[made[i].card] = 1;
     if (made[i].device == d) answer = made[i].lost || now;
   }
   pthread_mutex_unlock(&lock);
