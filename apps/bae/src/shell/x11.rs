@@ -5,6 +5,8 @@
 use std::cell::Cell;
 use std::io;
 use std::os::fd::AsRawFd as _;
+use std::os::unix::ffi::OsStrExt as _;
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
@@ -35,6 +37,7 @@ const EXTENSIONS: [&str; 3] = ["RANDR", "XInputExtension", "XKEYBOARD"];
 
 x11rb::atom_manager! {
     Atoms: AtomsCookie {
+        _KDE_NET_WM_COLOR_SCHEME,
         _MOTIF_WM_HINTS,
         _NET_FRAME_EXTENTS,
         _NET_RESTACK_WINDOW,
@@ -236,6 +239,23 @@ pub(super) fn maximize(window: &Window) {
             atoms._NET_WM_STATE_MAXIMIZED_VERT,
         ];
         server.set_state(window, &both)
+    });
+}
+
+/// Has KDE draw the title bar of `window` in the colours of the file `scheme`, without one in the
+/// desktop's own.
+pub(super) fn color_title(window: &Window, scheme: Option<&Path>) {
+    let Some(window) = number(window) else { return };
+    ask(|server| {
+        let (connection, property) = (&server.connection, server.atoms._KDE_NET_WM_COLOR_SCHEME);
+        let told = match scheme.map(|file| file.as_os_str().as_bytes()) {
+            Some(file) => {
+                let (replace, text) = (PropMode::REPLACE, AtomEnum::STRING);
+                connection.change_property8(replace, window, property, text, file)?
+            }
+            None => connection.delete_property(window, property)?,
+        };
+        told.check()
     });
 }
 

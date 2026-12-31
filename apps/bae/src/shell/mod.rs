@@ -62,6 +62,8 @@ mod save_guard;
 mod script_bindings;
 mod seen;
 pub(crate) mod system_color;
+#[cfg(target_os = "linux")]
+mod title_bar;
 mod upkeep;
 #[cfg(windows)]
 mod win_close;
@@ -1373,6 +1375,8 @@ impl Shell {
         #[cfg(target_os = "linux")]
         {
             x11::set_icon(&window);
+            title_bar::read();
+            title_bar::dress(&window);
             // winit asks for it before there is a window to be seen, when nobody listens.
             if self.window_state.maximized {
                 x11::maximize(&window);
@@ -4880,11 +4884,18 @@ impl Shell {
         };
         self.native_menus
             .extend(bae_ui::native_menu::take_requests(&view.egui_ctx));
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(target_os = "macos")]
         {
             menu::sync_title_theme(&view.window);
             for window in self.floats.borrow().windows() {
                 menu::sync_title_theme(window);
+            }
+        }
+        #[cfg(target_os = "linux")]
+        if title_bar::changed() {
+            title_bar::dress(&view.window);
+            for window in self.floats.borrow().windows() {
+                title_bar::dress(window);
             }
         }
         if let Some(menu) = &mut self.menu {
@@ -6053,9 +6064,12 @@ impl ApplicationHandler<UserEvent> for Shell {
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         if matches!(event, WindowEvent::Focused(true)) {
-            pointer_size::read();
             #[cfg(target_os = "linux")]
-            self.floats.borrow_mut().keyboard_came();
+            {
+                title_bar::read();
+                self.floats.borrow_mut().keyboard_came();
+            }
+            pointer_size::read();
         }
         if let WindowEvent::Focused(front) = event
             && let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>()
