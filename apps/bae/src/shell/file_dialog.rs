@@ -20,6 +20,7 @@ use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use winit::event::{ElementState, Ime, WindowEvent};
@@ -556,23 +557,40 @@ fn folder_of(chosen: &Path, wanted: Wanted) -> PathBuf {
     }
 }
 
-/// The first of `folders` that is there, or what is left of it.
+/// The first of `folders` that is there, or what is left of it. (All are looked for at once: one
+/// on a disk that does not answer takes the time of no other.)
 fn one_there(folders: Vec<PathBuf>) -> Option<PathBuf> {
-    let look = move || folders.iter().find_map(|f| there(f, Path::is_dir));
-    within(LOOKS_WITHIN, look).flatten()
+    let looks = folders.into_iter();
+    let looks = looks.map(|folder| answer_of(move || there(&folder, Path::is_dir)));
+    first_told(looks.collect())
+}
+
+fn first_told(looks: Vec<Receiver<Option<PathBuf>>>) -> Option<PathBuf> {
+    let began = Instant::now();
+    looks.into_iter().find_map(|told| {
+        let left = LOOKS_WITHIN.saturating_sub(began.elapsed());
+        told.recv_timeout(left).ok().flatten()
+    })
 }
 
 /// `folder`, or the next one above it that `is_one`, if it was deleted. Of a disk that is not there
 /// any more nothing is near: above it are only the folders of other disks.
 fn there(folder: &Path, is_one: impl Fn(&Path) -> bool) -> Option<PathBuf> {
-    let near = folder.ancestors().take(3).find(|folder| is_one(folder))?;
-    let disks = ["/", "/mnt", "/media", "/run/media"].map(Path::new);
-    let of_disks = |one: &Path| {
-        one.parent()
-            .is_some_and(|above| disks[2..].contains(&above))
-    };
-    let is_near = near == folder || !disks.contains(&near) && !of_disks(near);
-    is_near.then(|| near.to_owned())
+    let near = folder.ancestors().find(|folder| is_one(folder))?;
+    let everybodys = [
+        "/",
+        "/home",
+        "/mnt",
+        "/run",
+        "/run/user",
+        "/media",
+        "/run/media",
+    ];
+    // (Below these it is one of each user.)
+    let users = ["/run/user", "/media", "/run/media"].map(Path::new);
+    let is_near = !everybodys.map(Path::new).contains(&near)
+        && !near.parent().is_some_and(|above| users.contains(&above));
+    (near == folder || is_near).then(|| near.to_owned())
 }
 
 /// What `look` finds, if it does in time: a disk on another computer can take minutes to say that
@@ -581,12 +599,16 @@ fn within<T: Send + 'static>(
     time: Duration,
     look: impl FnOnce() -> T + Send + 'static,
 ) -> Option<T> {
+    answer_of(look).recv_timeout(time).ok()
+}
+
+/// Where to wait for what `look` finds, on a thread of its own.
+fn answer_of<T: Send + 'static>(look: impl FnOnce() -> T + Send + 'static) -> Receiver<T> {
     let (tell, told) = std::sync::mpsc::channel();
-    std::thread::Builder::new()
-        .name("bae-dialog-folder".into())
-        .spawn(move || tell.send(look()))
-        .ok()?;
-    told.recv_timeout(time).ok()
+    let thread = std::thread::Builder::new().name("bae-dialog-folder".into());
+    // (Where there is none nobody tells, and nobody waits.)
+    drop(thread.spawn(move || tell.send(look())));
+    told
 }
 
 /// The last folder of each [`FileDialog::kind`], and "": of any. A file, or nowhere.
@@ -1312,23 +1334,50 @@ mod tests {
         assert_eq!(find(&[1, wrapped, dialogs], &[dialogs]), Some(dialogs));
     }
 
+    /// A disk that does not answer takes the time of no other: the folder of the last dialog is
+    /// there when the one asked for is on a computer that is away.
+    #[test]
+    fn all_folders_are_looked_for_at_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let films = folder.path().to_owned();
+        let deep = films.join("a/b/c/d/e/f");
+        assert_eq!(one_there(vec![deep.clone()]), Some(films.clone()));
+        let (_silent, never) = std::sync::mpsc::channel();
+        let began = Instant::now();
+        let looks = vec![never, answer_of(move || Some(films))];
+        assert_eq!(first_told(looks).as_deref(), Some(folder.path()));
+        assert!(began.elapsed() < LOOKS_WITHIN * 3);
+        assert_eq!(first_told(Vec::new()), None);
+    }
+
     #[test]
     fn of_a_folder_that_is_gone_the_one_above_is_left_but_not_that_of_its_disk() {
         let there = |folder: &str, left: &str| {
             let near = there(Path::new(folder), |one| one == Path::new(left));
             near.map(|near| near.display().to_string())
         };
-        let films = "/home/me/Films/2026/One";
-        for left in [films, "/home/me/Films/2026", "/home/me/Films"] {
+        let films = "/home/me/Films/2026/One/Two";
+        for left in [
+            films,
+            "/home/me/Films/2026/One",
+            "/home/me/Films/2026",
+            "/home/me/Films",
+            "/home/me",
+        ] {
             assert_eq!(there(films, left).as_deref(), Some(left));
         }
-        assert_eq!(there(films, "/home/me"), None);
+        let films = "/run/media/me/Disk/Films/One";
+        assert!(there(films, "/run/media/me/Disk").is_some());
         for (gone, left) in [
             ("/run/media/me/Disk/Films", "/run/media/me"),
+            ("/run/media/me/Disk/Films/One", "/run/media/me"),
             ("/run/media/me/Disk", "/run/media"),
+            ("/run/media/me/Disk", "/run"),
+            ("/run/user/1000/gvfs/films", "/run/user/1000"),
             ("/media/me/Disk", "/media/me"),
             ("/mnt/disk/Films", "/mnt"),
-            ("/disk/Films", "/"),
+            ("/home/you/Films", "/home"),
+            ("/disk/Films/One/Two", "/"),
         ] {
             assert_eq!(there(gone, left), None, "{gone}");
             // Who was in that one itself comes back to it.
