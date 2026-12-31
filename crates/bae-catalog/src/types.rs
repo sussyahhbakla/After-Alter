@@ -71,6 +71,8 @@ pub enum Platform {
     /// Windows only (on macOS AE has it in the application menu: Exit, About,
     /// Preferences, Keyboard Shortcuts).
     Windows,
+    /// Linux only: what the system's own windows offer on the others.
+    Linux,
 }
 
 impl Platform {
@@ -79,6 +81,7 @@ impl Platform {
         match self {
             Platform::All => true,
             Platform::Windows => !cfg!(target_os = "macos"),
+            Platform::Linux => cfg!(target_os = "linux"),
         }
     }
 }

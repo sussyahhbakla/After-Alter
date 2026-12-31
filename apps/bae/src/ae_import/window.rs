@@ -66,12 +66,46 @@ struct Found {
     commands: Option<Vec<Command>>,
 }
 
+/// What a thread finds out comes here.
+pub(super) type Aside<T> = Arc<Mutex<Option<T>>>;
+
+/// `what`, on a thread of its own; `ctx` is drawn again then.
+pub(super) fn aside<T: Send + 'static>(
+    ctx: &egui::Context,
+    what: impl FnOnce() -> T + Send + 'static,
+) -> Option<Aside<T>> {
+    let told = Arc::new(Mutex::new(None));
+    let tell = told.clone();
+    let ctx = ctx.clone();
+    let thread = std::thread::Builder::new().name("bae-ae-import".into());
+    let started = thread.spawn(move || {
+        let found = what();
+        *tell.lock().unwrap_or_else(PoisonError::into_inner) = Some(found);
+        ctx.request_repaint();
+    });
+    match started {
+        Ok(_) => Some(told),
+        Err(error) => {
+            tracing::warn!("After Effects' settings are not read: {error}");
+            None
+        }
+    }
+}
+
+/// What came, once it is there.
+fn come<T>(told: &Option<Aside<T>>) -> Option<T> {
+    let told = told.as_ref()?;
+    told.lock().unwrap_or_else(PoisonError::into_inner).take()
+}
+
 pub struct Window {
     all: Vec<AfterEffects>,
     at: usize,
     found: Option<Found>,
     /// What is being read comes here.
-    reading: Option<Arc<Mutex<Option<Contents>>>>,
+    reading: Option<Aside<Contents>>,
+    /// More After Effects, from places that take their time.
+    looking: Option<Aside<Vec<AfterEffects>>>,
     shown: Kind,
     done: Option<Done>,
     /// What the last import was from, if it can be put back.
@@ -93,6 +127,7 @@ impl Window {
             at: 0,
             found: None,
             reading: None,
+            looking: None,
             shown: kind,
             done: None,
             last,
@@ -109,25 +144,19 @@ impl Window {
         let Some(ae) = self.all.get(self.at).cloned() else {
             return;
         };
-        let told = Arc::new(Mutex::new(None));
-        let tell = told.clone();
-        let ctx = self.repaint.clone();
-        let thread = std::thread::Builder::new().name("bae-ae-import".into());
-        let started = thread.spawn(move || {
-            let contents = contents(&ae);
-            *tell.lock().unwrap_or_else(PoisonError::into_inner) = Some(contents);
-            ctx.request_repaint();
-        });
-        match started {
-            Ok(_) => self.reading = Some(told),
-            Err(error) => tracing::warn!("After Effects' settings are not read: {error}"),
-        }
+        self.reading = aside(&self.repaint, move || contents(&ae));
+    }
+
+    /// Those that `find` finds come into the list, after the ones that are there.
+    #[cfg(target_os = "linux")]
+    pub fn look(&mut self, find: impl FnOnce() -> Vec<AfterEffects> + Send + 'static) {
+        self.looking = aside(&self.repaint, find);
     }
 
     /// Waits for what is being read (tests).
     #[cfg(test)]
     pub fn wait(&mut self) {
-        while self.reading.is_some() {
+        while self.reading.is_some() || self.looking.is_some() {
             self.take_read();
             std::thread::sleep(std::time::Duration::from_millis(1));
         }
@@ -135,11 +164,20 @@ impl Window {
 
     /// Takes what was read, once it is there.
     fn take_read(&mut self) {
-        let read = self.reading.as_ref();
-        let read = read.and_then(|r| r.lock().unwrap_or_else(PoisonError::into_inner).take());
-        if let Some(contents) = read {
+        if let Some(contents) = come(&self.reading) {
             self.reading = None;
             self.take(contents);
+        }
+        if let Some(more) = come(&self.looking) {
+            self.looking = None;
+            let first = self.all.is_empty();
+            // (The user may have chosen the same folder meanwhile.)
+            let new = more.into_iter().filter(|m| !self.all.contains(m));
+            let new: Vec<_> = new.collect();
+            self.all.extend(new);
+            if first {
+                self.read();
+            }
         }
     }
 
@@ -166,13 +204,17 @@ impl Window {
     /// After Effects in it.
     pub fn add_folder(&mut self, folder: &Path) -> bool {
         let mut found = ae_prefs::in_folder(folder);
-        found.retain(|f| {
-            self.all
-                .iter()
-                .all(|a| a.folder != f.folder || a.here != f.here)
-        });
+        let same = |a: &AfterEffects, f: &AfterEffects| a.folder == f.folder && a.here == f.here;
+        let first = found.first();
+        let listed = first.and_then(|f| self.all.iter().position(|a| same(a, f)));
+        found.retain(|f| self.all.iter().all(|a| !same(a, f)));
         if found.is_empty() {
-            return false;
+            // (It is in the list already, so that one is meant.)
+            if let Some(at) = listed.filter(|at| *at != self.at) {
+                self.at = at;
+                self.read();
+            }
+            return listed.is_some();
         }
         self.at = self.all.len();
         self.all.append(&mut found);
@@ -249,6 +291,8 @@ impl Window {
         workbench: &Workbench,
         store: &PrefsStore,
     ) -> Option<Answer> {
+        // (After a graphics card that was lost the window draws in another one.)
+        self.repaint = ctx.clone();
         self.take_read();
         let mine = store.current();
         if let Some(found) = &mut self.found {
@@ -404,7 +448,7 @@ impl Window {
             return;
         }
         let Some(found) = &self.found else {
-            if self.reading.is_some() {
+            if self.reading.is_some() || self.looking.is_some() {
                 ui.horizontal(|ui| {
                     ui.add_space(8.0);
                     ui.spinner();
@@ -606,21 +650,19 @@ impl Window {
             });
             return;
         }
-        if self.all.is_empty() {
+        if self.all.is_empty() && self.looking.is_none() {
             note(
                 ui,
                 tr(
                     "There are no settings of an After Effects on this computer. To take over those of another computer, copy this folder here and choose it:",
                 ),
             );
-            note(
-                ui,
-                if cfg!(windows) {
-                    r"C:\Users\…\AppData\Roaming\Adobe\After Effects"
-                } else {
-                    "~/Library/Preferences/Adobe/After Effects"
-                },
-            );
+            if cfg!(not(target_os = "macos")) {
+                note(ui, r"C:\Users\…\AppData\Roaming\Adobe\After Effects");
+            }
+            if cfg!(not(windows)) {
+                note(ui, "~/Library/Preferences/Adobe/After Effects");
+            }
             return;
         }
         let Some(found) = &mut self.found else {

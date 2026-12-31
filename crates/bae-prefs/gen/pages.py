@@ -31,18 +31,26 @@ EXTRA_ZH = {"Setup...": "设置..."}
 # BAE's own items (not in AE), first on their page: the UI language, switched
 # without a restart. The label names the setting in both languages so it can be
 # found whatever the current one is; languages are named in themselves. Then
-# whether floating panels are windows of the system (always so in AE).
+# whether floating panels are windows of the system (always so in AE), and on
+# Linux which of its two window systems the windows go through.
 BAE_ITEMS = {
     "appearance": (
         'Item::P(choice("appearance.language", "Language / 语言", '
         '&[Opt::new("system", "Follow System"), Opt::new("zh-CN", "简体中文"), Opt::new("en", "English")], '
         '"system", Style::Dropdown)), '
         'Item::P(b("appearance.floating_panels_are_windows", '
-        '"Floating Panels Are Separate Windows That Can Go to Another Screen (After Restart)", true))',
+        '"Floating Panels Are Separate Windows That Can Go to Another Screen (After Restart)", true)), '
+        'Item::Only(Os::WithoutAe, &Item::Row(&[Item::P(choice("appearance.window_system", "Window System:", '
+        '&[Opt::new("auto", "Automatic"), Opt::new("x11", "X11 (XWayland)"), Opt::new("wayland", "Wayland")], '
+        '"auto", Style::Dropdown).hint("Floating panels can be windows of their own only with X11")), '
+        'Item::Info("After a restart", "")]))',
         {
             "Language / 语言": "语言 / Language", "Follow System": "跟随系统", "简体中文": "简体中文", "English": "English",
             "Floating Panels Are Separate Windows That Can Go to Another Screen (After Restart)":
                 "浮动面板用单独的窗口，能拖到副屏（重启生效）",
+            "Window System:": "窗口系统:", "Automatic": "自动", "X11 (XWayland)": "X11 (XWayland)", "Wayland": "Wayland",
+            "Floating panels can be windows of their own only with X11": "只有用 X11 时，浮动面板才能是单独的窗口",
+            "After a restart": "重启生效",
         },
     ),
     # How much of the computer BAE takes (`bae_gpu::level`), and who has the graphics card's
@@ -244,14 +252,15 @@ BAE_GROUPS = {
         },
     ),
     "startup_repair": (
-        'Item::Only(Os::WithAe, &Item::Group("File Association", &['
+        'Item::Group("File Association", &['
         'Item::Info("Opens After Effects Projects (.aep):", "<AepDefaultApp>"), '
         'Item::Row(&[Item::Button("startup_repair.aep_set_bae", "Set to BAE"), '
-        'Item::Button("startup_repair.aep_restore_ae", "Restore to After Effects")]), '
+        'Item::Only(Os::WithAe, &Item::Button("startup_repair.aep_restore_ae", '
+        '"Restore to After Effects"))]), '
         'Item::Only(Os::Windows, &Item::Info("Windows requires changing default apps in the '
         'system settings.", "")), '
         'Item::Only(Os::Windows, &Item::Info("In the page that opens, click .aep and choose an '
-        'app.", ""))]))',
+        'app.", ""))])',
         {
             "File Association": "文件关联",
             "Opens After Effects Projects (.aep):": "打开 After Effects 项目 (.aep) 的应用:",
@@ -292,6 +301,10 @@ BEFORE = {
     ("appearance", "color_theme"): (
         'Item::P(text("appearance.skin", "Skin", "adobe"))',
         {"Skin": "皮肤"},
+    ),
+    ("audio", "audio_device_class"): (
+        'Item::Only(Os::WithoutAe, &Item::Info("Sound System:", "<SoundSystem>"))',
+        {"Sound System:": "音频系统:"},
     ),
 }
 
@@ -478,6 +491,9 @@ def item(page, c):
         raise SystemExit(f"unknown control type {t} ({page}.{cid})")
     if c.get("visibleOnWindows") is False:
         return f"Item::Only(Os::Mac, &Item::P({e}))"
+    # (The classes are those of Windows.)
+    if cid == "audio_device_class":
+        return f"Item::Only(Os::WithAe, &Item::P({e}))"
     return f"Item::P({e})"
 
 

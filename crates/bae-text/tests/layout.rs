@@ -4,6 +4,9 @@
 use bae_model::TextDocument;
 use bae_text::{CharKind, FontMatch, FontSystem, layout_text};
 
+#[path = "fonts/made.rs"]
+mod made;
+
 const LATIN: &[&str] = &[
     "ArialMT",
     "Helvetica",
@@ -498,6 +501,33 @@ fn vertical_columns_keep_punctuation_and_combined_digits_together() {
         "clockwise Latin"
     );
     assert!(l.bounds(false).unwrap().height() > 0.);
+}
+
+/// WenQuanYi Zen Hei says of most Chinese characters that they take no room in a column.
+#[test]
+fn a_column_goes_on_where_a_font_gives_its_characters_no_height() {
+    let mut fonts = FontSystem::without_system_fonts();
+    for (name, advance_down, wanted) in [
+        ("Flat", Some(0), [100., 200.]),
+        ("Low", Some(900), [90., 180.]),
+        ("Unsaid", None, [100., 200.]),
+    ] {
+        let font = made::Made {
+            family: name,
+            postscript_name: name,
+            weight: 400,
+            size: [1000, 700],
+            signs: "中日文",
+            advance_down,
+            ..Default::default()
+        };
+        fonts.register_font_data(font.file());
+        let mut doc = TextDocument::new("中日文", name, 100.);
+        doc.line_orientation = bae_model::LineOrientation::Vertical;
+        let layout = layout_text(&mut fonts, &doc);
+        let at = [1, 2].map(|i| layout.chars[i].origin.y);
+        assert_eq!(at, wanted, "{name}");
+    }
 }
 
 #[test]

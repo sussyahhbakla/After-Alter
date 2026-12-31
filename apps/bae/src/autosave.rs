@@ -62,6 +62,7 @@ use crate::ui::PendingAlert;
 
 pub mod left;
 pub mod own;
+pub use left::LeftBy;
 use left::{Left, LeftCopies};
 
 /// Folder of untitled projects' copies in the application's data folder.
@@ -105,9 +106,11 @@ pub enum Offer {
     /// The copy, made while the project's folder could not be written.
     Away(PathBuf),
     /// The copy, the last of a session that did not end normally.
-    Copy(PathBuf),
+    Copy(PathBuf, LeftBy),
     /// The project: it has the changes of such a session in its own folder.
-    Project(PathBuf),
+    Project(PathBuf, LeftBy),
+    /// The copy of the last session is on a disk that is not there: the user knows where it is.
+    NotThere(PathBuf),
 }
 
 /// Auto-save timer.
@@ -129,8 +132,9 @@ pub struct AutoSave {
     local: Option<(u64, PathBuf)>,
     /// Copies with changes no project has.
     left: LeftCopies,
-    /// What the copies of the open project are called while it has no file.
-    untitled_name: (u64, Arc<OnceLock<String>>),
+    /// What the copies of the open project are called while it has no file: where they go, and in
+    /// the application's folder while they cannot.
+    untitled_names: (u64, [Arc<OnceLock<String>>; 2]),
     /// Held as well by a thread that writes to a project's folder.
     writing: Arc<()>,
 }
@@ -154,7 +158,7 @@ impl AutoSave {
             away: None,
             local: None,
             left: LeftCopies::default(),
-            untitled_name: Default::default(),
+            untitled_names: Default::default(),
             writing: Arc::new(()),
         }
     }
@@ -175,7 +179,7 @@ impl AutoSave {
     pub fn noted_in(
         mut self,
         file: PathBuf,
-        crash: Option<PathBuf>,
+        crash: Option<Left>,
         ended_badly: Option<SystemTime>,
     ) -> Self {
         let older = self.untitled.as_deref().zip(ended_badly);
@@ -243,9 +247,8 @@ impl AutoSave {
     pub fn left_copy(&self, location: &Path, opened: bool) -> Option<Offer> {
         // (One that is edited together has the changes in its own folder.)
         let back = opened && crate::collab::is_team_project(location);
-        let left = self.left.of(location).filter(|_| !back);
-        let left = left.filter(|l| left::made(&l.copy).is_some());
-        left.map(|l| offer_of(&l.copy)).or_else(|| {
+        let left = self.left.of(location, |l| !back || self.is_here(l));
+        left.as_ref().map(offer_of).or_else(|| {
             let slots = Slots::local(self.untitled.as_deref()?, location, 1);
             let copies = slots.copies();
             let marked = copies.into_iter().rev().find(|copy| slots.is_marked(copy));
@@ -261,20 +264,47 @@ impl AutoSave {
 
     /// See [`AutoSave::looked_at_left`].
     pub fn newest_left(&self) -> Option<Offer> {
-        let left = self.left.newest()?;
-        let project = left.project.as_ref();
-        let project = project.filter(|p| crate::collab::is_team_project(p));
-        Some(match (offer_of(&left.copy), project) {
-            (Offer::Copy(_), Some(project)) => Offer::Project(project.clone()),
+        fn of_a_team(left: &Left) -> Option<&PathBuf> {
+            let project = left.project.as_ref();
+            project.filter(|p| crate::collab::is_team_project(p))
+        }
+        let newest = self.left.newest();
+        // (One of an earlier session would pass for what was done last. And a project that is edited
+        // together has the changes itself, once its disk is there.)
+        let is_old = |left: &Left| left.by == LeftBy::Earlier;
+        let away = self
+            .left
+            .newest_away()
+            .filter(|away| !is_old(away) && newest.is_none_or(is_old) && of_a_team(away).is_none());
+        if let Some(away) = away {
+            return Some(Offer::NotThere(away.copy.clone()));
+        }
+        let left = newest?;
+        Some(match (offer_of(left), of_a_team(left)) {
+            (Offer::Copy(_, by), Some(project)) if !self.is_here(left) => {
+                Offer::Project(project.clone(), by)
+            }
             (offer, _) => offer,
         })
+    }
+
+    /// Whether the copy is on this computer, in one of the application's folders. That of a project
+    /// with a file goes there if the project's own folder cannot be written, so that has not got the
+    /// changes either.
+    fn is_here(&self, left: &Left) -> bool {
+        (self.apps_folder()).is_some_and(|folder| left.copy.starts_with(folder))
+    }
+
+    /// Where the application's folders for copies are, this one's and that of a crash's.
+    fn apps_folder(&self) -> Option<&Path> {
+        self.untitled.as_deref()?.parent()
     }
 
     /// The user does not want to be asked again about what is at `path` (an
     /// [`Offer`]'s).
     pub fn forget(&mut self, path: &Path) {
         self.left.forget(path);
-        self.left.back(path);
+        self.left.back(path, None);
         self.unmark_own(path);
     }
 
@@ -288,7 +318,8 @@ impl AutoSave {
         }
         let shared = |at: &&Path| crate::collab::is_team_project(at);
         if let Some(at) = doc.kept_at().filter(shared) {
-            self.left.back(at);
+            let not_in = self.apps_folder().map(Path::to_owned);
+            self.left.back(at, not_in.as_deref());
         }
         None
     }
@@ -346,15 +377,26 @@ impl AutoSave {
         slots.kept = self.left.kept();
         let project = doc.kept_at().map(Path::to_owned);
         let mut old = None;
-        if project.is_none() {
-            if self.untitled_name.0 != doc.generation() {
-                self.untitled_name = (doc.generation(), Arc::default());
+        let local = match (&project, self.untitled.as_deref()) {
+            (Some(at), Some(dir)) => Some(Slots::local(dir, at, slots.max)),
+            (Some(_), None) => None,
+            (None, dir) => {
+                if self.untitled_names.0 != doc.generation() {
+                    self.untitled_names = (doc.generation(), Default::default());
+                }
+                let [name, name_here] = &self.untitled_names.1;
+                slots.name_apart(name.clone());
+                old = dir.map(Path::to_owned);
+                // (The user chose a folder for all copies.)
+                let elsewhere = slots.at_the_users.is_some();
+                dir.filter(|_| elsewhere).map(|dir| {
+                    let mut here = Slots::in_the_apps(dir, &doc.display_name(), slots.max);
+                    here.name_apart(name_here.clone());
+                    here.kept = slots.kept.clone();
+                    here
+                })
             }
-            slots.name_apart(self.untitled_name.1.clone());
-            old = self.untitled.clone();
-        }
-        let local = self.untitled.as_deref().zip(doc.kept_at());
-        let local = local.map(|(dir, at)| Slots::local(dir, at, slots.max));
+        };
         let job = Arc::new(doc.copy_job());
         let writing = self.writing.clone();
         let kept = self.left.kept();
@@ -418,6 +460,7 @@ impl AutoSave {
             Left {
                 project: of.project,
                 copy: written.copy.clone(),
+                by: LeftBy::Last,
             },
         );
         Ok(written.copy)
@@ -425,7 +468,7 @@ impl AutoSave {
 }
 
 /// Writes a copy to `slots`; where that fails or does not end, to `local`,
-/// marked. While the thread of an earlier copy still waits for `slots`
+/// marked if that is of a project with a file. While the thread of an earlier copy still waits for `slots`
 /// (`writing` has another holder than the timer and this one), it goes to
 /// `local` at once.
 fn write(
@@ -462,7 +505,9 @@ fn write(
     match local.write(&job.in_memory()) {
         Ok(copy) => {
             tracing::warn!("the auto-save copy goes to this computer: {error:#}");
-            if let Err(error) = std::fs::write(mark(&copy), b"") {
+            if local.local
+                && let Err(error) = std::fs::write(mark(&copy), b"")
+            {
                 tracing::warn!("{} cannot be marked: {error}", copy.display());
             }
             let why = match error.chain().count() {
@@ -495,11 +540,11 @@ fn older_version(dir: &Path, since: SystemTime) -> Option<PathBuf> {
 }
 
 /// See [`Offer`].
-fn offer_of(copy: &Path) -> Offer {
-    let copy = copy.to_owned();
+fn offer_of(left: &Left) -> Offer {
+    let copy = left.copy.clone();
     match mark(&copy).exists() {
         true => Offer::Away(copy),
-        false => Offer::Copy(copy),
+        false => Offer::Copy(copy, left.by),
     }
 }
 
@@ -569,6 +614,14 @@ pub(crate) const LEFT_COPY: &str = "Changes made while this project's folder cou
 pub(crate) const UNSAVED_COPY: &str = "BAE did not quit normally last time. Changes that were not saved are in a copy made {time}:\n\n{path}\n\nOpen the copy? It opens as a project that is not saved yet; no file is overwritten.";
 /// Asked at the start ([`Offer::Project`]).
 pub(crate) const UNSAVED_PROJECT: &str = "BAE did not quit normally last time, and “{name}” has changes that were not saved:\n\n{path}\n\nOpen the project to get them back?";
+/// The same two after a session that something else ended ([`LeftBy::Closed`]).
+pub(crate) const CLOSED_COPY: &str = "BAE was closed by the system before your changes were saved. They are in a copy made {time}:\n\n{path}\n\nOpen the copy? It opens as a project that is not saved yet; no file is overwritten.";
+pub(crate) const CLOSED_PROJECT: &str = "BAE was closed by the system before the changes to “{name}” were saved:\n\n{path}\n\nOpen the project to get them back?";
+/// And when they are not of the last session ([`LeftBy::Earlier`]).
+pub(crate) const EARLIER_COPY: &str = "Changes that were never saved are in a copy from an earlier session, made {time}:\n\n{path}\n\nOpen the copy? It opens as a project that is not saved yet; no file is overwritten.";
+pub(crate) const EARLIER_PROJECT: &str = "“{name}” has changes from an earlier session that were never saved:\n\n{path}\n\nOpen the project to get them back?";
+/// Said at the start ([`Offer::NotThere`]).
+pub(crate) const COPY_NOT_THERE: &str = "Changes that were not saved last time are in a copy on a disk or network drive that is not connected now:\n\n{path}\n\nConnect it, then open the project or start BAE again. BAE offers the copy then.";
 /// The button that ends the question for good ([`FORGET`]).
 pub(crate) const NOT_NEEDED: &str = "Not Needed";
 /// What it runs, with the `path` of the [`Offer`].
@@ -577,15 +630,43 @@ pub(crate) const FORGET: &str = "auto_save.forget_copy";
 pub(crate) const IN_USE: &str = "Auto-save destination already in use: {path}";
 
 impl Offer {
+    /// The copy, or the project.
+    pub fn path(&self) -> &Path {
+        match self {
+            Offer::Away(path)
+            | Offer::Copy(path, _)
+            | Offer::Project(path, _)
+            | Offer::NotThere(path) => path,
+        }
+    }
+
     /// The question for the user.
     pub fn alert(&self) -> PendingAlert {
         use crate::i18n::tr;
         let (text, path, open) = match self {
+            Offer::NotThere(path) => {
+                let text = tr(COPY_NOT_THERE).replace("{path}", &path.display().to_string());
+                return PendingAlert::new(Alert::ok(AlertKind::Warning, text));
+            }
             Offer::Away(path) => (LEFT_COPY, path, "Open Copy"),
-            Offer::Copy(path) => (UNSAVED_COPY, path, "Open Copy"),
-            Offer::Project(path) => (UNSAVED_PROJECT, path, "Open Project"),
+            Offer::Copy(path, by) => {
+                let text = match by {
+                    LeftBy::Last => UNSAVED_COPY,
+                    LeftBy::Closed => CLOSED_COPY,
+                    LeftBy::Earlier => EARLIER_COPY,
+                };
+                (text, path, "Open Copy")
+            }
+            Offer::Project(path, by) => {
+                let text = match by {
+                    LeftBy::Last => UNSAVED_PROJECT,
+                    LeftBy::Closed => CLOSED_PROJECT,
+                    LeftBy::Earlier => EARLIER_PROJECT,
+                };
+                (text, path, "Open Project")
+            }
         };
-        let made = left::made(path).filter(|_| matches!(self, Offer::Copy(_)));
+        let made = left::made(path).filter(|_| matches!(self, Offer::Copy(..)));
         let made = made.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
         let time = made.map(|t| bae_ui_collab::local_time(t.as_millis() as i64));
         let name = path.file_name().unwrap_or_default().to_string_lossy();
@@ -623,6 +704,9 @@ pub struct Slots {
     dir: PathBuf,
     name: CopyName,
     max: usize,
+    /// They go beside the project, or to a folder the user chose, and where that project is
+    /// (`None`: it has no file). `None`: to the application's folder.
+    at_the_users: Option<Option<PathBuf>>,
     /// On this computer instead of the project's folder ([`Slots::local`]).
     local: bool,
     /// Copies of earlier sessions the user is still to be asked about.
@@ -638,9 +722,10 @@ impl Slots {
         prefs: &Preferences,
         untitled: Option<&Path>,
     ) -> Option<Slots> {
-        let dir = folder(location, prefs).or_else(|| untitled.map(Path::to_owned))?;
+        let theirs = folder(location, prefs);
         Some(Slots {
-            dir,
+            at_the_users: theirs.is_some().then(|| location.map(Path::to_owned)),
+            dir: theirs.or_else(|| untitled.map(Path::to_owned))?,
             name: copy_name(location, name, prefs),
             max: prefs.int(keys::AUTO_SAVE_MAX_VERSIONS).max(1) as usize,
             local: false,
@@ -659,6 +744,19 @@ impl Slots {
         }));
     }
 
+    /// The copies in the application's folder `dir` of a project without a file, while the folder
+    /// the user chose cannot be written.
+    fn in_the_apps(dir: &Path, name: &str, max: usize) -> Slots {
+        Slots {
+            dir: dir.to_owned(),
+            name: copy_name(None, name, &Preferences::default()),
+            max,
+            at_the_users: None,
+            local: false,
+            kept: Vec::new(),
+        }
+    }
+
     /// The copies in the application's folder `dir` of the project at
     /// `location`, while its own folder cannot be written.
     fn local(dir: &Path, location: &Path, max: usize) -> Slots {
@@ -667,6 +765,7 @@ impl Slots {
             dir: dir.to_owned(),
             name: CopyName::new(Box::new(|| name)),
             max,
+            at_the_users: None,
             local: true,
             kept: Vec::new(),
         }
@@ -707,6 +806,11 @@ impl Slots {
     /// Writes a copy to a free name, then removes the oldest copies beyond
     /// the maximum.
     fn write(&self, job: &CopyJob) -> anyhow::Result<PathBuf> {
+        if let Some(project) = &self.at_the_users {
+            use anyhow::Context as _;
+            bae_host::copies::make_folder(&self.dir, project.as_deref())
+                .with_context(|| self.dir.display().to_string())?;
+        }
         // Left over from an earlier run (a lower maximum, or stopped before
         // it removed the oldest): down to `max`, so one name is free.
         self.prune(None);

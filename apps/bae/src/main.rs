@@ -20,6 +20,8 @@ mod agent_track;
 mod autosave;
 mod cep;
 mod collab;
+#[cfg(target_os = "linux")]
+mod computer_linux;
 mod document;
 mod emergency;
 mod expr_corpus;
@@ -49,6 +51,8 @@ mod sharing_read_only;
 #[cfg(test)]
 mod sharing_safety;
 mod shell;
+#[cfg(target_os = "linux")]
+mod sound_settings;
 mod startup;
 mod ui;
 #[cfg(test)]
@@ -63,7 +67,15 @@ use std::process::ExitCode;
 use bae_app::AppBuilder;
 use bae_host::file_error;
 
+/// (What is not saved can still be written when a library has crashed, and broken the heap.)
+#[cfg(target_os = "linux")]
+#[global_allocator]
+static HEAP: bae_platform::session_end::heap::Heap = bae_platform::session_end::heap::Heap;
+
 pub fn main() -> ExitCode {
+    bae_platform::set_package(env!("BAE_PACKAGE_VERSION"));
+    // (It is noted now: an update may take its place at any time.)
+    let _ = bae_platform::own_program::own_program();
     #[cfg(windows)]
     if let [flag, directory] = std::env::args_os().skip(1).collect::<Vec<_>>().as_slice()
         && flag == "--bake-fxc"
@@ -75,6 +87,14 @@ pub fn main() -> ExitCode {
     {
         return expr_corpus::run(std::path::Path::new(directory));
     }
+    // (For a BAE that is gone: `message::watch`.)
+    #[cfg(target_os = "linux")]
+    if let [flag, text] = std::env::args_os().skip(1).collect::<Vec<_>>().as_slice()
+        && flag == bae_platform::message::SAY
+    {
+        bae_platform::message::say(bae_platform::APP_NAME, &text.to_string_lossy());
+        return ExitCode::SUCCESS;
+    }
     // Older versions display the install step's error text verbatim.
     #[cfg(windows)]
     if std::env::args_os().nth(1).as_deref()
@@ -82,7 +102,9 @@ pub fn main() -> ExitCode {
     {
         i18n::init_from_env();
     }
-    if let Some(done) = bae_update::step_if_asked(&this_product()) {
+    if bae_platform::SELF_UPDATE
+        && let Some(done) = bae_update::step_if_asked(&this_product())
+    {
         return done;
     }
     if std::env::args_os()
@@ -100,6 +122,14 @@ pub fn main() -> ExitCode {
     };
     // Where footage is on this computer, which projects do not say.
     bae_model::asset::keep_in(&dirs.state.join("footage-places"));
+    #[cfg(target_os = "linux")]
+    {
+        // And where the disks, shares and home folders of a Windows or a Mac are here.
+        use bae_platform::mounts::{is_in_reach, remember_in, seen_from_here};
+        bae_model::asset::look_also(seen_from_here);
+        bae_model::asset::remember_in(&dirs.state.join("footage-folders.json"), is_in_reach);
+        remember_in(&dirs.state.join("shares.json"));
+    }
     bae_aex::register_camera_luts();
     let mut builder = AppBuilder::new();
     builder.insert_resource(dirs.clone());
@@ -206,8 +236,13 @@ fn assemble_modules(mut builder: AppBuilder) -> AppBuilder {
         .add_module(model_cli::ModelCliModule)
         .add_module(mcp_cli::McpCliModule)
         // `bae pack`: one self-contained .baez (bae-package).
-        .add_module(pack_cli::PackCliModule)
-        .add_module(bae_update::UpdateCliModule(this_product))
+        .add_module(pack_cli::PackCliModule);
+    if bae_platform::SELF_UPDATE {
+        builder.add_module(bae_update::UpdateCliModule(this_product));
+    }
+    #[cfg(target_os = "linux")]
+    builder.add_module(computer_linux::ReportCliModule);
+    builder
         .add_module(bae_render::RenderModule)
         // Built-in effects (07) in the effect registries renderers and the UI read.
         .add_module(bae_effects::EffectsModule)

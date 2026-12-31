@@ -405,6 +405,7 @@ mod tests {
             Path::new("a.mov"),
             &crate::ImageSequence {
                 ordered_paths: Vec::new(),
+                other_suffixes: Default::default(),
                 dir: PathBuf::new(),
                 prefix: String::new(),
                 suffix: String::new(),

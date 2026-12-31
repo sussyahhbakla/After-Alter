@@ -274,11 +274,11 @@ Conventions for every effect item in this part: "bpc" and "GPU" come from the do
 - **What it does:** Reduces motion blur caused by camera shake by borrowing detail from sharper neighbouring frames.
 - **Exact semantics:**
   - matchName `ADBE CameraShakeDeblur`; 32 bpc; GPU —; temporal (reads other frames of the layer).
-  - Parameters (Adobe help order): 1 Blur Duration (模糊持续时间) `ADBE CameraShakeDeblur-0001` (UNVERIFIED matchName), frames around the blurry frame searched for sharp frames; 2 Deblur Method (去模糊方法) popup `ADBE CameraShakeDeblur-0002`: 1 Standard (标准), 2 High Quality (slower) (高品质（更慢）) — optical-flow mapping quality; 3 Strength (强度) % default 100, range 100…200; 4 Shake Sensitivity (抖动敏感度), threshold for treating a frame as blurry (default and range UNVERIFIED).
+  - Parameters (from the property tree of AE 26.2, `docs/reference/ae/effects-26.2-mac.jsonl`): 1 Blur Duration (模糊持续时间) popup `ADBE CameraShakeDeblur-0001`: 1 5 Frames (5 帧, default), 2 7 Frames (7 帧), 3 9 Frames (9 帧) — how many frames around the blurry one are searched for sharp ones; 2 Deblur Method (去模糊方法) popup `ADBE CameraShakeDeblur-0002`: 1 Standard (标准, default), 2 High Quality (slower) (高品质（更慢）) — optical-flow mapping quality; 3 Strength (强度) `ADBE CameraShakeDeblur-0003` % default 100, range 0…200; 4 Shake Sensitivity (抖动敏感度) `ADBE CameraShakeDeblur-0004` % default 50, range 0…100, threshold for treating a frame as blurry. All four take keyframes and expressions.
   - Algorithm: detect blurry frames (Shake Sensitivity), warp sharper frames within Blur Duration onto them with optical flow, and blend in their detail scaled by Strength. Adobe recommends applying it after Warp Stabilizer (AE-FX-378).
 - **Priority:** P2
 - **Owner:** bae-effects (+ bae-render)
-- **Notes:** UNVERIFIED: introduced in AE CC 2017 (14.0). Source: https://helpx.adobe.com/after-effects/using/blur-sharpen-effects.html
+- **Notes:** UNVERIFIED: introduced in AE CC 2017 (14.0). Source: https://helpx.adobe.com/after-effects/using/blur-sharpen-effects.html. No picture of AE's to compare with: which frames AE repairs and how is UNVERIFIED; how BAE does it stands in `docs/workstreams/07-effects.md`.
 
 ### AE-FX-314 · CC Cross Blur (CC 交叉模糊)
 

@@ -1,19 +1,19 @@
-//! macOS movie trimming for packaging: keyframe index, GOP-aligned
+//! Movie trimming for packaging (macOS and Linux): keyframe index, GOP-aligned
 //! passthrough, exact re-encode. Output frame `i` must show source frame
 //! `first_frame + i` (bar code).
 
-#![cfg(target_vendor = "apple")]
+#![cfg(any(
+    target_vendor = "apple",
+    all(target_os = "linux", feature = "movie-tests")
+))]
 
 mod common;
 
-use bae_media::trim::Trimmer;
 use bae_media::{
     FrameRate, FrameRequest, MediaFormats, MediaSource, OpenOptions, Time, TimeRange, TrimMode,
-    TrimRequest,
+    TrimRequest, TrimResult,
 };
-use common::movie::{
-    Codec, Content, OPAQUE, descriptions, frame_of, write_movie, write_movie_with,
-};
+use common::movie::{Codec, Content, frame_of, write_movie, write_movie_with};
 
 const RATE: FrameRate = FrameRate::FPS_25;
 
@@ -21,6 +21,13 @@ fn open(path: &std::path::Path) -> Box<dyn MediaSource> {
     MediaFormats::builtin()
         .open(path, &OpenOptions::default())
         .unwrap()
+}
+
+fn trim(request: &TrimRequest) -> Result<TrimResult, bae_media::MediaError> {
+    let source = open(&request.source);
+    let trimmers = bae_media::builtin_trimmers();
+    let trimmer = trimmers.iter().find(|t| t.supports(source.info()));
+    trimmer.unwrap().trim(request)
 }
 
 fn request(
@@ -88,9 +95,7 @@ fn passthrough_copies_whole_gops() {
     let end = bae_media::trim::next_gop_start(&sync, 26).unwrap();
     assert!(first <= 13 && end > 26);
     let output = dir.path().join("clip.mov");
-    let result = bae_media::apple::AvTrimmer
-        .trim(&request(&source, &output, 13..27, TrimMode::Passthrough))
-        .unwrap();
+    let result = trim(&request(&source, &output, 13..27, TrimMode::Passthrough)).unwrap();
     assert!(result.passthrough);
     assert_eq!(
         (result.first_frame, result.frame_count),
@@ -117,9 +122,7 @@ fn reencode_is_frame_exact() {
     let source = dir.path().join("src.mov");
     write_movie(&source, Codec::H264 { gop: 10 }, 64, 16, RATE, 40);
     let output = dir.path().join("exact.mov");
-    let result = bae_media::apple::AvTrimmer
-        .trim(&request(&source, &output, 13..27, TrimMode::Reencode))
-        .unwrap();
+    let result = trim(&request(&source, &output, 13..27, TrimMode::Reencode)).unwrap();
     assert!(!result.passthrough);
     assert_eq!((result.first_frame, result.frame_count), (13, 14));
     assert_eq!(
@@ -135,23 +138,85 @@ fn intra_codecs_trim_exactly_without_reencoding() {
     let source = dir.path().join("intra.mov");
     write_movie(&source, Codec::ProRes422, 64, 16, RATE, 20);
     let output = dir.path().join("intra_clip.mov");
-    let result = bae_media::apple::AvTrimmer
-        .trim(&request(
-            &source,
-            &output,
-            5..9,
-            TrimMode::PreferPassthrough,
-        ))
-        .unwrap();
+    let mode = TrimMode::PreferPassthrough;
+    let result = trim(&request(&source, &output, 5..9, mode)).unwrap();
     assert!(result.passthrough);
     assert_eq!((result.first_frame, result.frame_count), (5, 4));
     check_offset(&output, 5, 4);
 }
 
+/// H.264 does not go into every file, and not every movie can be H.264: the clip gets a file and
+/// a codec that keep all of its pictures.
+#[cfg(target_os = "linux")]
+#[test]
+fn clips_of_all_kinds_of_movies_have_every_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let kinds: [(&str, &[&str], &str); 8] = [
+        ("old.avi", &["-c:v", "mpeg4", "-bf", "2"], "mp4 h264"),
+        ("old.wmv", &["-c:v", "wmv2"], "mp4 h264"),
+        ("old.mpg", &["-c:v", "mpeg2video", "-bf", "2"], "mp4 h264"),
+        ("old.ts", &["-c:v", "mpeg2video", "-bf", "2"], "mp4 h264"),
+        ("web.webm", &["-c:v", "libvpx", "-b:v", "1M"], "mp4 h264"),
+        // More than 8 bits, whole colour, an alpha channel.
+        (
+            "deep.mkv",
+            &["-c:v", "ffv1", "-pix_fmt", "yuv422p10le"],
+            "mov prores422hq",
+        ),
+        (
+            "screen.avi",
+            &["-c:v", "ffv1", "-pix_fmt", "bgr0"],
+            "mov prores4444",
+        ),
+        (
+            "alpha.mkv",
+            &["-c:v", "ffv1", "-pix_fmt", "bgra"],
+            "mov prores4444",
+        ),
+    ];
+    for (name, options, wanted) in kinds {
+        let mut told = vec!["-g", "12", "-q:v", "2"];
+        told.extend(options);
+        if !options.contains(&"-pix_fmt") {
+            told.extend(["-pix_fmt", "yuv420p"]);
+        }
+        let source = dir.path().join(name);
+        let codec = Codec::Told(told.leak());
+        write_movie(&source, codec, 64, 16, RATE, 60);
+        // (Four of the clips are called old.mp4: each has a folder, as in a package.)
+        let folder = dir.path().join(format!("clip of {name}"));
+        std::fs::create_dir(&folder).unwrap();
+        let output = folder.join(name);
+        let mode = TrimMode::PreferPassthrough;
+        let result = trim(&request(&source, &output, 13..37, mode)).unwrap();
+        let clip = &result.files[0];
+        let made = open(clip).info().video.clone().unwrap();
+        let kind = clip.extension().unwrap().to_str().unwrap();
+        assert_eq!(format!("{kind} {}", made.codec), wanted, "{name}");
+        assert_eq!((result.first_frame, result.frame_count), (13, 24), "{name}");
+        assert_eq!(made.frame_count, Some(24), "{name}");
+        let shown = |path: &std::path::Path, frame: i64| {
+            let frame = open(path).decode_cpu(&FrameRequest::new(frame)).unwrap();
+            i64::from(frame_of(64, |x| frame.pixel_f32(x, 8)))
+        };
+        // (An AVI that has pictures between others is late by one: it does not say when they are.)
+        let late = i64::from(name == "old.avi");
+        for i in [0, 1, 12, 22, 23] {
+            assert_eq!(shown(&source, 13 + i), 13 + i - late, "{name}, frame {i}");
+            assert_eq!(shown(clip, i), 13 + i - late, "clip of {name}, frame {i}");
+        }
+        let has_alpha = made.alpha.has_alpha();
+        assert_eq!(has_alpha, name == "alpha.mkv", "{name}");
+    }
+}
+
 /// A ProRes 4444 movie as Apple's encoder leaves it, opaque at first and then
 /// not: two descriptions of its pictures. The part has one.
+#[cfg(target_vendor = "apple")]
 #[test]
 fn a_part_of_a_movie_with_two_descriptions_has_one() {
+    use common::movie::{OPAQUE, descriptions};
+
     let dir = tempfile::tempdir().unwrap();
     let source = dir.path().join("two.mov");
     let changing = Content::Changing;
@@ -160,8 +225,7 @@ fn a_part_of_a_movie_with_two_descriptions_has_one() {
     let output = dir.path().join("part.mov");
     let first = i64::from(OPAQUE) - 2;
     let mode = TrimMode::PreferPassthrough;
-    let result =
-        bae_media::apple::AvTrimmer.trim(&request(&source, &output, first..first + 6, mode));
+    let result = trim(&request(&source, &output, first..first + 6, mode));
     assert!(result.unwrap().passthrough);
     assert_eq!(descriptions(&output), 1);
     let (mut whole, mut part) = (open(&source), open(&output));
@@ -209,14 +273,20 @@ fn reencode_keeps_the_source_colors() {
         Content::Textured,
     );
     let output = dir.path().join("exact.mov");
-    bae_media::apple::AvTrimmer
-        .trim(&request(&source, &output, 5..15, TrimMode::Reencode))
-        .unwrap();
+    trim(&request(&source, &output, 5..15, TrimMode::Reencode)).unwrap();
     let (mut src, mut clip) = (open(&source), open(&output));
     // The matrix itself: on this pale texture BT.709 read as BT.601 (or the
     // reverse) moves pixels by 0.5–1.4 / 255 on average, at most 2.8, less
     // than the noise of the encode, so the pixels cannot tell.
-    let matrix = clip.info().video.as_ref().unwrap().color.matrix;
+    let matrix = match cfg!(target_vendor = "apple") {
+        true => clip.info().video.as_ref().unwrap().color.matrix,
+        // (BAE's own ProRes decoder gives RGB: what the file says.)
+        false => {
+            let bytes = std::fs::read(&output).unwrap();
+            let at = bytes.windows(8).position(|w| w == b"colrnclc").unwrap();
+            bae_media::MatrixCoefficients::from_cicp(bytes[at + 13])
+        }
+    };
     assert_eq!(matrix, bae_media::MatrixCoefficients::Bt601);
     for i in 0_i64..10 {
         let a = src.decode_cpu(&FrameRequest::new(5 + i)).unwrap();
@@ -263,7 +333,7 @@ fn reencode_4k_throughput() {
         reencode_codec: None,
     };
     let started = std::time::Instant::now();
-    let result = bae_media::apple::AvTrimmer.trim(&request).unwrap();
+    let result = trim(&request).unwrap();
     let seconds = started.elapsed().as_secs_f64();
     println!(
         "4K exact trim: {} frames in {seconds:.2} s ({:.1} ms a frame)",

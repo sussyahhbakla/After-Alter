@@ -18,7 +18,7 @@ use egui::{
     epaint::CubicBezierShape, pos2, vec2,
 };
 
-use crate::recent::RecentProject;
+use crate::recent::Projects;
 
 /// AE Home's colors.
 const BG: Color32 = Color32::from_rgb(0x1e, 0x1e, 0x1e);
@@ -51,31 +51,26 @@ pub(super) struct Row {
     path: PathBuf,
     name: String,
     opened: u64,
-    /// Bytes of a packaged project (`.baez`); `None` for a project folder.
+    /// Bytes of a project in one file; `None` for a project folder, and as long as its disk does
+    /// not say.
     size: Option<u64>,
     kind: String,
 }
 
-/// The rows of `list`, with what the table shows read once.
-pub(super) fn rows(list: Vec<RecentProject>) -> Vec<Row> {
-    list.into_iter()
-        .map(|r| {
-            let file = std::fs::metadata(&r.path).ok().filter(|m| m.is_file());
-            Row {
-                name: r
-                    .path
-                    .file_name()
-                    .map_or_else(String::new, |n| n.to_string_lossy().into_owned()),
-                size: file.map(|m| m.len()),
-                kind: r
-                    .path
-                    .extension()
-                    .map_or_else(String::new, |e| e.to_string_lossy().to_uppercase()),
-                opened: r.opened,
-                path: r.path,
-            }
-        })
-        .collect()
+/// The rows of `projects`, with what is known of them by now.
+pub(super) fn rows(projects: &Projects) -> Vec<Row> {
+    let rows = projects.there().map(|(project, size)| {
+        let [name, kind] = [project.path.file_name(), project.path.extension()]
+            .map(|part| part.unwrap_or_default().to_string_lossy());
+        Row {
+            path: project.path.clone(),
+            name: name.into_owned(),
+            opened: project.opened,
+            size,
+            kind: kind.to_uppercase(),
+        }
+    });
+    rows.collect()
 }
 
 /// Draws Home over `area` (the window below its title bar); `now` is the

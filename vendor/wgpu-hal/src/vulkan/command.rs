@@ -73,7 +73,10 @@ impl super::CommandEncoder {
                     .layers(extent.depth_or_array_layers)
                     .attachments(attachment_views);
 
-                let raw = unsafe { self.device.raw.create_framebuffer(&vk_info, None).unwrap() };
+                // BAE: no `unwrap` here nor where a pass begins: it ends the program where a
+                // full card has no memory for it.
+                let raw = unsafe { self.device.raw.create_framebuffer(&vk_info, None) }
+                    .map_err(super::map_host_device_oom_err)?;
                 *e.insert(raw)
             }
         })
@@ -865,9 +868,9 @@ impl crate::CommandEncoder for super::CommandEncoder {
             max_depth: 1.0,
         }];
 
-        let raw_pass = self.device.make_render_pass(rp_key).unwrap();
+        let raw_pass = self.device.make_render_pass(rp_key)?;
         fb_key.raw_pass = raw_pass;
-        let raw_framebuffer = self.make_framebuffer(fb_key).unwrap();
+        let raw_framebuffer = self.make_framebuffer(fb_key)?;
 
         let vk_info = vk::RenderPassBeginInfo::default()
             .render_pass(raw_pass)

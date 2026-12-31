@@ -295,6 +295,41 @@ pub fn configure(ctx: &Context, distance_px: Option<f32>) {
     ctx.with_plugin::<Counter, _>(|c| c.distance_px = distance_px);
 }
 
+/// How long KDE waits for the second click of a double-click, in seconds, where that was changed
+/// (`DoubleClickInterval` in `kdeglobals`: the user's, then the system's).
+#[cfg(target_os = "linux")]
+pub fn kde_interval() -> Option<f64> {
+    use std::path::PathBuf;
+    let folder = |name| std::env::var_os(name).map(PathBuf::from);
+    let own = folder("XDG_CONFIG_HOME").filter(|own| own.is_absolute());
+    let own = own.or_else(|| Some(folder("HOME")?.join(".config")));
+    let mut places = own.into_iter().chain(["/etc/xdg".into()]);
+    places.find_map(|folder| {
+        let settings = std::fs::read_to_string(folder.join("kdeglobals")).ok()?;
+        interval_in(&settings)
+    })
+}
+
+/// [`kde_interval`] in the text of a `kdeglobals`. ("[$i]" says that others may not change it.)
+#[cfg(target_os = "linux")]
+fn interval_in(settings: &str) -> Option<f64> {
+    let mut group = "";
+    let mut interval = None;
+    for line in settings.lines().map(str::trim) {
+        if line.starts_with('[') {
+            group = line.trim_end_matches("[$i]");
+        } else if let Some((key, value)) = line.split_once('=')
+            && group == "[KDE]"
+            && key.trim_end().trim_end_matches("[$i]") == "DoubleClickInterval"
+        {
+            interval = value.trim_start().parse::<u32>().ok();
+        }
+    }
+    // (What KDE's settings offered. At nothing there would be no double-click.)
+    let interval = interval.filter(|ms| *ms > 0)?.clamp(100, 2000);
+    Some(f64::from(interval) / 1000.0)
+}
+
 /// From now on every pass of `ctx` gets one button event at most (see the
 /// module documentation). The window's shell turns it on; a test that sends a
 /// whole click in one pass and looks at that pass leaves it off.
@@ -583,6 +618,29 @@ mod tests {
                 ]
             );
         }
+    }
+
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn the_time_for_a_double_click_is_that_of_kdes_settings() {
+        let settings = "[General]\nDoubleClickInterval=100\n\n\
+                        [KDE]\nSingleClick=false\nDoubleClickInterval=700\nwidgetStyle=Breeze\n\n\
+                        [KDE][Another]\nDoubleClickInterval=200\n";
+        assert_eq!(interval_in(settings), Some(0.7));
+        let fixed = "[KDE][$i]\r\nDoubleClickInterval[$i] = 250\r\n";
+        assert_eq!(interval_in(fixed), Some(0.25));
+        for (value, seconds) in [
+            ("", None),
+            ("fast", None),
+            ("-300", None),
+            ("0", None),
+            ("1", Some(0.1)),
+            ("60000", Some(2.0)),
+        ] {
+            let settings = format!("[KDE]\nDoubleClickInterval={value}");
+            assert_eq!(interval_in(&settings), seconds, "{value}");
+        }
+        assert_eq!(interval_in("DoubleClickInterval=300\n[KDE]"), None);
     }
 
     #[test]

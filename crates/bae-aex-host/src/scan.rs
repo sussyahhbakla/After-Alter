@@ -82,7 +82,7 @@ pub fn ae_in_folder(folder: &Path) -> Option<PathBuf> {
     let itself = cfg!(windows) && folder.join("AfterFX.exe").is_file();
     match itself {
         true => Some(folder.to_owned()),
-        false => at("").is_there().then(|| folder.join(INNER)),
+        false => at("").is_there().then(|| at("").program()),
     }
 }
 
@@ -154,6 +154,9 @@ impl AfterEffects {
 
     /// What of its folder holds the program, its plug-ins and its presets.
     fn program(&self) -> PathBuf {
+        if let Some(windows) = self.windows_program() {
+            return windows;
+        }
         let inner = self.app.join(INNER);
         // (That is Windows' in Wine, or what installers of plug-ins made there for it.)
         #[cfg(target_os = "linux")]
@@ -163,6 +166,14 @@ impl AfterEffects {
         // (A copy may have them right in its folder.)
         let copied = cfg!(windows) && !inner.is_dir() && self.app.join(PROGRAM).is_file();
         if copied { self.app.clone() } else { inner }
+    }
+
+    /// The same on Linux, where that is Windows' After Effects: on a disk of Windows, or in a
+    /// Wine. What is in the folder says so, for Linux has none of its own.
+    fn windows_program(&self) -> Option<PathBuf> {
+        let inner = [self.app.join("Support Files"), self.app.clone()];
+        let mut inner = inner.into_iter().filter(|_| cfg!(target_os = "linux"));
+        inner.find(|inner| inner.join(PROGRAM).is_file())
     }
 
     /// Its own plug-ins, and those installed for it alone.
@@ -176,6 +187,9 @@ impl AfterEffects {
 
     /// Whether the program is there: an uninstalled one can leave its folder behind.
     fn is_there(&self) -> bool {
+        if self.windows_program().is_some() {
+            return true;
+        }
         if cfg!(windows) {
             return self.program().join(PROGRAM).is_file();
         }
@@ -227,7 +241,7 @@ pub fn camera_lut_folders(added: Vec<PathBuf>) -> impl Iterator<Item = PathBuf> 
 }
 
 fn camera_folder(ae: AfterEffects) -> Option<PathBuf> {
-    let inside = if cfg!(windows) {
+    let inside = if cfg!(windows) || ae.windows_program().is_some() {
         ae.program()
     } else {
         let mut name = ae.app.file_name()?.to_owned();
@@ -520,6 +534,21 @@ fn is_plugin(path: &Path) -> bool {
     }
 }
 
+/// The plug-ins in `folders`, for a BAE that has nothing to run them with: only their names are
+/// read. Without those that come with After Effects, for whose effects BAE has its own.
+#[cfg(target_os = "linux")]
+pub fn of_others(folders: &[PathBuf]) -> Vec<PathBuf> {
+    let mut all = Walked::default();
+    for folder in folders {
+        walk(folder, 0, &mut all);
+    }
+    let mut seen = std::collections::HashSet::new();
+    let theirs = |path: &PathBuf| with_adobes_own(path) || is_cineware(path);
+    (all.files.into_iter())
+        .filter(|path| !theirs(path) && seen.insert(path.clone()))
+        .collect()
+}
+
 /// Whether AE passes over a folder of that name, which is how users switch plug-ins off.
 /// (Tried with AE 26.2.1: `(off)` and `~off` are; `off (1)`, `off)` and `¬off`, which its
 /// guide has too, are not.)
@@ -689,6 +718,8 @@ pub const NO_EFFECT: &str = "no PiPL";
 /// The reason a plug-in for other computers is not used: Windows' of 32 bits, or a Mac's of
 /// the other kind.
 pub const NO_CODE: &str = "it has no code for this computer";
+/// The reason none is used on Linux where BAE was built without the program that runs them.
+pub const RUNNER_GONE: &str = "BAE's program that runs plug-ins is not there";
 
 /// Whether the plug-in file is one of Cineware's (`Cineware_AE_Effect.aex`,
 /// next to its exporter and others), by its name.
@@ -977,6 +1008,38 @@ mod preset_tests {
 mod folder_tests {
     use super::*;
 
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn plug_ins_of_others_are_found_and_not_those_after_effects_comes_with() {
+        let root = tempfile::tempdir().unwrap();
+        let ae = "Adobe After Effects 2026/Support Files/Plug-ins";
+        let theirs = [
+            "Glow.aex",
+            "Vendor/Deep/WARP.AEX",
+            &format!("{ae}/Vendor/Fuse.aex"),
+        ];
+        let theirs = theirs.map(|file| root.path().join(file));
+        let others = [
+            "(Vendor)/Off.aex",
+            "~old/Off.aex",
+            "Vendor/readme.txt",
+            &format!("{ae}/Effects/Bilateral.aex"),
+            &format!("{ae}/MAXON CINEWARE AE/Cineware_AE_Effect.aex"),
+        ];
+        let others = others.map(|file| root.path().join(file));
+        for file in theirs.iter().chain(&others) {
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "").unwrap();
+        }
+        // (One folder in another, and one that is not there.)
+        let folders = ["", "Vendor", "none"].map(|folder| root.path().join(folder));
+        let mut found = of_others(&folders);
+        found.sort();
+        let mut theirs = theirs.to_vec();
+        theirs.sort();
+        assert_eq!(found, theirs);
+    }
+
     /// A plug-in file of this system, empty.
     fn put(path: PathBuf) -> PathBuf {
         if !cfg!(target_os = "macos") {
@@ -1172,6 +1235,54 @@ mod folder_tests {
             ("Format/MP4.aex", true),
         ] {
             assert_eq!(with_adobes_own(&plug_ins.join(file)), own, "{file}");
+        }
+    }
+
+    /// What was installed on another computer is known by what is in the folder: Windows' by its
+    /// program, that of a Mac by its application.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_after_effects_of_another_computer_is_known_by_what_is_in_it() {
+        let root = tempfile::tempdir().unwrap();
+        let put = |file: &str| {
+            let file = root.path().join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "").unwrap();
+        };
+        for file in [
+            "Windows/Support Files/AfterFX.exe",
+            "copied/AfterFX.exe",
+            "Adobe After Effects 2026/Adobe After Effects 2026.app/Contents/MacOS/After Effects",
+            "removed/Support Files/Presets/a.ffx",
+            "mine/Support Files/a.jsx",
+        ] {
+            put(file);
+        }
+        let known = |folder: &str| {
+            let found = ae_in_folder(&root.path().join(folder))?;
+            let inner = found.strip_prefix(root.path()).unwrap();
+            Some(inner.components().collect::<PathBuf>())
+        };
+        for (folder, inner) in [
+            ("Windows", "Windows/Support Files"),
+            ("Windows/Support Files", "Windows/Support Files"),
+            ("copied", "copied"),
+            ("Adobe After Effects 2026", "Adobe After Effects 2026"),
+        ] {
+            assert_eq!(known(folder).as_deref(), Some(Path::new(inner)), "{folder}");
+        }
+        for folder in ["removed", "mine", "none", ""] {
+            assert_eq!(known(folder), None, "{folder}");
+        }
+        let luts = |folder: &str| camera_folder(AfterEffects::at(root.path().join(folder)));
+        let mac = "Adobe After Effects 2026";
+        for (folder, inner) in [
+            ("Windows", "Windows/Support Files".to_owned()),
+            ("copied", "copied".to_owned()),
+            (mac, format!("{mac}/{mac}.app/Contents")),
+        ] {
+            let inner = root.path().join(inner).join("Lumetri/LUTs/Technical");
+            assert_eq!(luts(folder), Some(inner), "{folder}");
         }
     }
 

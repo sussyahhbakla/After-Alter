@@ -1698,6 +1698,9 @@ pub fn bindings() -> KeymapBindings {
     for panel in ["composition", "timeline"] {
         v.push(Binding::new("PadEnter", ids::OPEN_SOURCE).when(panel));
     }
+    // AE's Ctrl+Alt+T opens a terminal on KDE and other desktops, before BAE hears it.
+    #[cfg(target_os = "linux")]
+    v.push(Binding::new("Cmd+Alt+X", ids::TIME_REMAP));
     KeymapBindings::new(bae_ui::presets::AE_KEYMAP, v).for_workspace(crate::menus::WORKSPACE)
 }
 
@@ -2537,21 +2540,18 @@ const PROBLEM_REPORT: &str = "**BAE**: {version}
 
 ";
 
-/// Help ▸ … items that open a `docs/` page in the system browser.
-pub(crate) const HELP_DOC_PAGES: &[(&str, &str)] = &[
-    (ids::IN_APP_TUTORIALS, "user/in-app-tutorials.md"),
-    (ids::ONLINE_TUTORIALS, "user/online-tutorials.md"),
-    (ids::SCRIPTING_HELP, "plugins/scripting.md"),
-    (ids::EXPRESSION_REFERENCE, "user/expression-reference.md"),
-    (ids::EFFECT_REFERENCE, "user/effect-reference.md"),
-    (ids::ANIMATION_PRESETS_HELP, "user/animation-presets.md"),
-    (ids::ONLINE_USER_FORUMS, "user/forums.md"),
+/// Help ▸ … items that open a page in the system browser: of the English manual, and of `docs/`
+/// ([`bae_platform::links::help`]).
+#[rustfmt::skip]
+pub(crate) const HELP_PAGES: &[(&str, &str, &str)] = &[
+    (ids::IN_APP_TUTORIALS, "first-project", "user/in-app-tutorials.md"),
+    (ids::ONLINE_TUTORIALS, "tutorial-logo", "user/online-tutorials.md"),
+    (ids::SCRIPTING_HELP, "scripting", "plugins/scripting.md"),
+    (ids::EXPRESSION_REFERENCE, "expression-reference", "user/expression-reference.md"),
+    (ids::EFFECT_REFERENCE, "effect-reference", "user/effect-reference.md"),
+    (ids::ANIMATION_PRESETS_HELP, "animation-presets", "user/animation-presets.md"),
+    (ids::ONLINE_USER_FORUMS, "trouble", "user/forums.md"),
 ];
-
-fn open_docs_page(path: &str) {
-    let url = bae_platform::links::docs(path);
-    bae_platform::open(std::path::Path::new(&url));
-}
 
 /// Replace Selected Layers with Selected Project Item (and AE's Alt-drag of
 /// project items onto a layer): the first comp, footage or solid of `items`
@@ -3526,7 +3526,8 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
             cx.invoke(bae_ui::action::ids::KEYBOARD_SHORTCUTS);
             return true;
         }
-        ids::FEEDBACK => {
+        // (Elsewhere the program shows the report itself.)
+        ids::FEEDBACK if bae_platform::links::TAKES_REPORTS => {
             let report = problem_report(cx.resources);
             bae_platform::open(std::path::Path::new(&report));
             return true;
@@ -3538,8 +3539,9 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
         | ids::EFFECT_REFERENCE
         | ids::ANIMATION_PRESETS_HELP
         | ids::ONLINE_USER_FORUMS => {
-            if let Some((_, path)) = HELP_DOC_PAGES.iter().find(|(a, _)| *a == id) {
-                open_docs_page(path);
+            if let Some((_, manual, docs)) = HELP_PAGES.iter().find(|(a, ..)| *a == id) {
+                let lang = bae_ui::i18n::lang().tag();
+                bae_platform::open(&bae_platform::links::help(manual, docs, lang));
             }
             return true;
         }
@@ -3752,6 +3754,8 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
                 {
                     crate::import::import_paths(cx, &paths, None);
                 }
+            } else if inv.params.get("folder").is_some() {
+                crate::import::import_whole_folder(cx, session);
             } else {
                 crate::import::import_file(cx, session);
             }
@@ -3999,7 +4003,7 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
         _ => {}
     }
     let Some(info) = common::active_comp(stage, session) else {
-        return true;
+        return is_own(id);
     };
     // Layer ▸ Mask (they read the selection themselves).
     if crate::masks::is_mask_action(id) {
@@ -5648,11 +5652,26 @@ pub(crate) fn act(inv: &Invocation, cx: &mut PanelContext<'_>, session: &SharedS
                 why::say(cx, id, why::not_taken(stage, &s, id));
             }
         }
-        // This module's actions are handled even when there is nothing to do
-        // (e.g. no keys selected); others go on to their handlers (tools, menus).
-        id => return ACTIONS.iter().any(|(a, _)| *a == id),
+        id => return is_own(id),
     }
     true
+}
+
+/// Whether `id` is done here. These are handled even when there is nothing to do (no comp, no
+/// keys selected); others go on to their handlers (tools, scripts, menus).
+fn is_own(id: &str) -> bool {
+    /// Those of the keys, which have a title with their parameters only ([`VARIANTS`]).
+    const OF_KEYS: &[&str] = &[
+        ids::SELECT_NEXT_LAYER,
+        ids::SELECT_PREV_LAYER,
+        ids::SELECT_LAYER_N,
+        ids::NUDGE_TIME,
+        ids::NUDGE_KEYS,
+        ids::NUDGE_ROTATION,
+        ids::NUDGE_SCALE,
+        ids::NUDGE_OPACITY,
+    ];
+    OF_KEYS.contains(&id) || ACTIONS.iter().any(|(a, _)| *a == id)
 }
 
 /// Edit ▸ Copy on properties without selected keyframes: the values of the

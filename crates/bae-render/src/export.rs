@@ -20,7 +20,7 @@
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
 use bae_gpu::transfer::padded_bytes_per_row;
@@ -733,7 +733,7 @@ impl ExportReadback {
     fn mapped(&self, item: InFlight, wait: Duration) -> Result<MappedFrame, RenderError> {
         let status = item.mapped.lock().take().expect("collected after mapping");
         // A failed mapping leaves the buffer unmapped; it is dropped.
-        status.map_err(GpuError::Map)?;
+        status.map_err(|error| self.gpu.not_mapped(error))?;
         Ok(MappedFrame {
             staging: Some(item.staging),
             recycle: self.recycle.clone(),
@@ -757,6 +757,8 @@ impl ExportReadback {
 pub(crate) struct EncoderThread {
     sender: Option<std::sync::mpsc::SyncSender<MappedFrame>>,
     handle: Option<std::thread::JoinHandle<Result<EncoderOutput, RenderError>>>,
+    /// The render ended before the last frame.
+    failed: Arc<AtomicBool>,
 }
 
 /// Preferences ▸ Output ▸ Segment Video-Only Movies At
@@ -768,6 +770,8 @@ struct Segments {
     encoders: bae_media::MediaEncoders,
     /// The first file's settings.
     settings: bae_media::EncodeSettings,
+    /// Set by Stop.
+    stop: Option<Arc<AtomicBool>>,
     /// Number of the next file (AE starts at 2: `name (2).mov`).
     next: u32,
 }
@@ -803,8 +807,22 @@ impl Segments {
             path: first.with_file_name(name),
             ..self.settings.clone()
         };
-        Some(self.encoders.create(&settings).map_err(media_error))
+        let next = started(self.encoders.create(&settings), self.stop.as_ref());
+        Some(next)
     }
+}
+
+/// A new encoder, told of Stop.
+#[cfg(feature = "media")]
+fn started(
+    encoder: Result<Box<dyn bae_media::Encoder>, bae_media::MediaError>,
+    stop: Option<&Arc<AtomicBool>>,
+) -> Result<Box<dyn bae_media::Encoder>, RenderError> {
+    let mut encoder = encoder.map_err(media_error)?;
+    if let Some(stop) = stop {
+        encoder.stop_with(stop.clone());
+    }
+    Ok(encoder)
 }
 
 /// `later` written after `earlier` (the files of a segmented movie).
@@ -848,6 +866,8 @@ impl EncoderThread {
         mut segments: Option<Segments>,
     ) -> Result<Self, RenderError> {
         let (sender, receiver) = std::sync::mpsc::sync_channel::<MappedFrame>(Self::QUEUE);
+        let failed = Arc::new(AtomicBool::new(false));
+        let ends_short = failed.clone();
         let handle = std::thread::Builder::new()
             .name("bae-render.encode".into())
             .spawn(move || {
@@ -869,17 +889,23 @@ impl EncoderThread {
                     .map(|elapsed| copy += elapsed);
                     if let Err(error) = pushed {
                         // Wait for the frames before this one; keep them.
-                        let _ = encoder.finish();
+                        let _ = encoder.finish_short();
                         return Err(error);
                     }
                 }
-                let output = merged(written, encoder.finish().map_err(media_error)?);
+                let done = if ends_short.load(Ordering::Acquire) {
+                    encoder.finish_short()
+                } else {
+                    encoder.finish()
+                };
+                let output = merged(written, done.map_err(media_error)?);
                 Ok(EncoderOutput { output, copy })
             })
             .map_err(|e| RenderError::Other(format!("cannot start the encoder thread: {e}")))?;
         Ok(Self {
             sender: Some(sender),
             handle: Some(handle),
+            failed,
         })
     }
 
@@ -906,9 +932,8 @@ impl EncoderThread {
 
     /// Stops after an error: waits for the queued frames, keeps what was
     /// written.
-    pub(crate) fn close(mut self) {
-        self.sender = None;
-        let _ = self.join();
+    pub(crate) fn close(self) {
+        drop(self);
     }
 
     fn join(&mut self) -> Result<EncoderOutput, RenderError> {
@@ -926,6 +951,7 @@ impl EncoderThread {
 impl Drop for EncoderThread {
     fn drop(&mut self) {
         if self.handle.is_some() {
+            self.failed.store(true, Ordering::Release);
             self.sender = None;
             let _ = self.join();
         }
@@ -1209,7 +1235,8 @@ impl ExportFormat {
             Self::H264 | Self::Hevc | Self::QuickTimeH264 | Self::QuickTimeHevc
         );
         let rgb = self == Self::QuickTimeAnimation;
-        if !(rgb || self.is_prores() || system && cfg!(any(windows, target_vendor = "apple"))) {
+        let tagged = cfg!(any(windows, target_vendor = "apple", target_os = "linux"));
+        if !(rgb || self.is_prores() || system && tagged) {
             return None;
         }
         let gamut = space.gamut()?;
@@ -2207,6 +2234,7 @@ impl Sink {
         size: [u32; 2],
         first: i64,
         float_work: bool,
+        cancel: Option<&Arc<AtomicBool>>,
     ) -> Result<Sink, RenderError> {
         let settings = job.settings;
         #[cfg(feature = "media")]
@@ -2314,7 +2342,7 @@ impl Sink {
                     &builtin
                 }
             };
-            let encoder = encoders.create(&encode).map_err(media_error)?;
+            let encoder = started(encoders.create(&encode), cancel)?;
             let no_constant_bit_rate =
                 encode.constant_bit_rate && !encoder.settings().constant_bit_rate;
             let format = encoder
@@ -2327,6 +2355,7 @@ impl Sink {
                     limit,
                     encoders: encoders.clone(),
                     settings: encode.clone(),
+                    stop: cancel.cloned(),
                     next: 2,
                 });
             Ok(Sink::Encoder {
@@ -2343,7 +2372,7 @@ impl Sink {
         }
         #[cfg(not(feature = "media"))]
         {
-            let _ = (evaluator, size, first, float_work);
+            let _ = (evaluator, size, first, float_work, cancel);
             settings.validate(job.rate, job.request)?;
             Ok(Sink::Png {
                 pattern: settings.path.clone(),
@@ -3478,6 +3507,7 @@ fn export_continuous(
                         .start_number
                         .unwrap_or_else(|| frame.unwrap_or_default()),
                     float_work,
+                    cancel,
                 )?);
             }
             let pending = Pending {
@@ -3740,6 +3770,13 @@ mod ahead_tests {
             format.embedded_space(&working, false, name, None, None)
         };
         assert!(tags(ExportFormat::ProRes, "Rec.2100 PQ").is_some());
+        for format in [ExportFormat::Hevc, ExportFormat::QuickTimeH264] {
+            for space in ["Rec.2100 PQ", "Rec.2020 Gamma 2.4", "Rec.709 Gamma 2.4"] {
+                assert!(tags(format, space).is_some(), "{format:?}, {space}");
+            }
+            let wide = tags(format, "image P3").is_some();
+            assert_eq!(wide, !cfg!(windows), "{format:?}");
+        }
         assert!(tags(ExportFormat::QuickTimeAnimation, "image P3").is_some());
         assert!(tags(ExportFormat::ProRes, "Adobe RGB (1998)").is_none());
         assert!(tags(ExportFormat::Wav, "Rec.709 Gamma 2.4").is_none());

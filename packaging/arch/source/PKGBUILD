@@ -1,0 +1,31 @@
+# Builds BetterEffects ("BAE") from the tree this file is in, and packs it:
+#   mkdir -p target/arch && cp packaging/arch/source/PKGBUILD target/arch/
+#   cd target/arch && makepkg -si
+# (Copied, because makepkg writes the version into it.) It takes about 5 GB of memory. Beside the
+# package it leaves a file .debug, which names what a crash report of this build lists
+# (tools/crash/symbolize.py): keep it for as long as the package is installed.
+# tools/linux/package.sh does the same without installing what is needed to build.
+_tree="$(git -C "$startdir" rev-parse --show-toplevel)"
+# The name, what it needs and what is packed: as for the program that is built already.
+source "$_tree/packaging/arch/ready/PKGBUILD"
+pkgver=0.2.14
+pkgrel=1
+makedepends=('cargo' 'lld' 'git' 'pkgconf')
+source=()
+sha256sums=()
+# The name of the folder `cargo xtask dist` writes, in $srcdir.
+_folder="target/dist/BAE-${pkgver%%.r*}-x86_64-linux"
+
+pkgver() {
+  "$_tree/tools/linux/package.sh" --version
+}
+
+build() {
+  # rustup's own: rust-toolchain.toml also has the libraries for Macs and Windows fetched.
+  export RUSTUP_TOOLCHAIN=stable
+  # (Of its own, so that only what changed is built the next time.)
+  BAE_PACKAGE_VERSION="$pkgver" CARGO_TARGET_DIR="$srcdir/target" "$_tree/tools/linux/package.sh" --only-build
+  # (The next build replaces it there. A build without debug information has none.)
+  local symbols="$srcdir/$_folder.debug"
+  [[ ! -f $symbols ]] || cp "$symbols" "$startdir/$pkgname-$pkgver.debug"
+}

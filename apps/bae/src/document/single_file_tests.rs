@@ -515,6 +515,18 @@ fn closing_a_project_of_ones_own_asks_and_dont_save_drops_the_changes() {
     assert_eq!(names(dir.path()), ["Film.bae"]);
     assert!(has(&opened(&path), "/A") && !has(&opened(&path), "/B"));
 
+    // A script says so itself.
+    fs::remove_file(&path).unwrap();
+    let mut doc = unsaved(&path);
+    let id = bae_ui::action::ids::CLOSE_PROJECT;
+    let closes = bae_ui::Invocation::with_params(id, serde_json::json!({"changes": "discard"}));
+    let closed = crate::files::run(&mut doc, &mut no, &closes, None);
+    assert_eq!(closed, Some(crate::files::FileOutcome::Replaced));
+    assert_eq!(no.1, 1, "nothing is asked");
+    close(doc);
+    assert_eq!(names(dir.path()), ["Film.bae"]);
+    assert!(has(&opened(&path), "/A") && !has(&opened(&path), "/B"));
+
     fs::remove_file(&path).unwrap();
     let mut doc = unsaved(&path);
     let mut yes = Answer(UnsavedChoice::Save, 0);

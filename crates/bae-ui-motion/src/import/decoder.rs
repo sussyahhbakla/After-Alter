@@ -228,7 +228,10 @@ impl DecoderDialog {
                 ));
             }
             if cfg!(target_os = "linux") {
-                ui.label(tr("Or install FFmpeg 8 with your package manager (CachyOS, Arch: sudo pacman -S ffmpeg), then click Retry."));
+                // (The system's FFmpeg is used too, but one day it is newer than this program knows.)
+                ui.label(tr(
+                    "Without internet: install BAE's package again, it brings the decoder along. Then click Retry.",
+                ));
             } else if let Some(path) = component::directory() {
                 let (folder, files) = match cfg!(windows) {
                     true => (

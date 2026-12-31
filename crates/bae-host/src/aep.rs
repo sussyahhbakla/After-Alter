@@ -278,6 +278,31 @@ pub fn write_ae_copy(
         return Err(std::io::Error::from(std::io::ErrorKind::AlreadyExists))
             .with_context(|| path.display().to_string());
     }
+    ae_copy(what, source, without, path, to, Destination::Copy, phase)
+}
+
+/// The same over the AE project that is there. A backup of that one is kept.
+pub fn write_ae_copy_over(
+    what: Saving<'_>,
+    source: Option<&AepSource>,
+    without: bool,
+    path: &Path,
+    to: Option<aep::Older>,
+    phase: &dyn Fn(u8),
+) -> anyhow::Result<Vec<String>> {
+    let there = Destination::Project(None);
+    ae_copy(what, source, without, path, to, there, phase)
+}
+
+fn ae_copy(
+    what: Saving<'_>,
+    source: Option<&AepSource>,
+    without: bool,
+    path: &Path,
+    to: Option<aep::Older>,
+    destination: Destination<'_>,
+    phase: &dyn Fn(u8),
+) -> anyhow::Result<Vec<String>> {
     let whole = if let Some(to) = to {
         let (mut whole, copy) = for_older(what, source, without, path, to, phase)?;
         whole.bytes = copy.bytes;
@@ -287,7 +312,7 @@ pub fn write_ae_copy(
         made(what, source, without, path, &effects, phase)?
     };
     whole.write_luts(path)?;
-    let (_, notes) = whole.save(path, source, &whole.bytes, Destination::Copy)?;
+    let (_, notes) = whole.save(path, source, &whole.bytes, destination)?;
     Ok(saved_notes(
         notes,
         whole.anew,
@@ -899,6 +924,12 @@ fn name_fonts_for_ae(
             unknown.insert(font.to_owned());
         });
     });
+    // A Linux has no Arial, and After Effects does: nobody has to be told so with each new text. (The
+    // names are right only once all fonts are known.)
+    #[cfg(target_os = "linux")]
+    if bae_text::fonts_are_known() {
+        unknown.retain(|font| !fonts.drawn_for(font).is_some_and(|(_, as_wide)| as_wide));
+    }
     let before = source.map(|s| &s.model);
     if let Some(before) = before.filter(|_| !unknown.is_empty()) {
         each_text(&mut before.prims.clone(), &mut |doc| {
@@ -2583,6 +2614,84 @@ mod tests {
         let (opened, _) = load_ae(&far, &defs).unwrap();
         for (name, file) in files(&opened.project).iter().filter(|(n, _)| *n != item) {
             assert_eq!(&recorded[name], file);
+        }
+    }
+
+    /// Footage on another computer's disk that is mounted here was not moved: the file goes on
+    /// saying where that computer has it, saved in another folder and with a change to the item.
+    #[test]
+    fn footage_on_another_computers_disk_stays_where_it_was() {
+        static DISK: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+        let dir = tempfile::tempdir().unwrap();
+        let here = std::fs::canonicalize(dir.path()).unwrap();
+        DISK.set(here.join("DATA")).unwrap();
+        bae_model::asset::look_also(|path, _| {
+            let rest = path.strip_prefix(r"Q:\");
+            let there = rest.map(|rest| DISK.get().unwrap().join(rest.replace('\\', "/")));
+            there.into_iter().collect()
+        });
+        let fixture = concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/bae-interop-ae/tests/aep/real_size.aep.gz"
+        );
+        let mut bytes = Vec::new();
+        let mut packed = flate2::read::GzDecoder::new(std::fs::File::open(fixture).unwrap());
+        std::io::Read::read_to_end(&mut packed, &mut bytes).unwrap();
+        let film = here.join("Film.aep");
+        std::fs::write(&film, &bytes).unwrap();
+        let defs = |m: &str| bae_effects::get(m).map(|b| b.registered_def());
+        let item = |project: &Project| {
+            let assets = project.stage.prims_of(&bae_model::PrimType::ASSET);
+            let mut assets = assets.iter();
+            let named = |attr: &str, path| {
+                let value = project.stage.prim(path)?.value(attr)?.clone();
+                Some(value)
+            };
+            let found = assets.find_map(|path| {
+                let file = named("file:original", path)?.as_str()?.to_owned();
+                (file.ends_with("sized.png")).then(|| (path.clone(), file, named("loop", path)))
+            });
+            found.expect("footage")
+        };
+        let user = bae_model::AuthorId::new("user:test").unwrap();
+        let change = |project: &mut Project, attr: &str, value| {
+            let set = bae_model::Op::SetValue {
+                path: item(project).0,
+                attr: attr.into(),
+                value: Some(value),
+            };
+            let stage = &mut project.stage;
+            stage.transact(&user, "test", |tx| tx.apply(set)).unwrap();
+        };
+        // The project of the other computer.
+        let recorded = r"Q:\Footage\sized.png";
+        let (opened, _) = load_ae(&film, &defs).unwrap();
+        let mut project = opened.project;
+        let there = bae_model::Value::String(recorded.into());
+        change(&mut project, "file:original", there);
+        save_ae(&project, &mut None, &film).unwrap();
+        let says = |file: &Path| {
+            let bytes = std::fs::read(file).unwrap();
+            let path = br#""fullpath":"Q:\\Footage\\sized.png""#;
+            bytes.windows(path.len()).any(|w| w == path)
+        };
+        assert!(says(&film));
+
+        let clip = here.join("DATA/Footage/sized.png");
+        std::fs::create_dir_all(clip.parent().unwrap()).unwrap();
+        std::fs::write(&clip, vec![1; 738]).unwrap();
+        let (opened, (source, _)) = load_ae(&film, &defs).unwrap();
+        let (mut project, mut source) = (opened.project, Some(source));
+        assert_eq!(item(&project).1, bae_model::asset::to_slash(&clip));
+        change(&mut project, "loop", bae_model::Value::Int(3));
+        std::fs::create_dir(here.join("Far")).unwrap();
+        for name in ["Film.aep", "Far/Film.aep"] {
+            let file = here.join(name);
+            save_ae(&project, &mut source, &file).unwrap();
+            assert!(says(&file), "{name}");
+            let (opened, _) = load_ae(&file, &defs).unwrap();
+            let (_, file, _) = item(&opened.project);
+            assert_eq!(file, bae_model::asset::to_slash(&clip), "{name}");
         }
     }
 

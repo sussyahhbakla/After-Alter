@@ -48,7 +48,7 @@
 pub mod apple;
 pub mod audio;
 mod audio_fx;
-#[cfg(any(windows, test))]
+#[cfg(any(windows, target_os = "linux", test))]
 mod avi;
 #[cfg(all(test, any(windows, target_vendor = "apple", feature = "movie-tests")))]
 mod bitrate_encoding_tests;
@@ -64,6 +64,10 @@ mod item_sound;
 mod library;
 #[cfg(target_os = "linux")]
 mod linux_ffmpeg;
+#[cfg(target_os = "linux")]
+mod linux_heif;
+#[cfg(target_os = "linux")]
+mod linux_memory;
 #[cfg(windows)]
 pub mod media_foundation;
 pub mod memory;
@@ -162,7 +166,7 @@ pub fn builtin_encoders() -> Vec<Arc<dyn EncoderFormat>> {
     encoders.push(Arc::new(media_foundation::MfWriterFormat));
     #[cfg(target_os = "linux")]
     encoders.push(Arc::new(linux_ffmpeg::FfmpegWriterFormat));
-    #[cfg(any(windows, test))]
+    #[cfg(any(windows, target_os = "linux", test))]
     encoders.push(Arc::new(avi::Avi));
     encoders
 }
@@ -173,6 +177,17 @@ pub fn builtin_encoders() -> Vec<Arc<dyn EncoderFormat>> {
 pub fn missing_encoder(codec: VideoCodec) -> Option<&'static str> {
     #[cfg(target_os = "linux")]
     return linux_ffmpeg::missing(codec);
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = codec;
+        None
+    }
+}
+
+/// The same for a sound file of `codec`, `aac` or `mp3`.
+pub fn missing_sound_encoder(codec: &str) -> Option<&'static str> {
+    #[cfg(target_os = "linux")]
+    return linux_ffmpeg::missing_for_sound(codec);
     #[cfg(not(target_os = "linux"))]
     {
         let _ = codec;

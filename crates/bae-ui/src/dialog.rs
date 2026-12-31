@@ -57,6 +57,7 @@ use egui::{
 };
 
 use crate::a11y::Accessible;
+use crate::color_picker::main_pass;
 use crate::i18n::tr;
 use crate::panel::PanelContext;
 use crate::theme::{self, color};
@@ -236,6 +237,14 @@ pub(crate) fn work_area(ctx: &egui::Context) -> Rect {
         .unwrap_or(client)
 }
 
+/// Whether the dialog `id` was in this window in the previous pass; if not, it is opened now. (Its
+/// panel may have been in another window before, and each counts its own passes.)
+fn was_shown(ctx: &egui::Context, id: Id) -> bool {
+    let last = ctx.data(|d| d.get_temp::<(egui::ViewportId, u64)>(id.with("pass")));
+    let here = last.filter(|(window, _)| *window == ctx.viewport_id());
+    here.is_some_and(|(_, pass)| pass + 1 >= main_pass(ctx))
+}
+
 /// [`show_window`]'s body, compiled once for every dialog (not once per
 /// contents closure). Whether the contents' result counts: not when the title
 /// bar closed the window or the window was not shown.
@@ -249,10 +258,9 @@ fn show_window_dyn(
 ) -> bool {
     // Newly opened (not shown in the previous pass): center it again and put
     // it on top.
-    let pass = ctx.cumulative_pass_nr();
-    let last = ctx.data(|d| d.get_temp::<u64>(id.with("pass")));
-    let opened = last.is_none_or(|p| p + 1 < pass);
-    ctx.data_mut(|d| d.insert_temp(id.with("pass"), pass));
+    let opened = !was_shown(ctx, id);
+    let shown = (ctx.viewport_id(), main_pass(ctx));
+    ctx.data_mut(|d| d.insert_temp(id.with("pass"), shown));
     block_background(ctx, id);
     // Where the window's center is: dragging the title bar moves it.
     let work = work_area(ctx);
@@ -283,6 +291,7 @@ fn show_window_dyn(
     // Esc with a menu open closes only the menu (AE): egui closes the popup
     // itself when its contents run, after which [`keys`] must not cancel.
     if egui::Popup::is_any_open(ctx) && ctx.input(|i| i.key_pressed(egui::Key::Escape)) {
+        let pass = ctx.cumulative_pass_nr();
         ctx.data_mut(|d| d.insert_temp(menu_escape_id(), pass));
     }
     let mut closed = false;
@@ -448,6 +457,28 @@ pub fn center(ctx: &egui::Context, id: Id) -> Option<Pos2> {
     ctx.data(|d| d.get_temp(id.with("center")))
 }
 
+/// The last dialog of the main window (`main`), or of a floating one: its window, and the main
+/// window's pass that showed it.
+fn shown_in(main: bool) -> Id {
+    Id::new(("bae-ui.dialog.shown-in", main))
+}
+
+/// A dialog is open in this window.
+pub(crate) fn note_open(ctx: &egui::Context) {
+    let shown = (ctx.viewport_id(), main_pass(ctx));
+    ctx.data_mut(|d| d.insert_temp(shown_in(shown.0 == egui::ViewportId::ROOT), shown));
+}
+
+/// The windows with an open dialog: the main one before a floating one. A panel draws those of its
+/// own (a marker's in the Timeline, the Color Picker) in the window it is in.
+pub fn open_in(ctx: &egui::Context) -> Vec<egui::ViewportId> {
+    let now = main_pass(ctx);
+    let last = |main| ctx.data(|d| d.get_temp::<(egui::ViewportId, u64)>(shown_in(main)));
+    let shown = [true, false].into_iter().filter_map(last);
+    let shown = shown.filter(|(_, pass)| pass + 1 >= now);
+    shown.map(|(window, _)| window).collect()
+}
+
 /// The layer of [`block_background`] for the dialog `id`.
 /// For custom dialogs, make the foreground area a sublayer of this
 /// layer each pass to keep it clickable after the background is raised.
@@ -460,6 +491,7 @@ pub fn blocker_layer(id: Id) -> egui::LayerId {
 /// panels, the title bar's controls: AE's dialogs are modal). Alone: BAE is at
 /// work, and nothing says so.
 pub fn block_background(ctx: &egui::Context, id: Id) {
+    note_open(ctx);
     let rect = ctx.content_rect();
     crate::panel::set_see_through(ctx, blocker_layer(id).id);
     egui::Area::new(blocker_layer(id).id)
@@ -834,11 +866,7 @@ pub fn ask_name(
     valid: impl FnOnce(&str) -> bool,
     error: Option<&str>,
 ) -> Outcome {
-    // Not shown in the previous pass: opened now.
-    let pass = ctx.cumulative_pass_nr();
-    let mut focused = ctx
-        .data(|d| d.get_temp::<u64>(id.with("pass")))
-        .is_some_and(|last| last + 1 >= pass);
+    let mut focused = was_shown(ctx, id);
     let mut valid = Some(valid);
     let shown = window(ctx, id, title, |ui| {
         tall(ui);
@@ -1513,6 +1541,95 @@ mod tests {
         }
     }
 
+    /// A floating panel draws its own dialogs in its own window: in the middle of it, whichever
+    /// window had them before.
+    #[test]
+    fn the_window_of_a_dialog_is_known() {
+        use crate::testing::{panel_window, pass_with_panel};
+        let ctx = crate::testing::ctx_with_fonts();
+        let show = |in_main: Option<&str>, in_panel: Option<&str>| {
+            let draw = |ui: &mut Ui, title: Option<&str>| {
+                let (title, middle) = (title?, ui.max_rect().center());
+                let id = Id::new(title);
+                window(ui.ctx(), id, title, |ui| ui.label("Comment"));
+                let at = ui.ctx().memory(|m| m.area_rect(id))?.center();
+                Some(at.distance(middle))
+            };
+            let from_the_middle = std::cell::Cell::new([None; 2]);
+            let note = |i: usize, distance: Option<f32>| {
+                let mut both = from_the_middle.get();
+                both[i] = distance;
+                from_the_middle.set(both);
+            };
+            for _ in 0..3 {
+                let main = |ui: &mut Ui| note(0, draw(ui, in_main));
+                pass_with_panel(&ctx, Default::default(), main, |ui| {
+                    note(1, draw(ui, in_panel))
+                });
+            }
+            let distances = from_the_middle.get();
+            assert!(
+                distances.iter().flatten().all(|d| *d < 2.0),
+                "{distances:?}"
+            );
+            open_in(&ctx)
+        };
+        for _ in 0..5 {
+            ctx.run_ui(Default::default(), |_| {})
+                .textures_delta
+                .clear();
+        }
+        let (marker, settings) = (Some("Marker"), Some("Settings"));
+        let (main, panel) = (egui::ViewportId::ROOT, panel_window());
+        assert_eq!(show(None, None), []);
+        assert_eq!(show(marker, None), [main]);
+        assert_eq!(show(None, marker), [panel]);
+        assert_eq!(show(settings, marker), [main, panel]);
+        assert_eq!(show(None, marker), [panel]);
+        assert_eq!(show(None, None), []);
+    }
+
+    /// Esc closes an open list and then the dialog, in the window of a floating panel as in the
+    /// main one.
+    #[test]
+    fn escape_closes_a_list_before_its_dialog_in_a_floating_window() {
+        let ctx = crate::testing::ctx_with_fonts();
+        for _ in 0..5 {
+            ctx.run_ui(Default::default(), |_| {})
+                .textures_delta
+                .clear();
+        }
+        let mut open = Some(egui::SetOpenCommand::Bool(true));
+        let mut press = |escape: bool| {
+            let events = if escape {
+                vec![key(egui::Key::Escape)]
+            } else {
+                Vec::new()
+            };
+            let (mut outcome, mut list) = (Outcome::None, false);
+            crate::testing::pass_with_panel(
+                &ctx,
+                [Vec::new(), events],
+                |_| {},
+                |ui| {
+                    let shown = window(ui.ctx(), Id::new("marker"), "Marker", |ui| {
+                        let label = ui.button("Label");
+                        let popup = egui::Popup::menu(&label).open_memory(open.take());
+                        list = popup.show(|ui| ui.label("Red")).is_some();
+                        keys(ui.ctx(), true)
+                    });
+                    outcome = shown.unwrap_or(Outcome::None);
+                },
+            );
+            (outcome, list)
+        };
+        press(false);
+        assert_eq!(press(false), (Outcome::None, true));
+        assert_eq!(press(true).0, Outcome::None);
+        assert_eq!(press(false), (Outcome::None, false));
+        assert_eq!(press(true).0, Outcome::Cancel);
+    }
+
     #[test]
     fn tall_list_keeps_one_pass_and_clickable_rows() {
         use egui_kittest::kittest::Queryable as _;
@@ -1868,7 +1985,7 @@ pub enum AlertKind {
 pub struct AlertButton {
     pub label: String,
     pub key: Option<char>,
-    /// Enter presses it; it has the focus ring.
+    /// Enter presses it, and it has the focus ring, until the Tab key goes to another.
     pub default: bool,
     /// Esc presses it.
     pub cancel: bool,
@@ -1911,6 +2028,8 @@ pub struct Alert {
     pub title: String,
     pub message: String,
     pub buttons: Vec<AlertButton>,
+    /// [`Self::read_first`].
+    pub read_first: bool,
 }
 
 impl Alert {
@@ -1921,6 +2040,7 @@ impl Alert {
             title: "BAE".to_owned(),
             message: message.into(),
             buttons,
+            read_first: false,
         }
     }
 
@@ -1933,6 +2053,13 @@ impl Alert {
         )
     }
 
+    /// Keys answer it once somebody can have read it. For one that comes when another dialog has
+    /// just closed: a key that was meant for that one is pressed twice, or still held.
+    pub fn read_first(mut self, read_first: bool) -> Self {
+        self.read_first = read_first;
+        self
+    }
+
     /// The buttons left to right on this platform.
     fn order(&self) -> Vec<usize> {
         let mut order: Vec<usize> = (0..self.buttons.len()).collect();
@@ -1942,12 +2069,76 @@ impl Alert {
         order
     }
 
-    /// The button a key presses: Enter the default, Esc the cancel button, a
-    /// letter (alone, with Alt or with Cmd/Ctrl) its mnemonic.
-    fn pressed(&self, ctx: &egui::Context) -> Option<usize> {
+    /// The button that has the ring, which Enter presses: the one the Tab key has gone to, or the
+    /// default one.
+    fn ringed(&self, ctx: &egui::Context, id: Id) -> Option<usize> {
+        self.focused(ctx, id)
+            .or_else(|| self.buttons.iter().position(|b| b.default))
+    }
+
+    fn focused(&self, ctx: &egui::Context, id: Id) -> Option<usize> {
+        let focused = ctx.memory(|m| m.focused())?;
+        (0..self.buttons.len()).find(|n| id.with(n) == focused)
+    }
+
+    /// Drops the keys that were meant for what was there before the alert.
+    fn drop_late_keys(&self, ctx: &egui::Context, id: Id) {
+        let now = ctx.input(|i| i.time);
+        let since = ctx.data_mut(|d| *d.get_temp_mut_or(id, now));
+        let is_unread = now - since < ALERT_UNREAD;
+        if self.read_first {
+            ctx.input_mut(|i| {
+                i.events.retain(|event| {
+                    let is_late = |repeat| is_unread || repeat;
+                    !matches!(event, egui::Event::Key { pressed: true, repeat, .. } if is_late(*repeat))
+                });
+            });
+        }
+    }
+
+    /// Tab, Shift+Tab and the arrows go from button to button. (Left to egui, they went through
+    /// everything behind the alert too, and nobody saw where they were.)
+    fn move_ring(&self, ctx: &egui::Context, id: Id) {
+        use egui::{Key, Modifiers};
+        let steps = ctx.input_mut(|i| {
+            // (Shift first: a key without it is also one with it.)
+            [
+                (Modifiers::SHIFT, Key::Tab, -1),
+                (Modifiers::NONE, Key::Tab, 1),
+                (Modifiers::NONE, Key::ArrowLeft, -1),
+                (Modifiers::NONE, Key::ArrowUp, -1),
+                (Modifiers::NONE, Key::ArrowRight, 1),
+                (Modifiers::NONE, Key::ArrowDown, 1),
+            ]
+            .map(|(with, key, step)| i.count_and_consume_key(with, key) as isize * step)
+            .iter()
+            .sum::<isize>()
+        });
+        let order = self.order();
+        let from = self.ringed(ctx, id).unwrap_or(0);
+        let from = order.iter().position(|n| *n == from).unwrap_or(0);
+        let to = (from as isize + steps).rem_euclid(order.len().max(1) as isize);
+        ctx.memory_mut(|m| {
+            m.move_focus(egui::FocusDirection::None);
+            if let Some(to) = order.get(to as usize)
+                && steps != 0
+            {
+                m.request_focus(id.with(to));
+            }
+        });
+    }
+
+    /// The button a key presses: Enter the one with the ring, Space too if
+    /// the Tab key put it there, Esc the cancel button, a letter (alone, with
+    /// Alt or with Cmd/Ctrl) its mnemonic.
+    fn pressed(&self, ctx: &egui::Context, id: Id) -> Option<usize> {
+        let (focused, ringed) = (self.focused(ctx, id), self.ringed(ctx, id));
         ctx.input_mut(|i| {
             if i.consume_key(egui::Modifiers::NONE, egui::Key::Enter) {
-                return self.buttons.iter().position(|b| b.default);
+                return ringed;
+            }
+            if focused.is_some() && i.consume_key(egui::Modifiers::NONE, egui::Key::Space) {
+                return focused;
             }
             if i.consume_key(egui::Modifiers::NONE, egui::Key::Escape) {
                 return self.buttons.iter().position(|b| b.cancel);
@@ -1975,6 +2166,8 @@ const ALERT_MIN: f32 = 280.0;
 const ALERT_MAX: f32 = 440.0;
 const ALERT_PAD: f32 = 32.0;
 const ALERT_BUTTON_GAP: f32 = 10.0;
+/// For so many seconds nobody can have read an alert ([`Alert::read_first`]).
+const ALERT_UNREAD: f64 = 1.0;
 const ALERT_RULE: Color32 = Color32::from_rgb(0x4a, 0x4a, 0x4a);
 pub(crate) const ALERT_RING: Color32 = Color32::from_rgb(0x37, 0x8e, 0xf0);
 
@@ -1990,8 +2183,11 @@ fn alert_label(b: &AlertButton) -> String {
 /// Draws `alert` (modal, centred over the window); the index of the button
 /// chosen, by click or key, when one was.
 pub fn alert(ctx: &egui::Context, id: Id, alert: &Alert) -> Option<usize> {
+    alert.drop_late_keys(ctx, id);
+    alert.move_ring(ctx, id);
     block_background(ctx, id);
-    let mut chosen = alert.pressed(ctx);
+    let mut chosen = alert.pressed(ctx, id);
+    let ringed = alert.ringed(ctx, id);
     let frame = egui::Frame::window(&ctx.global_style())
         .fill(DIALOG_BG)
         .stroke(Stroke::new(1.0, color::DIVIDER))
@@ -2092,8 +2288,8 @@ pub fn alert(ctx: &egui::Context, id: Id, alert: &Alert) -> Option<usize> {
                     ui.spacing_mut().item_spacing = vec2(ALERT_BUTTON_GAP, 0.0);
                     // Right to left: the last button of the platform order first.
                     for n in alert.order().into_iter().rev() {
-                        let b = &alert.buttons[n];
-                        if alert_button(ui, &alert_label(b), b.default).clicked() {
+                        let label = alert_label(&alert.buttons[n]);
+                        if alert_button(ui, &label, id.with(n), ringed == Some(n)).clicked() {
                             chosen = Some(n);
                         }
                     }
@@ -2108,14 +2304,22 @@ pub fn alert(ctx: &egui::Context, id: Id, alert: &Alert) -> Option<usize> {
         ctx.move_to_top(layer);
         ctx.set_sublayer(blocker_layer(id), layer);
     }
+    if chosen.is_some() {
+        // The next alert may be under the same id.
+        ctx.data_mut(|d| d.remove::<f64>(id));
+        if let Some(n) = alert.focused(ctx, id) {
+            ctx.memory_mut(|m| m.surrender_focus(id.with(n)));
+        }
+    }
     chosen
 }
 
-/// An alert's round button: outlined, the default one with AE's blue focus
-/// ring around it.
-fn alert_button(ui: &mut Ui, label: &str, default: bool) -> egui::Response {
+/// An alert's round button: outlined, the one Enter presses with AE's blue
+/// focus ring around it.
+fn alert_button(ui: &mut Ui, label: &str, id: Id, ringed: bool) -> egui::Response {
     let (galley, width) = alert_button_galley(ui, label);
-    let (rect, resp) = ui.allocate_exact_size(vec2(width, CONTROL_H), Sense::click());
+    let (rect, _) = ui.allocate_exact_size(vec2(width, CONTROL_H), Sense::hover());
+    let resp = ui.interact(rect, id, Sense::click());
     let resp = resp.labeled(egui::WidgetType::Button, label);
     let p = ui.painter();
     let hovered = resp.hovered();
@@ -2124,7 +2328,7 @@ fn alert_button(ui: &mut Ui, label: &str, default: bool) -> egui::Response {
     } else {
         BUTTON_BORDER
     };
-    if default {
+    if ringed {
         p.rect_filled(rect, CONTROL_H / 2.0, Color32::from_rgb(0x3a, 0x3a, 0x3a));
         p.rect_stroke(
             rect.expand(2.0),
@@ -2146,7 +2350,7 @@ fn alert_button(ui: &mut Ui, label: &str, default: bool) -> egui::Response {
             egui::StrokeKind::Inside,
         );
     }
-    let ink = if hovered || default {
+    let ink = if hovered || ringed {
         color::TEXT_STRONG
     } else {
         color::TEXT
@@ -2232,6 +2436,148 @@ mod alert_tests {
             None
         );
         assert_eq!(run(Vec::new(), &a), None);
+    }
+
+    /// The frames of an alert, one after the other.
+    struct Frames {
+        ctx: egui::Context,
+        time: f64,
+        /// A button behind the alert was pressed.
+        behind: bool,
+    }
+
+    impl Frames {
+        fn new(alert: &Alert) -> Self {
+            let mut frames = Frames {
+                ctx: crate::testing::ctx_with_fonts(),
+                time: 0.0,
+                behind: false,
+            };
+            frames.ctx.enable_accesskit();
+            // (It comes at once, in its own colours.)
+            frames.ctx.all_styles_mut(|s| s.animation_time = 0.0);
+            // (Nothing is seen of the very first one: egui measures the box.)
+            frames.draw(alert, Vec::new());
+            frames
+        }
+
+        fn draw(
+            &mut self,
+            alert: &Alert,
+            events: Vec<egui::Event>,
+        ) -> (Option<usize>, egui::FullOutput) {
+            let input = egui::RawInput {
+                events,
+                time: Some(self.time),
+                ..Default::default()
+            };
+            let mut chosen = None;
+            let mut out = self.ctx.run_ui(input, |ui| {
+                // (As the workspace draws them: the alert first.)
+                chosen = super::alert(ui.ctx(), Id::new("alert-test"), alert);
+                self.behind |= ui.button("behind").clicked();
+            });
+            out.textures_delta.clear();
+            (chosen, out)
+        }
+
+        /// The button that a key chooses, pressed (or still held) so many seconds after the last.
+        fn press(&mut self, alert: &Alert, after: f64, event: egui::Event) -> Option<usize> {
+            self.time += after;
+            self.draw(alert, vec![event]).0
+        }
+
+        /// The label of the button that has the ring.
+        fn ringed(&mut self, alert: &Alert) -> String {
+            let (_, out) = self.draw(alert, Vec::new());
+            let rings: Vec<Rect> = out
+                .shapes
+                .iter()
+                .filter_map(|shape| match &shape.shape {
+                    egui::Shape::Rect(rect) if rect.stroke.color == ALERT_RING => Some(rect.rect),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(rings.len(), 1, "one button has the ring");
+            let nodes = out.platform_output.accesskit_update.unwrap().nodes;
+            let ringed = nodes.iter().find_map(|(_, node)| {
+                let at = node.bounds()?;
+                let middle = pos2((at.x0 + at.x1) as f32, (at.y0 + at.y1) as f32) / 2.0;
+                let is_button = node.role() == egui::accesskit::Role::Button;
+                (is_button && rings[0].contains(middle)).then(|| node.label().unwrap().to_owned())
+            });
+            ringed.expect("the ring is around a button")
+        }
+    }
+
+    /// The Tab key goes from button to button as in After Effects, and whoever presses Space or
+    /// Enter then has seen which one it is on. Nothing behind the question hears of it.
+    #[test]
+    fn the_tab_key_moves_the_ring_that_everybody_sees() {
+        use egui::{Key, Modifiers};
+        let alert = save_alert();
+        let order = alert.order();
+        for (tab, step) in [
+            (key(Key::Tab, Modifiers::NONE), 1),
+            (key(Key::Tab, Modifiers::SHIFT), 2),
+            (key(Key::ArrowRight, Modifiers::NONE), 1),
+            (key(Key::ArrowLeft, Modifiers::NONE), 2),
+        ] {
+            for (times, answer) in [Key::Space, Key::Enter]
+                .into_iter()
+                .flat_map(|answer| (0..5).map(move |times| (times, answer)))
+            {
+                let mut frames = Frames::new(&alert);
+                for _ in 0..times {
+                    assert_eq!(frames.press(&alert, 0.1, tab.clone()), None);
+                }
+                let start = order.iter().position(|n| *n == 0).unwrap();
+                let there = order[(start + times * step) % 3];
+                assert_eq!(frames.ringed(&alert), alert.buttons[there].label);
+                let chosen = frames.press(&alert, 0.1, key(answer, Modifiers::NONE));
+                // (Space alone answers nothing: it is for the preview.)
+                let is_answer = times > 0 || answer == Key::Enter;
+                assert_eq!(chosen, is_answer.then_some(there), "{answer:?}, {times}");
+                // The next question under the same id begins at its own default button.
+                if is_answer {
+                    assert_eq!(frames.ringed(&alert), "Save");
+                }
+                assert!(!frames.behind, "{answer:?} went behind the question");
+            }
+        }
+    }
+
+    /// The save dialog has just closed. A second Return, or the one that is still held, was meant
+    /// for that: it does not answer a question that nobody has read.
+    #[test]
+    fn a_key_that_was_meant_for_the_dialog_before_answers_nothing() {
+        use egui::{Key, Modifiers};
+        let press = |k| key(k, Modifiers::NONE);
+        let release = |k| egui::Event::Key {
+            key: k,
+            physical_key: None,
+            pressed: false,
+            repeat: false,
+            modifiers: Modifiers::NONE,
+        };
+        for (k, button) in [(Key::Enter, 0), (Key::D, 1), (Key::Escape, 2)] {
+            // One that comes by itself is answered at once.
+            let alert = save_alert();
+            let mut frames = Frames::new(&alert);
+            assert_eq!(frames.press(&alert, 0.1, press(k)), Some(button));
+            let alert = save_alert().read_first(true);
+            let mut frames = Frames::new(&alert);
+            for _twice in 0..2 {
+                assert_eq!(frames.press(&alert, 0.3, press(k)), None, "{k:?}");
+                for _ in 0..100 {
+                    assert_eq!(frames.press(&alert, 0.04, press(k)), None, "held {k:?}");
+                }
+                assert_eq!(frames.press(&alert, 0.1, release(k)), None);
+                assert_eq!(frames.press(&alert, 0.1, press(k)), Some(button), "{k:?}");
+                // (The next question may be the answer to this one.)
+                frames.press(&alert, 0.0, release(k));
+            }
+        }
     }
 
     /// macOS: Cancel, Don't Save, Save left to right; Windows the other way.

@@ -10,7 +10,7 @@
 //! state of the app ([`SharedRenderQueue`] resource), not project data.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 use std::time::Instant;
 
@@ -54,7 +54,7 @@ pub const FORMATS: &[ExportFormat] = &[
     ExportFormat::Dpx,
     ExportFormat::Cineon,
     ExportFormat::Psd,
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     ExportFormat::Avi,
     ExportFormat::Exr,
     ExportFormat::H264,
@@ -413,13 +413,14 @@ fn mf_codec(format: ExportFormat) -> Option<bae_media::VideoCodec> {
 /// Formats the host can encode.
 pub fn format_available(format: ExportFormat) -> bool {
     if format == ExportFormat::Avi {
-        return cfg!(windows);
+        return cfg!(any(windows, target_os = "linux"));
     }
     if matches!(format, ExportFormat::M4a | ExportFormat::Mp3) {
         #[cfg(windows)]
         return bae_media::media_foundation::audio_available(format == ExportFormat::Mp3, false);
         #[cfg(not(windows))]
-        return cfg!(target_os = "macos") && format == ExportFormat::M4a;
+        return cfg!(target_os = "linux")
+            || cfg!(target_os = "macos") && format == ExportFormat::M4a;
     }
     #[cfg(target_os = "macos")]
     if matches!(format, ExportFormat::Hevc | ExportFormat::QuickTimeHevc) {
@@ -440,13 +441,15 @@ pub fn format_available(format: ExportFormat) -> bool {
 }
 
 /// What this computer lacks to write `format`, though it is offered
-/// ([`format_available`]): English, for [`tr`]. Linux writes movies with the
-/// `ffmpeg` of its distribution, which not everybody has.
+/// ([`format_available`]): English, for [`tr`]. Linux writes movies and compressed
+/// sound with the `ffmpeg` of its distribution, which not everybody has.
 pub(crate) fn cannot_encode(format: ExportFormat) -> Option<&'static str> {
     use bae_media::VideoCodec;
     let codec = match format {
         ExportFormat::H264 | ExportFormat::QuickTimeH264 => VideoCodec::H264,
         ExportFormat::Hevc | ExportFormat::QuickTimeHevc => VideoCodec::Hevc,
+        ExportFormat::M4a => return bae_media::missing_sound_encoder("aac"),
+        ExportFormat::Mp3 => return bae_media::missing_sound_encoder("mp3"),
         // (ProRes is written by BAE itself.)
         _ => return None,
     };
@@ -797,9 +800,56 @@ pub struct QueueItem {
     /// disk has become since.
     written: Vec<PathBuf>,
     cancel: Arc<AtomicBool>,
+    /// How it was set when that began, or when it was canceled.
+    tried: Option<Settings>,
+}
+
+/// What an item renders.
+#[derive(Clone, Debug, PartialEq)]
+struct Settings {
+    /// Its box is ticked.
+    render: bool,
+    of_render: templates::Render,
+    skip: u32,
+    /// The file, its first number and the rest of each output.
+    of_outputs: Vec<(String, Option<i64>, templates::Output)>,
 }
 
 impl QueueItem {
+    fn settings(&self) -> Settings {
+        let output = |output: &QueueOutput| {
+            let settings = templates::Output::capture(output);
+            (output.output.clone(), output.start_number, settings)
+        };
+        Settings {
+            render: self.render,
+            of_render: templates::Render::capture(self),
+            skip: self.skip,
+            of_outputs: self.outputs.iter().map(output).collect(),
+        }
+    }
+
+    /// What failed or was stopped waits for Render again once something was done about it:
+    /// it is set otherwise, or its box is ticked anew.
+    fn wait_again(&mut self) {
+        if !matches!(
+            self.status,
+            ItemStatus::Failed(_) | ItemStatus::Stopped { .. }
+        ) {
+            return;
+        }
+        let now = self.settings();
+        let Some(tried) = &mut self.tried else {
+            return;
+        };
+        // (Who takes the tick away wants nothing.)
+        tried.render &= now.render;
+        if *tried != now {
+            self.status = ItemStatus::Queued;
+            self.cancel = Arc::default();
+        }
+    }
+
     /// Render Settings ▸ Time Span. Frames set by themselves are a custom one.
     pub(crate) fn time_span(&self) -> Span {
         let (span, frames) = &self.span;
@@ -820,6 +870,7 @@ impl QueueItem {
     /// when the comp was queued, and a custom time span keeps its times at
     /// another frame rate (AE 26.2.1).
     pub(crate) fn follow(&mut self, comp: &CompInfo) {
+        self.wait_again();
         if self.status != ItemStatus::Queued {
             return;
         }
@@ -1199,11 +1250,15 @@ pub struct RenderQueue {
     preview_output: bool,
     /// The frame rendering now, for its comp's viewer.
     preview: Option<RenderPreview>,
+    /// What the window draws with now ([`use_gpu`]).
+    gpu: Option<Arc<GpuContext>>,
+    /// The graphics card that was lost last while an item was rendered with it.
+    lost: Option<std::sync::Weak<GpuContext>>,
     repaint: Option<egui::Context>,
     /// The render items selected in the Render Queue panel (Composition >
     /// Add Output Module works on them).
     selected: Vec<u64>,
-    /// Why Render did not start.
+    /// Why Render did not start, or did not go on.
     error: Option<String>,
     /// The saved templates, with those new items begin with.
     templates: Arc<OnceLock<Arc<Store>>>,
@@ -1401,6 +1456,7 @@ impl RenderQueue {
             label: 0,
             started: None,
             cancel: Arc::new(AtomicBool::new(false)),
+            tried: None,
         });
         id
     }
@@ -1616,6 +1672,7 @@ impl RenderQueue {
                     total: item.frame_count(),
                     first: None,
                 };
+                item.tried = Some(item.settings());
                 self.batch.retain(|b| *b != id);
             }
         }
@@ -1685,6 +1742,7 @@ impl RenderQueue {
         }
         item.started = Some(std::time::SystemTime::now());
         item.written.clear();
+        item.tried = Some(item.settings());
         Some(Job {
             id: item.id,
             comp: item.comp.clone(),
@@ -1712,6 +1770,7 @@ impl RenderQueue {
             frame_blending: item.frame_blending,
             layers: item.layers,
             cancel: item.cancel.clone(),
+            begun: Default::default(),
         })
     }
 
@@ -1769,6 +1828,79 @@ pub(crate) fn preview_of(resources: &Resources, comp: &PrimPath) -> Option<Rende
         .get::<SharedRenderQueue>()?
         .lock()
         .preview_of(comp)
+}
+
+/// How many items are being rendered, and how many of them have other fonts for ones that are
+/// missing.
+static RENDERED: AtomicUsize = AtomicUsize::new(0);
+static STAND_INS: AtomicUsize = AtomicUsize::new(0);
+
+/// Whether other fonts have to wait: a movie ends in the fonts it began with. New ones are only in
+/// its way if it does without some; `gone`: some of those there were are not, or are others.
+pub fn keeps_fonts(gone: bool) -> bool {
+    STAND_INS.load(Ordering::Acquire) > 0 || gone && RENDERED.load(Ordering::Acquire) > 0
+}
+
+/// An item is being rendered; with `true` it has other fonts for ones that are missing.
+struct KeepsFonts(bool);
+
+impl KeepsFonts {
+    fn begin(stand_ins: bool) -> Self {
+        RENDERED.fetch_add(1, Ordering::AcqRel);
+        STAND_INS.fetch_add(usize::from(stand_ins), Ordering::AcqRel);
+        KeepsFonts(stand_ins)
+    }
+}
+
+impl Drop for KeepsFonts {
+    fn drop(&mut self) {
+        RENDERED.fetch_sub(1, Ordering::AcqRel);
+        STAND_INS.fetch_sub(usize::from(self.0), Ordering::AcqRel);
+    }
+}
+
+/// The window `ctx` draws with `gpu` from now on: a graphics card that was lost is there again, or
+/// another one. What is still to be rendered goes on with it.
+pub fn use_gpu(resources: &Resources, gpu: &Arc<GpuContext>, ctx: &egui::Context) {
+    let queue = shared(resources);
+    let mut queue = queue.lock();
+    queue.gpu = Some(gpu.clone());
+    // (Both are of the one before. Nobody draws what that one is asked to.)
+    queue.preview = None;
+    queue.repaint = Some(ctx.clone());
+}
+
+/// Whether `gpu` was lost while something was rendered with it: a frame may have been too much for
+/// the driver. That comes to an end by itself ([`MOST_LOSSES`]).
+pub fn lost_rendering(resources: &Resources, gpu: &Arc<GpuContext>) -> bool {
+    let queue = shared(resources);
+    let queue = queue.lock();
+    let last = queue.lost.as_ref().map(std::sync::Weak::as_ptr);
+    queue.running || last == Some(Arc::as_ptr(gpu))
+}
+
+/// So many graphics cards may be lost until an item is done, then the render stops: an item has two
+/// tries. Each time the whole desktop stands still for some seconds.
+const MOST_LOSSES: usize = 4;
+
+/// So long the window may take until it has a graphics card again.
+const CARD_IS_BACK_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// What to render with once the graphics card was lost; `None`: there is nothing, or the user does
+/// not wait for it.
+fn gpu_after_loss(queue: &SharedRenderQueue, cancel: &AtomicBool) -> Option<Arc<GpuContext>> {
+    let began = Instant::now();
+    loop {
+        // (Without a window nobody has another one.)
+        let gpu = queue.lock().gpu.clone()?;
+        if !gpu.is_lost() {
+            return Some(gpu);
+        }
+        if cancel.load(Ordering::Relaxed) || began.elapsed() > CARD_IS_BACK_WITHIN {
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
 }
 
 /// Whether the render queue renders now.
@@ -1935,6 +2067,8 @@ pub(crate) struct Job {
     frame_blending: SwitchUse,
     layers: LayerSwitchUse,
     cancel: Arc<AtomicBool>,
+    /// The movies that were begun: the second try writes them again.
+    begun: std::cell::RefCell<Vec<PathBuf>>,
 }
 
 fn render_threads(prefs: &bae_prefs::Preferences, cores: usize) -> usize {
@@ -2240,7 +2374,9 @@ pub(crate) fn render_job(
     let mut first = None;
     let mut done = 0;
     let mut files = 0;
-    let mut warnings: Vec<String> = crate::fonts_used::missing_fonts(stage, &job.comp)
+    let missing = crate::fonts_used::missing_fonts(stage, &job.comp);
+    let _fonts = KeepsFonts::begin(!missing.is_empty());
+    let mut warnings: Vec<String> = missing
         .iter()
         .map(|font| missing_font(stage, font))
         .collect();
@@ -2251,7 +2387,7 @@ pub(crate) fn render_job(
     // Checked every few seconds while rendering: a render whose frames the
     // GPU no longer draws stops instead of writing black frames.
     let mut checked = Instant::now();
-    let gpu_failed = AtomicBool::new(false);
+    let (gpu_failed, stopped_here) = (AtomicBool::new(false), AtomicBool::new(false));
     progress(0, total);
     let per_output = times.len();
     for (path, mut settings) in destinations {
@@ -2278,12 +2414,15 @@ pub(crate) fn render_job(
             if per_output > 1 || bae_render::has_frame_run(&settings.path) {
                 settings.path = bae_render::export::explicit_pattern(&settings.path);
             }
-        } else if job.skip_existing && path.is_file() {
+        } else if job.skip_existing && path.is_file() && !job.begun.borrow().contains(&path) {
             // AE: a movie cannot go on in a file that is there.
             return Err(RenderError::Other(
                 tr("The file “{file}” already exists. Turn off Skip existing files, or choose another file name.")
                     .replace("{file}", &path.display().to_string()),
             ));
+        }
+        if !settings.format.is_image() {
+            job.begun.borrow_mut().push(path.clone());
         }
         let start_number = settings.start_number;
         let chunk_len = segment.unwrap_or(per_output);
@@ -2342,11 +2481,19 @@ pub(crate) fn render_job(
                             checked = Instant::now();
                             if !gpu_runs_work(&gpu) {
                                 gpu_failed.store(true, Ordering::Relaxed);
-                                job.cancel.store(true, Ordering::Relaxed);
+                                // (With a card that is lost no frame comes any more. One that
+                                // only does nothing gives black ones, on and on.)
+                                if !gpu.is_lost() && !job.cancel.swap(true, Ordering::Relaxed) {
+                                    stopped_here.store(true, Ordering::Relaxed);
+                                }
                             }
                         }
                     },
                 );
+                if stopped_here.load(Ordering::Relaxed) {
+                    // (It was not the user who stopped it.)
+                    job.cancel.store(false, Ordering::Relaxed);
+                }
                 let report = match report {
                     // Footage cannot be read without a GPU either.
                     Err(RenderError::UnreadableFootage { .. }) if !gpu_runs_work(&gpu) => {
@@ -2506,7 +2653,11 @@ fn short_effect(stage: &Stage, short: &bae_render::ShortEffect) -> String {
 }
 
 /// How often a render checks that the GPU still draws ([`gpu_runs_work`]).
+#[cfg(not(test))]
 const GPU_CHECK_INTERVAL: std::time::Duration = std::time::Duration::from_secs(2);
+/// (At every frame.)
+#[cfg(test)]
+const GPU_CHECK_INTERVAL: std::time::Duration = std::time::Duration::ZERO;
 
 /// Whether the GPU still runs the work it is given: one pixel cleared to a
 /// known colour and read back. After a command buffer runs past the GPU's
@@ -2568,11 +2719,14 @@ fn gpu_stopped() -> RenderError {
     RenderError::Other(tr(GPU_STOPPED).to_owned())
 }
 
+/// (The window gets the card back by itself. A driver also gives up a card that takes too long.)
+const CARD_LOST: &str = "The graphics card stopped responding, so the render stopped. Render again. If that happens each time, render at a lower resolution.";
 const UNREADABLE: &str = "The render stopped at frame {frame}: the footage “{file}” could not be read ({reason}). Check the file, or import it again, then render again.";
 
 const LAYER_TOO_LARGE: &str = "The render stopped at frame {frame}: layer “{layer}” needs an image of {size}, and this graphics card makes them up to {limit} on a side. Make the layer or its effects smaller, or render at a lower resolution.";
 const NO_MEMORY: &str = "There is not enough graphics memory for frame {frame}, so the render stopped there. Close other programs that use the graphics card, render at a lower resolution, or turn off Enable Multi-Frame Rendering in Preferences > Memory & CPU, then render again.";
 const GPU_STOPPED: &str = "The GPU stopped drawing, so the frames would come out black. Save the project and restart BAE, then render again.";
+const CARD_LOST_AGAIN: &str = "The graphics card stopped responding again and again, so the render stopped. What was not rendered is still in the queue.";
 
 /// The output file to write (AE rules):
 /// - an empty one is refused (it would land in the process's working
@@ -2975,32 +3129,49 @@ pub(crate) fn run_worker(
     let count = queue.lock().batch.len().max(1);
     report(RenderEvent::Progress(0));
     let stage = snapshot.restore();
-    let mut renderer = Renderer::with_config(
-        gpu,
-        RendererConfig {
-            frame_cache_bytes: 0,
-            batch: true,
-            ..RendererConfig::default()
-        },
-    );
-    // Rendering in the background: the UI keeps getting the GPU.
-    renderer.yield_to_ui(true);
-    for provider in providers {
-        renderer.providers_mut().register(provider.clone());
-    }
-    if let Some(effects) = effects {
-        renderer.sync_effects(effects);
-    }
+    let renderer_on = |gpu| {
+        let mut renderer = Renderer::with_config(
+            gpu,
+            RendererConfig {
+                frame_cache_bytes: 0,
+                batch: true,
+                ..RendererConfig::default()
+            },
+        );
+        // Rendering in the background: the UI keeps getting the GPU.
+        renderer.yield_to_ui(true);
+        for provider in providers {
+            renderer.providers_mut().register(provider.clone());
+        }
+        if let Some(effects) = effects {
+            renderer.sync_effects(effects);
+        }
+        renderer
+    };
+    let mut renderer = renderer_on(gpu);
     let comp_frames = |comp: &PrimPath| {
         let stage = stage.as_ref().ok()?;
         bae_motion::query::comp_info(stage, comp).map(|c| c.frame_count())
     };
     // What this render wrote: a later item does not write over it.
     let mut written: Vec<Written> = Vec::new();
+    let mut losses = 0;
     loop {
+        if losses >= MOST_LOSSES {
+            let mut q = queue.lock();
+            if !q.batch.is_empty() {
+                q.error = Some(tr(CARD_LOST_AGAIN).to_owned());
+            }
+            break;
+        }
         let Some(job) = queue.lock().take_next(&comp_frames) else {
             break;
         };
+        if renderer.gpu().is_lost()
+            && let Some(gpu) = gpu_after_loss(queue, &job.cancel)
+        {
+            renderer = renderer_on(gpu);
+        }
         let mut log = RenderLog::new(&job);
         if let Some(error) = &log.failed {
             // (The panel shows it; it renders all the same.)
@@ -3074,14 +3245,29 @@ pub(crate) fn run_worker(
                         tr("Another item of this render just wrote “{file}”. Choose another file name.")
                             .replace("{file}", &taken.path.display().to_string()),
                     )),
-                    None => render_job(
-                        &mut renderer,
-                        &mut evaluator,
-                        stage,
-                        &job,
-                        &mut progress,
-                        preview,
-                    ),
+                    None => {
+                        // And whether the graphics card was lost with it.
+                        let mut renders = |on: &mut Renderer| {
+                            let result =
+                                render_job(on, &mut evaluator, stage, &job, &mut progress, preview);
+                            let lost = result.is_err() && on.gpu().notice_loss();
+                            if lost {
+                                losses += 1;
+                                queue.lock().lost = Some(Arc::downgrade(on.gpu()));
+                            }
+                            (result, lost)
+                        };
+                        let (result, lost) = renders(&mut renderer);
+                        // Once more on the one that comes. (If this item takes that one with it as
+                        // well, it fails, and the others go on.)
+                        if lost && let Some(gpu) = gpu_after_loss(queue, &job.cancel) {
+                            tracing::warn!("the graphics card was lost: {} begins again", job.comp);
+                            renderer = renderer_on(gpu);
+                            renders(&mut renderer).0
+                        } else {
+                            result
+                        }
+                    }
                 };
                 if result.is_ok() {
                     written.extend(writes);
@@ -3089,7 +3275,13 @@ pub(crate) fn run_worker(
                 match result {
                     Ok(status) => status,
                     Err(error) => {
-                        let message = failure_message(&error, tr);
+                        // (A lost graphics card shows up as errors of many kinds.)
+                        let of_card = matches!(error, RenderError::Gpu(_) | RenderError::Other(_));
+                        let message = if of_card && renderer.gpu().notice_loss() {
+                            tr(CARD_LOST).to_owned()
+                        } else {
+                            failure_message(&error, tr)
+                        };
                         cause = Some(error.to_string());
                         ItemStatus::Failed(message)
                     }
@@ -3097,7 +3289,11 @@ pub(crate) fn run_worker(
             }
         };
         completed += 1;
-        succeeded &= matches!(status, ItemStatus::Done { .. });
+        let is_done = matches!(status, ItemStatus::Done { .. });
+        succeeded &= is_done;
+        if is_done {
+            losses = 0;
+        }
         if let Some(cause) = &cause {
             tracing::warn!("rendering {} failed: {cause}", job.comp);
         }
@@ -4035,6 +4231,12 @@ fn item_ui(
         if let Some(path) = item.written.first() {
             whole_path(ui, tr("Not written:"), path);
         }
+        // (Render is grey, and "install it and render again" is easily said.)
+        let again = bae_ui::widgets::link(ui, tr("Render Again"))
+            .labeled(egui::WidgetType::Link, &name("Render Again"));
+        if again.clicked() {
+            *command = Some((item.id, ItemAction::RenderAgain));
+        }
     }
     // AE has the name alone, and greys it: where it is, is what people ask.
     if let Some(path) = rendered_file(item) {
@@ -4605,8 +4807,8 @@ pub(crate) const ZH: &[(&str, &str)] = &[
         "这台电脑没有 H.265（HEVC）的解码器。",
     ),
     (
-        "Exporting H.264 and HEVC needs FFmpeg, which is not installed. Install it and render again. Ubuntu, Debian: sudo apt install ffmpeg. Fedora: sudo dnf install ffmpeg. Arch: sudo pacman -S ffmpeg.",
-        "导出 H.264、HEVC 要用到 FFmpeg，这台电脑还没装。装好后再渲染。Ubuntu、Debian：sudo apt install ffmpeg；Fedora：sudo dnf install ffmpeg；Arch：sudo pacman -S ffmpeg。",
+        "Exporting this format needs FFmpeg, which is not installed. Install it and render again. CachyOS, Arch: sudo pacman -S ffmpeg. Ubuntu, Debian: sudo apt install ffmpeg. Fedora: sudo dnf install ffmpeg.",
+        "导出这种格式要用到 FFmpeg，这台电脑还没装。装好后再渲染。CachyOS、Arch：sudo pacman -S ffmpeg；Ubuntu、Debian：sudo apt install ffmpeg；Fedora：sudo dnf install ffmpeg。",
     ),
     (
         "The installed FFmpeg cannot write this format. Install a complete FFmpeg (on Fedora the one of RPM Fusion) and render again, or choose another format.",
@@ -4615,6 +4817,10 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     (
         "HEVC movies written on Linux have no alpha channel. Choose ProRes 4444, or no alpha channel.",
         "在 Linux 上导出的 HEVC 不带 Alpha 通道。请选 ProRes 4444，或者不要 Alpha 通道。",
+    ),
+    (
+        "FFmpeg stopped answering, so the movie could not be finished. Render it again.",
+        "FFmpeg 没有响应了，影片没能写完。请重新渲染。",
     ),
     (
         "The system H.264 encoder is unavailable.",
@@ -4635,12 +4841,20 @@ pub(crate) const ZH: &[(&str, &str)] = &[
     ),
     ("The composition no longer exists.", "合成已不存在。"),
     (
+        "The graphics card stopped responding, so the render stopped. Render again. If that happens each time, render at a lower resolution.",
+        "显卡停止了响应，渲染也停了。请再渲染一次；如果每次都这样，请用低一档的分辨率渲染。",
+    ),
+    (
         "There is not enough graphics memory for frame {frame}, so the render stopped there. Close other programs that use the graphics card, render at a lower resolution, or turn off Enable Multi-Frame Rendering in Preferences > Memory & CPU, then render again.",
         "第 {frame} 帧显存不够，渲染停在了那里。关掉其他占用显卡的程序，或者降低渲染的分辨率，或者在“首选项 > 内存和 CPU”里关掉“启用多帧渲染”，再渲染一次。",
     ),
     (
         "The GPU stopped drawing, so the frames would come out black. Save the project and restart BAE, then render again.",
         "GPU 已停止绘制，渲染出来的帧会是全黑的。请保存项目、重新启动 BAE 后再渲染。",
+    ),
+    (
+        "The graphics card stopped responding again and again, so the render stopped. What was not rendered is still in the queue.",
+        "显卡一再停止响应，渲染因此停了下来。没有渲染的项目仍在队列中。",
     ),
     (
         "The render stopped at frame {frame}: the footage “{file}” could not be read ({reason}). Check the file, or import it again, then render again.",
@@ -5381,6 +5595,75 @@ mod tests {
         assert_eq!(q.items().len(), 1);
         assert_eq!(sanitize("  ../a#b  "), "_a_b");
         assert_eq!(sanitize("..."), "comp");
+    }
+
+    /// "Choose another file name": without this Render stayed grey.
+    #[test]
+    fn what_failed_waits_again_when_something_is_done_about_it() {
+        let comp = comp_info("/comps/a", "A");
+        let mut q = RenderQueue::default();
+        let id = q.add(&comp, Path::new("/renders"));
+        let failed = || ItemStatus::Failed("the disk is full".to_owned());
+        let stopped = || ItemStatus::Stopped {
+            done: 1,
+            total: 6,
+            first: None,
+        };
+        let render = |q: &mut RenderQueue, status: ItemStatus| {
+            q.running = false;
+            assert!(q.begin());
+            let job = q.take_next(&|_| Some(30)).unwrap();
+            job.cancel.store(true, Ordering::Relaxed);
+            q.set_status(id, status);
+        };
+        let waits = |q: &mut RenderQueue| {
+            let item = q.item_mut(id).unwrap();
+            item.follow(&comp);
+            item.status == ItemStatus::Queued && !item.cancel.load(Ordering::Relaxed)
+        };
+        let changes: [fn(&mut QueueItem, bool); 5] = [
+            |item, was| item.outputs[0].output = format!("/renders/was {was}.mov"),
+            |item, was| {
+                let formats = [ExportFormat::Png, ExportFormat::Jpeg];
+                item.outputs[0].set_format(formats[usize::from(was)]);
+            },
+            |item, was| item.outputs[0].start_number = Some(was.into()),
+            |item, was| {
+                let sizes = [QueueResolution::Half, QueueResolution::Third];
+                item.resolution = sizes[usize::from(was)];
+            },
+            |item, _| item.end -= 1,
+        ];
+        for change in changes {
+            for (status, was_stopped) in [(failed(), false), (stopped(), true)] {
+                render(&mut q, status);
+                assert!(!waits(&mut q));
+                q.item_mut(id).unwrap().comment = "what a day".into();
+                assert!(!waits(&mut q));
+                change(q.item_mut(id).unwrap(), was_stopped);
+                assert!(waits(&mut q), "stopped: {was_stopped}");
+            }
+        }
+        render(&mut q, failed());
+        q.item_mut(id).unwrap().render = false;
+        assert!(!waits(&mut q));
+        q.item_mut(id).unwrap().render = true;
+        assert!(waits(&mut q));
+        // One that was canceled before its turn.
+        q.cancel(id);
+        assert!(!waits(&mut q));
+        q.item_mut(id).unwrap().end += 1;
+        assert!(waits(&mut q));
+        // What is done stays done.
+        let done = ItemStatus::Done {
+            files: 1,
+            first: "/renders/a.mov".into(),
+            seconds: 1.0,
+            warnings: Vec::new(),
+        };
+        render(&mut q, done);
+        q.item_mut(id).unwrap().end -= 1;
+        assert!(!waits(&mut q));
     }
 
     /// This module's Chinese, without switching the UI language under other
@@ -6332,8 +6615,7 @@ mod tests {
         }
     }
 
-    /// The same queued jobs use the system encoders on both desktops.
-    #[cfg(any(target_os = "macos", windows))]
+    /// The same queued jobs use the system encoders on every desktop.
     #[test]
     fn renders_available_movies() {
         let Some(gpu) = gpu() else {
@@ -6344,6 +6626,13 @@ mod tests {
         let comp = scene
             .comp("main", 320, 240, FrameRate::FPS_30, Time::ONE_SECOND)
             .unwrap();
+        // (Not every encoder of the other systems writes this.)
+        let hdr = cfg!(target_os = "linux");
+        if hdr {
+            let project = scene.prim("/project", "Project").unwrap();
+            let space = bae_model::Value::String("Rec.2100 PQ".into());
+            scene.set(&project, "working_space", space).unwrap();
+        }
         let stage = Project::from_stage(scene.into_stage()).stage;
         let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
         let mut q = RenderQueue::default();
@@ -6351,9 +6640,7 @@ mod tests {
             ExportFormat::H264,
             ExportFormat::ProRes4444,
             ExportFormat::ProRes422,
-            #[cfg(any(windows, target_os = "macos"))]
             ExportFormat::QuickTimeH264,
-            #[cfg(any(windows, target_os = "macos"))]
             ExportFormat::QuickTimeHevc,
             ExportFormat::Hevc,
         ]
@@ -6368,6 +6655,9 @@ mod tests {
             let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
             let item = q.item_mut(id).unwrap();
             item.outputs[0].set_format(format);
+            if hdr && format == ExportFormat::Hevc {
+                (item.outputs[0].bits, item.outputs[0].embed_profile) = (10, true);
+            }
             item.outputs[0].output = dir
                 .path()
                 .join(format!("m_{}.{}", format.name(), format.extension()))
@@ -6400,8 +6690,13 @@ mod tests {
             let file = dir
                 .path()
                 .join(format!("m_{}.{}", format.name(), format.extension()));
-            let len = std::fs::metadata(&file).map(|m| m.len()).unwrap_or(0);
-            assert!(len > 0, "{} not written", file.display());
+            let bytes = std::fs::read(&file).unwrap_or_default();
+            assert!(!bytes.is_empty(), "{} not written", file.display());
+            // BT.2020, PQ, and the matrix of BT.2020.
+            let tag = b"colrnclx\0\x09\0\x10\0\x09";
+            if hdr && format == ExportFormat::Hevc {
+                assert!(bytes.windows(tag.len()).any(|part| part == tag));
+            }
         }
     }
 
@@ -7325,6 +7620,182 @@ mod tests {
         .unwrap_err();
         assert!(error.to_string().contains("GPU stopped drawing"), "{error}");
         assert_eq!(std::fs::read_dir(dir.path()).unwrap().count(), 0);
+
+        // The item says it in words that fit a card that is lost: BAE has it back by itself.
+        let queue = SharedRenderQueue::default();
+        queue
+            .lock()
+            .add_with_format(&info, dir.path(), ExportFormat::Png);
+        assert!(queue.lock().begin());
+        let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
+        let evaluator = AnimEvaluator::new(None);
+        run_worker(&queue, &snapshot, gpu, &[], None, evaluator, None);
+        let status = queue.lock().items()[0].status.clone();
+        assert_eq!(status, ItemStatus::Failed(tr(CARD_LOST).to_owned()));
+    }
+
+    /// As many graphics cards as wanted; `None`: this computer has none.
+    fn cards<const N: usize>() -> Option<[Arc<GpuContext>; N]> {
+        let card = |_| {
+            let desc = bae_gpu::GpuContextDescriptor::default().with_env();
+            GpuContext::new_headless(desc).ok()
+        };
+        let cards: Vec<_> = (0..N).map_while(card).collect();
+        cards.try_into().ok()
+    }
+
+    /// Renders what is queued. As long as there is another one of `cards`, the driver is reset when
+    /// `at` percent of an item are done, and the window has the next one after `wait` milliseconds.
+    fn render_and_lose(
+        queue: &SharedRenderQueue,
+        stage: &Stage,
+        cards: &[Arc<GpuContext>],
+        at: usize,
+        wait: u64,
+    ) {
+        let items = {
+            let mut q = queue.lock();
+            q.gpu = Some(cards[0].clone());
+            assert!(q.begin());
+            q.batch.len()
+        };
+        let now = AtomicUsize::new(0);
+        let feedback = RenderFeedback(Arc::new({
+            let (queue, cards) = (queue.clone(), cards.to_vec());
+            move |event| {
+                let RenderEvent::Progress(percent) = event else {
+                    return;
+                };
+                let card = now.load(Ordering::Relaxed);
+                let Some(next) = cards.get(card + 1).cloned() else {
+                    return;
+                };
+                if usize::from(percent) * items % 100 >= at {
+                    now.store(card + 1, Ordering::Relaxed);
+                    cards[card].simulate_device_loss();
+                    let queue = queue.clone();
+                    let comes = move || {
+                        std::thread::sleep(std::time::Duration::from_millis(wait));
+                        queue.lock().gpu = Some(next);
+                    };
+                    match wait {
+                        0 => comes(),
+                        _ => drop(std::thread::spawn(comes)),
+                    }
+                }
+            }
+        }));
+        let snapshot = crate::preview_snapshot::PreviewSnapshot::take(stage);
+        let (gpu, evaluator) = (cards[0].clone(), AnimEvaluator::new(None));
+        run_worker(queue, &snapshot, gpu, &[], None, evaluator, Some(&feedback));
+        let lost = cards.iter().filter(|card| card.is_lost()).count();
+        assert_eq!(lost, cards.len() - 1);
+    }
+
+    /// The driver is reset while the first item renders, and the window opens the card again, at once
+    /// or a little later: that item begins once more, and both have all their frames.
+    #[test]
+    fn a_queue_goes_on_once_the_card_is_there_again() {
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        for wait in [0, 300] {
+            let Some(cards) = cards::<2>() else {
+                return;
+            };
+            let dir = tempfile::tempdir().unwrap();
+            let file = |item: &str, frame: &str| dir.path().join(format!("{item}_{frame}.png"));
+            let queue = SharedRenderQueue::default();
+            for item in ["a", "b"] {
+                let mut q = queue.lock();
+                let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
+                let output = file(item, "[####]").to_string_lossy().into();
+                q.item_mut(id).unwrap().outputs[0].output = output;
+            }
+            render_and_lose(&queue, &stage, &cards, 20, wait);
+            for item in queue.lock().items() {
+                let done = matches!(item.status, ItemStatus::Done { files: 30, .. });
+                assert!(done, "after {wait}: {:?}", item.status);
+            }
+            for frame in 0..30 {
+                let [a, b] = ["a", "b"].map(|item| {
+                    let file = file(item, &format!("{frame:04}"));
+                    std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+                });
+                assert!(a == b, "frame {frame}");
+            }
+        }
+    }
+
+    /// Items that take every graphics card with them stop the render before the window gives up; the
+    /// window knows that it was not the driver alone. What was not rendered is still queued.
+    #[test]
+    fn a_queue_that_takes_every_card_stops() {
+        let Some(cards) = cards::<5>() else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let queue = SharedRenderQueue::default();
+        for item in ["a", "b", "c"] {
+            let mut q = queue.lock();
+            let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
+            let output = dir.path().join(format!("{item}_[####].png"));
+            q.item_mut(id).unwrap().outputs[0].output = output.to_string_lossy().into();
+        }
+        render_and_lose(&queue, &stage, &cards, 20, 0);
+        let q = queue.lock();
+        let [a, b, c] = q.items() else {
+            panic!("three items");
+        };
+        for item in [a, b] {
+            assert!(
+                matches!(item.status, ItemStatus::Failed(_)),
+                "{:?}",
+                item.status
+            );
+        }
+        assert_eq!(c.status, ItemStatus::Queued);
+        assert_eq!(q.error.as_deref(), Some(tr(CARD_LOST_AGAIN)));
+        assert!(!q.running);
+        drop(q);
+        let mut resources = Resources::default();
+        resources.insert(queue);
+        assert!(lost_rendering(&resources, &cards[3]));
+        assert!(!lost_rendering(&resources, &cards[4]));
+    }
+
+    /// With Skip existing files the second try writes the movies of the first one again: the one that
+    /// was being written, and one that was done.
+    #[test]
+    fn a_movie_that_was_begun_is_no_existing_one() {
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        for at in [20, 70] {
+            let Some(cards) = cards::<2>() else {
+                return;
+            };
+            let dir = tempfile::tempdir().unwrap();
+            let queue = SharedRenderQueue::default();
+            {
+                let mut q = queue.lock();
+                let id = q.add_with_format(&info, dir.path(), ExportFormat::QuickTimeAnimation);
+                q.add_output(id);
+                let item = q.item_mut(id).unwrap();
+                item.skip_existing = true;
+                for (output, name) in item.outputs.iter_mut().zip(["one.mov", "two.mov"]) {
+                    output.output = dir.path().join(name).to_string_lossy().into();
+                }
+            }
+            render_and_lose(&queue, &stage, &cards, at, 0);
+            let q = queue.lock();
+            let status = &q.items()[0].status;
+            let done = matches!(status, ItemStatus::Done { files: 2, .. });
+            assert!(done, "at {at}: {status:?}");
+            let [one, two] =
+                ["one.mov", "two.mov"].map(|name| std::fs::read(dir.path().join(name)));
+            assert_eq!(one.unwrap().len(), two.unwrap().len(), "both are whole");
+        }
     }
 
     /// Export ▸ Play Sound When Render Finishes: the system's alert sound

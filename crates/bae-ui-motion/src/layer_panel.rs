@@ -943,6 +943,11 @@ impl LayerPanel {
         comp: &PrimPath,
         time: Time,
     ) -> Option<std::sync::Arc<EvaluatedComp>> {
+        // (The graphics card was lost, and another one draws.)
+        let gone = |gpu: &mut GpuPreview| !gpu.is_current(cx.resources);
+        if self.gpu.take_if(gone).is_some() {
+            self.gpu_tried = false;
+        }
         let eval = crate::viewer::live_evaluator(&mut self.eval, cx, session);
         if let Some(g) = &self.gpu
             && !eval

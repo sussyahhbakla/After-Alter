@@ -6660,6 +6660,9 @@ impl Builder<'_, '_> {
             id.hash(&mut h);
             crate::input::hash_value(value, &mut h);
         }
+        if let variant @ 1.. = effect.variant() {
+            variant.hash(&mut h);
+        }
         frame.layer_bounds.hash(&mut h);
         // Where all of the layer is asked for the effect makes the same picture
         // wherever the layer goes.

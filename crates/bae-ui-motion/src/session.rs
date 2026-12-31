@@ -785,6 +785,8 @@ pub struct Session {
     /// That no device is there was said to somebody who played sound.
     no_sound_said: bool,
     opening_audio: bool,
+    /// The next frame opens the device ([`SharedSession::warm_up_audio`]).
+    open_sound: bool,
     audio_clock: bool,
     mute_slow_preview: bool,
     /// Nobody sees BAE's windows ([`Session::set_window_seen`]).
@@ -1004,6 +1006,7 @@ impl Session {
             master_db,
             retry_audio_after,
             opening_audio,
+            open_sound,
             no_sound_said,
             mute_slow_preview,
             unwatched,
@@ -1148,6 +1151,7 @@ impl Session {
             master_db,
             retry_audio_after,
             opening_audio,
+            open_sound,
             no_sound_said,
             mute_slow_preview,
             unwatched,
@@ -1200,7 +1204,7 @@ impl SharedSession {
     /// session is held only between driver calls: an app dropped meanwhile
     /// frees its session, and the device opened for it is closed.
     fn open_audio(session: &WeakSession) -> Result<(), String> {
-        bae_gpu::warm_up::lower_priority();
+        lower_priority();
         let devices = bae_media::playback::OutputDevices::enumerate();
         let Some(shared) = session.upgrade() else {
             return Ok(());
@@ -1280,6 +1284,8 @@ impl SharedSession {
 
     /// Refresh the device picker when opened after a device was plugged in.
     pub fn refresh_output_devices(&self) {
+        // (An output that went is opened again first: what the page says is of that.)
+        self.retry_audio();
         let mut s = self.lock();
         if s.refreshing_devices || s.opening_audio {
             return;
@@ -1291,7 +1297,7 @@ impl SharedSession {
         if std::thread::Builder::new()
             .name("bae-audio-endpoints".into())
             .spawn(move || {
-                bae_gpu::warm_up::lower_priority();
+                lower_priority();
                 let devices = Arc::new(bae_media::playback::OutputDevices::enumerate());
                 if let Some(shared) = session.upgrade() {
                     let mut s = shared.lock();
@@ -1392,22 +1398,41 @@ impl SharedSession {
     /// Every frame: the device of a preview that plays went away (a headset switched off or
     /// taken by a phone, another one plugged in). It is opened again, and the sound comes back by itself.
     pub fn keep_sound(&self) {
-        let gone = {
-            let s = self.lock();
-            let lost = |output: &bae_media::playback::AudioOutput| {
-                output.watch();
-                output.device_lost()
-            };
-            // (Without any device there is nothing to try every two seconds.)
-            s.is_playing()
-                && s.output
-                    .as_ref()
-                    .map_or(!s.output_devices.outputs.is_empty(), lost)
+        let (gone, asked) = {
+            let mut s = self.lock();
+            (s.lacks_sound(), std::mem::take(&mut s.open_sound))
         };
-        if gone {
+        if asked {
+            self.start_audio();
+        } else if gone {
             self.retry_audio();
         }
     }
+
+    /// Opens a device that is still not there, or lost.
+    fn warm_up_audio(&self) {
+        if !cfg!(target_os = "linux") {
+            self.start_audio();
+            return;
+        }
+        let mut s = self.lock();
+        // The next frame does it: this thread's priority is a low one ([`lower_priority`]).
+        s.open_sound = true;
+        // (When the sound was opened there was no log yet.)
+        let system = &s.output_devices.system;
+        if !system.is_empty() {
+            tracing::info!("sound goes through {system}");
+        }
+        drop(s);
+        bae_gpu::warm_up::request_redraw();
+    }
+}
+
+/// For a thread that opens the sound. Not on Linux, where a thread is as low as the one that
+/// starts it: those that hand over the sound are started from here.
+fn lower_priority() {
+    #[cfg(not(target_os = "linux"))]
+    bae_gpu::warm_up::lower_priority();
 }
 
 /// Whether the sound goes where it should: the device is there, and is the default one if that
@@ -1431,7 +1456,7 @@ impl bae_gpu::WarmUp for WeakSession {
 
     fn run(&self, _gpu: &Arc<bae_gpu::GpuContext>) -> Result<(), String> {
         if let Some(session) = self.upgrade() {
-            session.start_audio();
+            session.warm_up_audio();
         }
         Ok(())
     }
@@ -1658,7 +1683,10 @@ impl Session {
     pub fn audio_output_info(&self) -> Option<(&str, u16, u32)> {
         let output = self.output.as_ref().filter(|o| !o.device_lost())?;
         let (name, channels) = output.device_info();
-        Some((name, channels, output.sample_rate()))
+        // (The system may have another default device since it was opened.)
+        let now = Some(&*self.output_devices.default_name);
+        let now = now.filter(|now| output.follows_default() && !now.is_empty());
+        Some((now.unwrap_or(name), channels, output.sample_rate()))
     }
 
     pub(crate) fn text_range(&self, layer: Option<&PrimPath>) -> Option<std::ops::Range<usize>> {
@@ -2292,6 +2320,17 @@ impl Session {
         self.playback.is_some()
     }
 
+    /// A preview plays without its sound, and there may be a device to open.
+    fn lacks_sound(&self) -> bool {
+        let lost = |output: &bae_media::playback::AudioOutput| {
+            output.watch();
+            output.device_lost()
+        };
+        // (Without any device there is nothing to try every two seconds.)
+        let some = !self.output_devices.outputs.is_empty() || self.output_devices.away;
+        self.is_playing() && self.output.as_ref().map_or(some, lost)
+    }
+
     /// How the preview that plays does it, to go on with it later ([`Self::play_on`]).
     pub(crate) fn run(&self) -> Option<Run> {
         let shortcut = self.playback.as_ref()?.shortcut;
@@ -2593,14 +2632,22 @@ impl Session {
                         .cloned(),
                 );
         self.mix_revision = None;
-        if mix.is_empty() {
+        self.footage_sound = !mix.is_empty();
+        if !self.footage_sound {
             output.stop();
             return;
         }
         output.set_muted(false);
         output.prepare(mix);
         output.seek(from, range, repeat);
-        self.footage_sound = true;
+    }
+
+    /// How much of the Footage panel's preview sound was heard: nothing as long as it is on its
+    /// way. `None`: it has no sound, or none any more.
+    pub(crate) fn footage_heard(&self) -> Option<Duration> {
+        let output = self.output.as_ref().filter(|_| self.footage_sound)?;
+        let heard = output.elapsed().as_seconds().max(0.);
+        (!output.finished()).then(|| Duration::from_secs_f64(heard))
     }
 
     /// Silence the Footage panel's preview sound.
@@ -2809,12 +2856,20 @@ impl Session {
         output.set_loop(repeat);
         let device = sound::Device {
             ready: output.ready(),
+            later: output.later(),
             heard: Duration::from_secs_f64(output.elapsed().as_seconds().max(0.)),
         };
         match sound.step(clock, now, device) {
             sound::Step::Run => {}
             sound::Step::Play => output.release(),
-            sound::Step::Clock(at) => pb.started = now.checked_sub(at).unwrap_or(now),
+            sound::Step::Clock(at) => {
+                pb.started = now.checked_sub(at).unwrap_or(now);
+                if at.is_zero() {
+                    // (It waits for the sound: that is no slow preview.)
+                    let stats = &mut self.playback_stats;
+                    (stats.sample, stats.frames) = (Some(now), 0);
+                }
+            }
             sound::Step::Cue(due) => match pb.position(due, repeat) {
                 Some(at) => output.cue(at, pb.range, repeat),
                 None => {
@@ -2847,8 +2902,13 @@ impl Session {
             return;
         }
         self.playback_stats.drawn = None;
-        if pb.holding && pb.requested.elapsed() < PREROLL_MAX {
+        // The device may have slept: the first sounds would be lost.
+        let waking = pb.ordinal == 0
+            && pb.sound.is_some()
+            && self.output.as_ref().is_some_and(|output| output.waking());
+        if waking || pb.holding && pb.requested.elapsed() < PREROLL_MAX {
             pb.started = now;
+            self.playback_stats.sample = Some(now);
             return;
         }
         pb.unseen += 1;
@@ -3035,6 +3095,31 @@ mod tests {
             work_area: TimeRange::new(Time::ZERO, Time::from_seconds(2.0)),
             bg_color: [0.0; 4],
             display_start: Time::ZERO,
+        }
+    }
+
+    /// Also while the sound server is away; not where there has never been a device.
+    #[test]
+    fn a_preview_looks_for_the_sound_it_lost() {
+        let mut s = Session::default();
+        let devices = |away, outputs: &[(String, String)]| {
+            Arc::new(bae_media::playback::OutputDevices {
+                away,
+                outputs: outputs.into(),
+                ..Default::default()
+            })
+        };
+        let speakers = [("pulseaudio:left".to_owned(), "Left".to_owned())];
+        for (away, outputs, looks) in [
+            (true, &[][..], true),
+            (false, &speakers, true),
+            (false, &[], false),
+        ] {
+            s.output_devices = devices(away, outputs);
+            s.play(&info());
+            assert_eq!(s.lacks_sound(), looks);
+            s.stop();
+            assert!(!s.lacks_sound());
         }
     }
 
@@ -3578,6 +3663,7 @@ mod tests {
                 ..Default::default()
             });
             (s.refreshing_devices, s.opening_audio) = (true, true);
+            s.open_sound = true;
             s.audio_mapping = (true, true);
             s.master_db = -12.0;
             s.retry_audio_after = Some(Instant::now());
@@ -3641,6 +3727,7 @@ mod tests {
             "output_devices",
             "refreshing_devices",
             "opening_audio",
+            "open_sound",
             "audio_mapping",
             "master_db",
             "retry_audio_after",
@@ -3713,5 +3800,20 @@ mod tests {
         let s = shared.lock();
         assert!(s.open_comps.is_empty());
         assert_eq!(s.output.is_some(), opened);
+    }
+
+    /// On Linux the threads that hand over the sound would have the low priority of the one
+    /// that warms up.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn what_warms_up_leaves_the_sound_to_the_next_frame() {
+        let shared = SharedSession::default();
+        let tried =
+            |s: &Session| s.opening_audio || s.output.is_some() || s.retry_audio_after.is_some();
+        shared.warm_up_audio();
+        assert!(!tried(&shared.lock()));
+        shared.keep_sound();
+        assert!(tried(&shared.lock()));
+        settle(&shared);
     }
 }

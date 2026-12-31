@@ -127,22 +127,20 @@ pub fn dollar_property(vm: &mut Vm, name: Atom) -> Option<Value> {
 /// `$.includePath` folder.
 pub fn find_file(vm: &Vm, path: &Path) -> Option<PathBuf> {
     if path.is_absolute() {
-        return path.is_file().then(|| path.to_owned());
+        return (vm.find_script)(path);
     }
     let here = Path::new(&*vm.file).parent().map(Path::to_owned);
     here.into_iter()
         .chain(vm.include_path.iter().cloned())
         .map(|dir| dir.join(path))
         .chain(std::iter::once(path.to_owned()))
-        .find(|p| p.is_file())
+        .find_map(|p| (vm.find_script)(&p))
 }
 
 /// Runs a script file (`.jsx` or JSXBIN) for the script that asks ([`Vm::run_loaded`]): its result.
 pub fn run_file(vm: &mut Vm, path: &Path) -> R {
-    let text = match std::fs::read(path) {
-        Ok(bytes) => String::from_utf8_lossy(&bytes)
-            .trim_start_matches('\u{FEFF}')
-            .to_owned(),
+    let text = match (vm.read_script)(path) {
+        Ok(text) => text.trim_start_matches('\u{FEFF}').to_owned(),
         Err(e) => {
             return vm.throw(ErrorKind::Io, &format!("{}: {e}", path.display()));
         }

@@ -75,28 +75,35 @@ pub fn noted_in(file: PathBuf) {
 
 /// BAE has just written the copy at `path`.
 pub fn wrote(path: &Path) {
-    note(own(), path);
+    // (Read before the list is taken: a share that falls silent keeps nobody else from it.)
+    let copy = Copy::of(path);
+    own().note(path, copy);
 }
 
 /// [`wrote`] in a panic hook: the thread that crashed may be in here.
 pub fn wrote_while_crashing(path: &Path) {
-    match OWN.try_lock() {
-        Ok(own) => note(own, path),
-        Err(TryLockError::Poisoned(own)) => note(own.into_inner(), path),
-        Err(TryLockError::WouldBlock) => {}
+    let copy = Copy::of(path);
+    if let Some(mut own) = own_if_free() {
+        own.note(path, copy);
     }
 }
 
-fn note(mut own: MutexGuard<'_, Own>, path: &Path) {
-    match Copy::of(path) {
-        Ok(copy) => {
-            own.copies.retain(|c| c.path != path);
-            own.copies.push(copy);
-            let over = own.copies.len().saturating_sub(NOTED);
-            own.copies.drain(..over);
-            own.write();
+/// The same: the copy at `from` is at `to` now, byte for byte.
+pub fn carried_while_crashing(from: &Path, to: &Path) {
+    if let Some(mut own) = own_if_free() {
+        own.copies.retain(|c| c.path != to);
+        if let Some(copy) = own.copies.iter_mut().find(|c| c.path == from) {
+            copy.path = to.to_owned();
         }
-        Err(error) => tracing::warn!("{} is not noted: {error}", path.display()),
+        own.write();
+    }
+}
+
+fn own_if_free() -> Option<MutexGuard<'static, Own>> {
+    match OWN.try_lock() {
+        Ok(own) => Some(own),
+        Err(TryLockError::Poisoned(own)) => Some(own.into_inner()),
+        Err(TryLockError::WouldBlock) => None,
     }
 }
 
@@ -137,11 +144,24 @@ pub fn older_than(dir: &Path, age: Duration) -> Vec<PathBuf> {
 }
 
 impl Own {
+    fn note(&mut self, path: &Path, copy: std::io::Result<Copy>) {
+        match copy {
+            Ok(copy) => {
+                self.copies.retain(|c| c.path != path);
+                self.copies.push(copy);
+                let over = self.copies.len().saturating_sub(NOTED);
+                self.copies.drain(..over);
+                self.write();
+            }
+            Err(error) => tracing::warn!("{} is not noted: {error}", path.display()),
+        }
+    }
+
     fn write(&self) {
         let Some(file) = &self.file else {
             return;
         };
-        let json = serde_json::to_vec(&self.copies).expect("serializes");
+        let json = crate::recent::places_as_json(&self.copies);
         let written = file
             .parent()
             .map_or(Ok(()), std::fs::create_dir_all)

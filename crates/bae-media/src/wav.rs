@@ -1,16 +1,18 @@
 //! Mono or stereo sound files. WAV and AIFF take integer PCM, WAV also takes float.
-//! AAC and MP3 are encoded by the operating system. The final path is published only after the
-//! sizes and data have been flushed successfully.
+//! AAC and MP3 are encoded by the operating system, on Linux by an `ffmpeg` program. The final
+//! path is published only after the sizes and data have been flushed successfully.
 use crate::pcm::{self, Pcm};
 use std::io::{self, BufWriter, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use tempfile::NamedTempFile;
 
-#[cfg(any(windows, target_os = "macos"))]
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
 use crate::AudioBuffer;
 use crate::MediaError;
 #[cfg(target_os = "macos")]
 use crate::apple::AudioFile;
+#[cfg(target_os = "linux")]
+use crate::linux_ffmpeg::AudioFile;
 #[cfg(windows)]
 use crate::media_foundation::AudioFile;
 
@@ -21,7 +23,7 @@ pub struct SoundWriter {
 }
 enum File {
     Pcm(WavWriter),
-    #[cfg(any(windows, target_os = "macos"))]
+    #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
     Native(AudioFile, AudioBuffer, PathBuf, tempfile::TempDir, usize),
 }
 /// Kilobits per second. The last choice is the default.
@@ -52,7 +54,7 @@ impl SoundWriter {
                 WavWriter::pcm_file(path, rate, channels, pcm, format == "aiff")
                     .map_err(|e| MediaError::write(path, e))?,
             ),
-            #[cfg(any(windows, target_os = "macos"))]
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             "mp3" | "m4a" if matches!(rate, 44100 | 48000) && matches!(channels, 1 | 2) => {
                 let parent = path
                     .parent()
@@ -75,7 +77,11 @@ impl SoundWriter {
                     samples: Vec::new(),
                 };
                 // Keep a full final block. Short writes can lose the Windows MP3 tail.
-                let keep = if format == "mp3" { 4096 } else { 0 };
+                let keep = if cfg!(windows) && format == "mp3" {
+                    4096
+                } else {
+                    0
+                };
                 File::Native(sink, buffer, temp, dir, keep)
             }
             _ => return Err(MediaError::Unsupported(format.into())),
@@ -90,12 +96,12 @@ impl SoundWriter {
             File::Pcm(w) => w
                 .write_interleaved(samples)
                 .map_err(|e| MediaError::write(&self.path, e)),
-            #[cfg(any(windows, target_os = "macos"))]
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             File::Native(w, b, _, _, keep) => {
                 b.samples.extend_from_slice(samples);
                 if b.samples.len() >= 2 * *keep && !b.samples.is_empty() {
                     let tail = b.samples.split_off(b.samples.len() - *keep);
-                    w.append(b)?;
+                    w.append(b).map_err(|e| asked_for(&self.path, e))?;
                     b.samples.clear();
                     b.samples.extend(tail);
                 }
@@ -107,18 +113,27 @@ impl SoundWriter {
         let path = &self.path;
         match self.file {
             File::Pcm(w) => w.finish().map_err(|e| MediaError::write(path, e)),
-            #[cfg(any(windows, target_os = "macos"))]
+            #[cfg(any(windows, target_os = "macos", target_os = "linux"))]
             File::Native(mut w, mut b, temp, _dir, keep) => {
                 if !b.samples.is_empty() {
                     b.samples.resize(keep.max(b.samples.len()), 0.);
-                    w.append(&b)?;
+                    w.append(&b).map_err(|e| asked_for(path, e))?;
                 }
-                w.finish(&temp)?;
+                w.finish(&temp).map_err(|e| asked_for(path, e))?;
                 let file = std::fs::metadata(&temp).map_err(|e| MediaError::write(path, e))?;
                 std::fs::rename(temp, path).map_err(|e| MediaError::write(path, e))?;
                 Ok(file.len())
             }
         }
+    }
+}
+
+/// What went wrong with the file the encoder writes, said of `path`, which it becomes.
+#[cfg(any(windows, target_os = "macos", target_os = "linux"))]
+fn asked_for(path: &Path, error: MediaError) -> MediaError {
+    match error {
+        MediaError::Write { source, .. } => MediaError::write(path, source),
+        error => error,
     }
 }
 
@@ -287,5 +302,42 @@ impl WavWriter {
         let temp = self.out.into_inner().map_err(|e| e.into_error())?;
         temp.persist(&self.path)?;
         Ok(u64::from(self.bytes) + u64::from(self.header))
+    }
+}
+
+#[cfg(all(test, target_os = "linux", feature = "movie-tests"))]
+mod tests {
+    use super::*;
+
+    /// The file the encoder writes has a name that nobody knows.
+    #[test]
+    fn a_full_disk_is_said_of_the_file_that_was_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("a.mp3");
+        let temp = dir.path().join("audio.mp3");
+        std::os::unix::fs::symlink("/dev/full", &temp).unwrap();
+        let settings = crate::export::AudioEncodeSettings {
+            sample_rate: 48000,
+            channels: 2,
+            codec: "mp3".into(),
+        };
+        let buffer = AudioBuffer {
+            sample_rate: 48000,
+            channels: 2,
+            samples: Vec::new(),
+        };
+        let sink = AudioFile::new(&temp, &settings, 128_000).unwrap();
+        let mut writer = SoundWriter {
+            path: path.clone(),
+            file: File::Native(sink, buffer, temp, dir, 0),
+        };
+        let written = writer.write_interleaved(&vec![0.5; 960_000]);
+        match written.and_then(|()| writer.finish()).unwrap_err() {
+            MediaError::Write { path: said, source } => {
+                assert_eq!(said, path);
+                assert_eq!(source.kind(), io::ErrorKind::StorageFull);
+            }
+            error => panic!("{error}"),
+        }
     }
 }

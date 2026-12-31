@@ -192,6 +192,8 @@ pub struct AdapterReport {
     pub vendor: u32,
     /// PCI device id.
     pub device: u32,
+    /// Where it is plugged in (`0000:01:00.0`), if the system tells.
+    pub address: String,
     /// Driver name.
     pub driver: String,
     /// Driver version / details.
@@ -208,6 +210,7 @@ impl AdapterReport {
             device_type: device_type_name(info.device_type),
             vendor: info.vendor,
             device: info.device,
+            address: info.device_pci_bus_id.clone(),
             driver: info.driver.clone(),
             driver_info: info.driver_info.clone(),
             selected,
@@ -247,6 +250,10 @@ pub struct GpuReport {
     pub adapters: Vec<AdapterReport>,
     /// The selected adapter.
     pub selected: AdapterReport,
+    /// The memory of its own it has, in bytes, where it has any and the system tells.
+    pub own_memory: Option<u64>,
+    /// The performance level that is right for it ([`crate::level`]).
+    pub level: &'static str,
     /// Derived capabilities.
     pub capabilities: GpuCapabilities,
     /// Enabled device features.
@@ -308,6 +315,11 @@ impl GpuReport {
             searched_backends: format!("{:?}", ctx.descriptor().backends),
             adapters,
             selected: AdapterReport::new(info, true),
+            own_memory: crate::level::machine().and_then(|machine| match machine.kind {
+                crate::level::Kind::Card(own) => Some(own),
+                _ => None,
+            }),
+            level: crate::level::automatic().key(),
             capabilities: ctx.capabilities().clone(),
             enabled_features: feature_names(features),
             unsupported_optional_features: feature_names(
@@ -337,7 +349,12 @@ impl GpuReport {
 pub const WGPU_VERSION: &str = "30";
 
 fn same_adapter(a: &wgpu::AdapterInfo, b: &wgpu::AdapterInfo) -> bool {
-    a.name == b.name && a.backend == b.backend && a.device == b.device && a.vendor == b.vendor
+    let place = a.device_pci_bus_id == b.device_pci_bus_id;
+    a.name == b.name
+        && a.backend == b.backend
+        && a.device == b.device
+        && a.vendor == b.vendor
+        && place
 }
 
 /// Names of the set features, e.g. `["TIMESTAMP_QUERY", "SHADER_F16"]`.
@@ -390,9 +407,13 @@ impl fmt::Display for GpuReport {
         )?;
         writeln!(f, "\nAdapters:")?;
         for a in &self.adapters {
+            let at = match &*a.address {
+                "" => String::new(),
+                address => format!(" at {address}"),
+            };
             writeln!(
                 f,
-                "  {} {} [{} / {}] vendor {:#06x} device {:#06x} driver {} {}",
+                "  {} {} [{} / {}] vendor {:#06x} device {:#06x}{at} driver {} {}",
                 if a.selected { "*" } else { " " },
                 a.name,
                 a.backend,
@@ -411,9 +432,14 @@ impl fmt::Display for GpuReport {
             )?;
         }
         writeln!(f, "\nCapabilities:")?;
-        let rows: [(&str, String); 19] = [
+        let rows: [(&str, String); 21] = [
             ("software rasterizer", yes(caps.software).into()),
             ("unified memory", yes(caps.unified_memory).into()),
+            (
+                "memory of its own",
+                self.own_memory.map_or_else(|| yes(false).into(), bytes),
+            ),
+            ("performance level", self.level.into()),
             (
                 "timestamps (pass / encoder / in-pass)",
                 format!(

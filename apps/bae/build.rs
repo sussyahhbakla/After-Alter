@@ -10,7 +10,9 @@
 //!
 //! Linux: functions with the same code are linked once, as Windows' linker does by itself.
 
+use std::ffi::OsString;
 use std::path::PathBuf;
+use std::process::Command;
 use std::{env, fs};
 
 fn main() {
@@ -45,8 +47,34 @@ fn main() {
     let target_arch = env::var("CARGO_CFG_TARGET_ARCH").unwrap_or_default();
     let release = env::var("PROFILE").is_ok_and(|profile| profile == "release");
     if target_os == "linux" && target_arch == "x86_64" && release {
-        println!("cargo:rustc-link-arg-bins=-Wl,--icf=all");
+        let same_code_once = "-Wl,--icf=all";
+        if linker_takes(same_code_once) {
+            println!("cargo:rustc-link-arg-bins={same_code_once}");
+        } else {
+            println!("cargo:warning=the linker is not LLD: the program will be larger");
+        }
     }
+}
+
+/// Whether the linker that BAE is linked with knows `option`, tried with an empty program. (The
+/// rustc of a distribution may use GNU's, which does not know LLD's.)
+fn linker_takes(option: &str) -> bool {
+    let of_cargo = |name| env::var_os(name).expect("set by cargo");
+    let folder = PathBuf::from(of_cargo("OUT_DIR"));
+    let program = folder.join("empty.rs");
+    fs::write(&program, "fn main() {}").expect("write an empty program");
+    let mut rustc = Command::new(of_cargo("RUSTC"));
+    rustc.arg(&program).arg("--out-dir").arg(&folder);
+    rustc.arg("--target").arg(of_cargo("TARGET"));
+    if let Some(linker) = env::var_os("RUSTC_LINKER") {
+        let mut argument = OsString::from("-Clinker=");
+        argument.push(linker);
+        rustc.arg(argument);
+    }
+    let flags = env::var("CARGO_ENCODED_RUSTFLAGS").unwrap_or_default();
+    rustc.args(flags.split('\x1f').filter(|flag| !flag.is_empty()));
+    rustc.arg(format!("-Clink-arg={option}"));
+    rustc.output().is_ok_and(|done| done.status.success())
 }
 
 fn append_version(resources: &mut Vec<u8>, major: u16, minor: u16, patch: u16) {

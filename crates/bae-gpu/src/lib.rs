@@ -53,16 +53,18 @@ pub use caps::{GpuCapabilities, GpuReport, optional_features};
 pub use context::{
     ADAPTER_ENV, AdapterSelection, BACKEND_ENV, DX12_COMPILER_ENV, DeviceLostInfo,
     DeviceLostSubscription, EDGES_ENV, Faults, GpuContext, GpuContextDescriptor, GpuError,
-    LimitsPreference, POWER_ENV, SIDE_ENV, VALIDATION_ENV, backend_name, device_type_name,
-    dx12_compiler, out_of_memory_errors, parse_backends, primary_backends, simulate_error,
-    simulate_out_of_memory,
+    LimitsPreference, POWER_ENV, SIDE_ENV, VALIDATION_ENV, backend_name, card_name,
+    device_type_name, dx12_compiler, out_of_memory_errors, parse_backends, primary_backends,
+    simulate_error, simulate_out_of_memory,
 };
+#[cfg(target_os = "linux")]
+pub use memory::{LEND_ENV, card_address, card_memory};
 pub use memory::{
-    MEMORY_ENV, MEMORY_LOG, OnlyOnTheCard, in_computers_memory, made_in_computers_memory,
+    MEMORY_ENV, MEMORY_LOG, OnlyOnTheCard, in_computers_memory, lends, made_in_computers_memory,
     pretended_budget, pretended_card, small_card,
 };
-#[cfg(windows)]
-pub use memory::{lend, pretend_small_card};
+#[cfg(any(windows, target_os = "linux"))]
+pub use memory::{lend, pretend_small_card, small_memory_blocks};
 pub use module::GpuModule;
 pub use native::{NativeApi, NativeDevice, NativeTexture};
 pub use pace::Pace;
@@ -76,6 +78,6 @@ pub use viewport::{ViewportTextureId, ViewportTextureRegistry};
 pub use warm_up::WarmUp;
 pub use wgpu;
 #[cfg(windows)]
-pub use wgpu_hal::dx12::{bake_fxc_into, set_fxc_cache_directory, small_memory_blocks};
+pub use wgpu_hal::dx12::{bake_fxc_into, set_fxc_cache_directory};
 pub use wgsl_pack::{Pack, Wgsl};
 pub use writes::{LaterWrites, Writes};

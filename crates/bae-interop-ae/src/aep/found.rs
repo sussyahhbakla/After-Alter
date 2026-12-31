@@ -5,6 +5,8 @@
 use std::collections::HashMap;
 use std::path::Path;
 
+use bae_model::asset::is_same_elsewhere;
+
 use super::write::{Chunks, children, id_in, string};
 use super::{Chunk, Fields, parse_chunks, update::body};
 use crate::Interchange;
@@ -29,7 +31,8 @@ impl FoundFootage {
         let recorded = files(file);
         let found = files(open).into_iter().filter_map(|(id, now)| {
             let was = recorded.get(&id)?;
-            (place(was) != place(&now)).then(|| (id, (was.clone(), now)))
+            let same = place(was) == place(&now) || is_same_elsewhere(was, Path::new(&now));
+            (!same).then(|| (id, (was.clone(), now)))
         });
         FoundFootage(found.collect())
     }
@@ -115,9 +118,9 @@ impl FoundFootage {
 }
 
 /// `path` as it is on a Mac, where a share is a volume: the same file seen from another
-/// computer is not moved.
+/// computer is not moved. ([`is_same_elsewhere`]: nor is one on a disk of another computer.)
 fn place(path: &str) -> String {
-    let path = path.replace('\\', "/").to_lowercase();
+    let path = bae_model::file_key(&path.replace('\\', "/"));
     match path.strip_prefix("//").and_then(|p| p.split_once('/')) {
         Some((_, share)) => format!("/volumes/{share}"),
         None => path,

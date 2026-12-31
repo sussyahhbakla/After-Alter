@@ -39,6 +39,7 @@ const DECLARED: &[&str] = &[
     "effects/color/temporal_stats.rs",
     // Wave Warp and Ripple (the family's other effects do not).
     "effects/distort/mod.rs",
+    "effects/temporal/deblur.rs",
     "effects/temporal/mod.rs",
     "effects/temporal/timewarp.rs",
     "obsolete/lightning.rs",

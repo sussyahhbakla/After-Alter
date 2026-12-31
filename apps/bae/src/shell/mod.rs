@@ -29,12 +29,19 @@ mod cep_views;
 #[cfg(any(target_os = "macos", windows))]
 mod dialog_area;
 mod dialogs;
+#[cfg(target_os = "linux")]
+mod ends_linux;
+#[cfg(target_os = "linux")]
+mod file_dialog;
 mod floating;
-#[cfg(any(target_os = "macos", windows))]
+#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
 mod font_changes;
 mod for_script;
-#[cfg(any(target_os = "macos", windows, test))]
+pub(crate) mod given;
+#[cfg(any(target_os = "macos", windows, target_os = "linux", test))]
 mod import_options;
+#[cfg(target_os = "linux")]
+mod kde_keys;
 mod leaving;
 #[cfg(target_os = "macos")]
 mod mac_cursor;
@@ -43,8 +50,14 @@ mod mac_panels;
 #[cfg(target_os = "macos")]
 mod mac_quit;
 pub(crate) mod menu;
+#[cfg(target_os = "linux")]
+mod menu_windows;
 mod native_menus;
+#[cfg(target_os = "linux")]
+pub(crate) mod no_start_linux;
 mod numpad;
+#[cfg(target_os = "linux")]
+mod only_one_linux;
 #[cfg(target_os = "macos")]
 mod open_documents;
 #[cfg(not(any(target_os = "macos", windows)))]
@@ -60,6 +73,8 @@ mod save_guard;
 mod script_bindings;
 mod seen;
 pub(crate) mod system_color;
+#[cfg(target_os = "linux")]
+mod title_bar;
 mod upkeep;
 #[cfg(windows)]
 mod win_close;
@@ -67,7 +82,9 @@ mod win_close;
 mod win_dpi;
 #[cfg(windows)]
 mod win_import;
-#[cfg(any(windows, test))]
+// (Linux needs only what is about Ctrl+V.)
+#[cfg(any(windows, target_os = "linux", test))]
+#[cfg_attr(not(windows), allow(dead_code))]
 mod win_keys;
 #[cfg(windows)]
 mod win_menu_colors;
@@ -76,6 +93,10 @@ mod win_save;
 #[cfg(windows)]
 mod win_stuck;
 mod window_state;
+#[cfg(target_os = "linux")]
+pub(crate) mod window_system;
+#[cfg(target_os = "linux")]
+mod x11;
 
 #[cfg(any(target_os = "macos", windows))]
 pub(crate) use dialogs::in_a_window;
@@ -86,6 +107,7 @@ use plain_menu as muda;
 #[cfg(all(test, any(target_os = "macos", windows)))]
 pub(crate) use menu::undo_redo_text;
 
+use std::io::Write as _;
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -98,8 +120,9 @@ use bae_gpu::{
     AdapterSelection, DeviceLostSubscription, GpuContext, GpuContextDescriptor, GpuError,
     PresentModePreference, SurfaceColorPreference, SurfaceOptions, WindowSurface, wgpu,
 };
-use bae_platform::single_instance::SingleInstanceError;
-use bae_platform::{AppDirs, GlobalOptions, SettingsFile, SingleInstance, clipboard, crash};
+use bae_platform::{AppDirs, GlobalOptions, SettingsFile, clipboard, crash};
+#[cfg(not(target_os = "linux"))]
+use bae_platform::{SingleInstance, single_instance::SingleInstanceError};
 use winit::application::ApplicationHandler;
 use winit::event::WindowEvent;
 use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop, EventLoopClosed, EventLoopProxy};
@@ -157,7 +180,18 @@ pub(crate) const GPU_GONE_KEPT: &str = "The graphics driver stopped. A copy of w
 pub(crate) const GPU_GONE_NOT_KEPT: &str = "The graphics driver stopped, and BAE has to end. What was changed since the project was last saved could not be kept: {why}";
 pub(crate) const GPU_GONE: &str = "The graphics driver stopped, and BAE has to end.";
 /// BAE does not start.
-pub(crate) const NO_CARD: &str = "BAE found no graphics card it can use and cannot start. Update the graphics driver, or restart the computer.";
+pub(crate) const NO_CARD: &str = if cfg!(target_os = "linux") {
+    // (The packages of Arch, and of what is made from it.)
+    "BAE found no graphics card it can use and cannot start. Install the card's Vulkan driver: vulkan-radeon (AMD), vulkan-intel (Intel) or nvidia-utils (NVIDIA). If it is installed already, restart the computer: after an update it may not work until then. Without a graphics card, vulkan-swrast lets the processor draw, which is much slower."
+} else {
+    "BAE found no graphics card it can use and cannot start. Update the graphics driver, or restart the computer."
+};
+/// It starts, with a card made of software.
+pub(crate) const SOFTWARE_CARD: &str = if cfg!(target_os = "linux") {
+    "BAE found no graphics card it can use: the processor draws, which is much slower. If this computer has one, install its Vulkan driver: vulkan-radeon (AMD), vulkan-intel (Intel) or nvidia-utils (NVIDIA)."
+} else {
+    "BAE found no graphics card it can use: the processor draws, which is much slower. If this computer has one, update its driver."
+};
 /// Windows' software card is old, and draws most layer styles wrong (`bae_gpu::software_card`).
 pub(crate) const STYLES_LACK: &str = "No graphics card: some layer styles are not drawn.";
 /// Other programs have the graphics card's memory, and BAE gave some back for them.
@@ -256,6 +290,11 @@ impl AppModule for ShellModule {
                 }
             }
         });
+        // No command opens a page of Preferences that is not there.
+        let variants = app.registry::<bae_ui::CommandVariant>();
+        for page in crate::updates::PAGES_OUT {
+            variants.unregister(&format!("{}.{page}", bae_ui::settings::ACTION));
+        }
     }
 }
 
@@ -317,11 +356,17 @@ enum UserEvent {
     /// see `open_documents`) or a later launch of BAE (Explorer, the command
     /// line), which hands them over and exits. Empty: just come forward.
     OpenFiles(Vec<std::path::PathBuf>),
+    /// Those of a later launch that waits to hear that they arrived.
+    #[cfg(target_os = "linux")]
+    Offered(only_one_linux::Offer),
     #[cfg(target_os = "macos")]
     Render(bae_ui_motion::render_queue::RenderEvent),
     /// macOS wants BAE to quit, and there is something to ask ([`mac_quit`]).
     #[cfg(target_os = "macos")]
     Quit,
+    /// The desktop's session ends, or a signal ends BAE.
+    #[cfg(target_os = "linux")]
+    Ends(ends_linux::Told),
     /// An agent's tool calls wait in the MCP mailbox (`agent_host`).
     Agent,
     /// Illustrator's transfer panel wants something of the document.
@@ -335,6 +380,9 @@ enum UserEvent {
     Updates,
     /// Plug-ins and scripts lie where BAE does not look for them.
     Misplaced(crate::misplaced::Misplaced),
+    /// The keys that KDE has, and those that were told before.
+    #[cfg(target_os = "linux")]
+    KdeKeys(Vec<kde_keys::Held>, String),
     /// The plug-in and script folders were read, or searched again (Preferences).
     Folders(crate::folders::Told),
     AexDialog(Box<Result<bae_aex::effect::dialog::Changes, String>>),
@@ -405,7 +453,7 @@ fn end_as_it_is(reason: &str) -> ! {
 
 /// [`last_words`] of a crash.
 #[cfg(windows)]
-fn farewell(outcomes: &[crash::EmergencyOutcome]) {
+fn farewell(_: &str, outcomes: &[crash::EmergencyOutcome]) {
     win_stuck::say(&last_words(outcomes));
 }
 
@@ -486,8 +534,15 @@ const EDITING_SHOWN_FOR: Duration = Duration::from_secs(10);
 /// How long file commands wait for the frame that commits a value being typed
 /// before they run anyway (a window that does not redraw, e.g. minimized).
 const COMMIT_WAIT: Duration = Duration::from_millis(300);
-/// How often device recovery is attempted before giving up.
+/// How often in a row device recovery is attempted before giving up.
 const MAX_DEVICE_RECOVERIES: u32 = 3;
+/// After a device worked for so long the next loss is the first of a row again: a driver may
+/// lose it each time the computer sleeps.
+const WORKS_AGAIN: Duration = Duration::from_secs(60);
+/// A driver that is setting a card up again may make no device for some seconds: so often one is
+/// asked for, once a second, the last time of another card, too. (Nothing can be drawn until
+/// there is one.)
+const DEVICE_TRIES: u32 = 8;
 
 /// The single-instance lock and channel of the GUI.
 const INSTANCE: &str = "bae-gui";
@@ -507,8 +562,22 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     crate::i18n::init_from_env();
     let dirs = app.resource::<AppDirs>().cloned();
 
+    #[cfg(target_os = "linux")]
+    if global.smoke_test.is_none() {
+        no_start_linux::begins();
+        ends_linux::watch_libraries();
+        // (For what is said before the window comes.)
+        crate::i18n::apply_setting(prefs.current().str(bae_prefs::keys::LANGUAGE));
+    }
+
     // One GUI per user, except for smoke tests (CI, or next to a running instance).
     let mut instance = match (&dirs, global.smoke_test) {
+        #[cfg(target_os = "linux")]
+        (Some(dirs), None) => match only_one_linux::begins(&dirs.state, &global.open) {
+            Ok(instance) => instance,
+            Err(ends) => return ends,
+        },
+        #[cfg(not(target_os = "linux"))]
         (Some(dirs), None) => match SingleInstance::acquire(&dirs.state, INSTANCE) {
             Ok(guard) => Some(guard),
             Err(SingleInstanceError::AlreadyRunning { pid }) => {
@@ -541,17 +610,23 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         },
         _ => None,
     };
-
     let mut builder = EventLoop::<UserEvent>::with_user_event();
     #[cfg(windows)]
     {
         use winit::platform::windows::EventLoopBuilderExtWindows as _;
         builder.with_msg_hook(win_keys::hook());
     }
+    #[cfg(target_os = "linux")]
+    window_system::choose(&mut builder, &prefs.current());
     let event_loop = match builder.build() {
         Ok(event_loop) => event_loop,
         Err(error) => {
             tracing::error!("cannot create the event loop: {error}");
+            #[cfg(target_os = "linux")]
+            if global.smoke_test.is_none() {
+                no_start_linux::no_window(&error.to_string());
+                return ExitCode::FAILURE;
+            }
             eprintln!(
                 "{}: cannot open a window: {error}",
                 bae_platform::BINARY_NAME
@@ -559,6 +634,15 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             return ExitCode::FAILURE;
         }
     };
+    #[cfg(target_os = "linux")]
+    window_system::chosen(&event_loop);
+    // Before anything of this session can go wrong.
+    let last_one =
+        (dirs.as_ref().filter(|_| global.smoke_test.is_none())).and_then(crate::session::begin);
+    #[cfg(target_os = "linux")]
+    if global.smoke_test.is_none() {
+        ends_linux::watch_display(&event_loop);
+    }
     let proxy = event_loop.create_proxy();
     #[cfg(any(target_os = "macos", windows))]
     {
@@ -575,7 +659,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     // Whether this version is new, waits for a newer one, or has to make room for the old one
     // again: before there is a window. (Not another BAE beside the one that runs.)
     let updates = match (&dirs, &instance) {
-        (Some(dirs), Some(_)) => {
+        (Some(dirs), Some(_)) if bae_platform::SELF_UPDATE => {
             let proxy = std::sync::Mutex::new(proxy.clone());
             let changed = move || drop(proxy.lock().unwrap().send_event(UserEvent::Updates));
             match crate::updates::Updates::start(
@@ -594,7 +678,13 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         let proxy = std::sync::Mutex::new(proxy.clone());
         let served = instance.serve(move |paths| {
             let proxy = proxy.lock().unwrap();
-            let _ = proxy.send_event(UserEvent::OpenFiles(paths));
+            let sends = |event| proxy.send_event(event).is_ok();
+            #[cfg(target_os = "linux")]
+            {
+                only_one_linux::window_takes(paths, sends)
+            }
+            #[cfg(not(target_os = "linux"))]
+            sends(UserEvent::OpenFiles(paths))
         });
         if let Err(error) = served {
             tracing::warn!("projects opened while BAE runs cannot reach it: {error}");
@@ -621,6 +711,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             let _ = proxy.send_event(UserEvent::OpenFiles(paths));
         });
     }
+    #[cfg(target_os = "linux")]
+    font_changes::watch();
 
     let window_file = dirs
         .as_ref()
@@ -668,7 +760,12 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     // `bae <project>`: open it now. One project at a time, like AE.
     let mut startup_error = None;
     let settings = prefs.current();
-    let startup = global.open.first().map(|p| p.as_path()).or_else(|| {
+    // (A preset, a plug-in or footage comes in once the window is there. A smoke test ends with an
+    // error where a file is missing.)
+    let given_project = (global.open.iter()).find(|p| {
+        given::is_project(p) || p.is_dir() || global.smoke_test.is_some() && !p.is_file()
+    });
+    let startup = given_project.map(|p| p.as_path()).or_else(|| {
         if global.safe_mode {
             None
         } else {
@@ -677,16 +774,14 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     });
     // `bae Film.aep` (and double-clicking one): read like File > Open
     // Project, on a worker once the window is up.
-    let startup_ae = global
-        .open
-        .first()
+    let startup_ae = given_project
         .filter(|p| files::opens_as_ae(p))
-        .map(|p| open_files_invocation(std::slice::from_ref(p)));
+        .map(|p| given::open(p));
     if let Some(path) = startup.filter(|_| startup_ae.is_none()) {
         if global.open.len() > 1 {
             tracing::warn!("only the first project is opened: {}", path.display());
         }
-        let result = if global.open.is_empty() {
+        let result = if given_project.is_none() {
             Document::load_template(path).map(|opened| document.replace(opened))
         } else {
             document.open(path)
@@ -709,7 +804,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             }
             // A missing template at startup: the blank project, without a
             // dialog on every launch (File > New Project says why).
-            Err(error) if global.open.is_empty() && global.smoke_test.is_none() => {
+            Err(error) if given_project.is_none() && global.smoke_test.is_none() => {
                 tracing::warn!(
                     "project template not loaded: {}",
                     crate::file_error::describe_open(path, &error)
@@ -779,11 +874,18 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     workspace.set_extra_commands(document.command_titles());
     // The last session crashed: Crash Repair Options come first (Home after).
     let mut crash_copy = None;
-    if global.smoke_test.is_none()
-        && let Some(crash) = app.remove_resource::<crate::emergency::PreviousCrash>()
-    {
-        crash_copy.clone_from(&crash.copy);
-        workspace.offer_crash_repair(crash.copy, crash.card);
+    let mut ask_about_left = true;
+    if let Some(crash) = last_one {
+        crash_copy = crash.left;
+        if !crash.closed {
+            // (They name the copy.)
+            ask_about_left = crash_copy.is_none();
+            let copy = crash_copy.as_ref().map(|left| left.copy.clone());
+            workspace.offer_crash_repair(copy, crash.copy.is_some(), crash.card);
+        } else if let Some(why) = crash.not_kept {
+            let text = tr(crate::emergency::NOT_KEPT).replace("{error}", &why);
+            workspace.alert(PendingAlert::new(Alert::ok(AlertKind::Warning, text)));
+        }
     }
     if startup.is_none() && global.smoke_test.is_none() && !global.safe_mode {
         workspace.start_without_project();
@@ -834,10 +936,13 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         native_menus: Vec::new(),
         #[cfg(not(any(target_os = "macos", windows)))]
         menu_bar: Default::default(),
+        #[cfg(target_os = "linux")]
+        menus: Default::default(),
         native_menu_shown: None,
         repaint_at: None,
         heard: None,
         last_present: None,
+        shown: false,
         redraws: Default::default(),
         hidden: None,
         passed: None,
@@ -845,6 +950,8 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         to_show: None,
         last_resize: None,
         recoveries: 0,
+        lost: None,
+        stale: false,
         last_words: None,
         debug_lose_card: std::env::var_os(DEBUG_LOSE_CARD).map(Into::into),
         gate: CommitGate::default(),
@@ -890,6 +997,13 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         plugin_failures: Default::default(),
         dismissed_plugin_waits: Default::default(),
         misplaced: None,
+        card_notice: None,
+        #[cfg(target_os = "linux")]
+        ends: Default::default(),
+        #[cfg(target_os = "linux")]
+        kde_keys: None,
+        #[cfg(target_os = "linux")]
+        kde_keys_to_tell: false,
         unlike_illustrator: Default::default(),
         collab_client: None,
         #[cfg(any(target_os = "macos", windows))]
@@ -903,6 +1017,13 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         #[cfg(any(target_os = "macos", windows))]
         cep_last_caught: Default::default(),
     };
+    if let Some(project) = given_project {
+        let opens = startup_ae.as_ref().is_none_or(Option::is_some);
+        shell.tell_not_opened(given::beside(project, &global.open, opens));
+    } else if !global.open.is_empty() {
+        let paths = global.open.iter().map(std::path::absolute);
+        shell.given(&paths.filter_map(Result::ok).collect::<Vec<_>>());
+    }
     shell.pending.extend(startup_ae.flatten());
     shell.workspace.updates = updates.map(|mut updates| {
         updates.plug_ins = shell.app.resource::<Arc<bae_ui_market::Service>>().cloned();
@@ -928,26 +1049,38 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         }));
         if let Some(dirs) = shell.app.resource::<AppDirs>() {
             let note = dirs.state_file(crate::autosave::left::FILE_NAME);
-            shell.ask_about_left = crash_copy.is_none();
+            shell.ask_about_left = ask_about_left;
             crate::autosave::own::noted_in(dirs.state_file(crate::autosave::own::FILE_NAME));
             let ended_badly = crate::session::ended_badly();
             let autosave = std::mem::take(&mut shell.autosave);
             shell.autosave = autosave.noted_in(note, crash_copy, ended_badly);
         }
-        if let Some(path) = global.open.first() {
+        if let Some(path) = given_project {
             shell.opened(path);
         }
         crate::file_association::register_open_with();
         if let Some(dirs) = shell.app.resource::<AppDirs>() {
             look_for_misplaced(shell.proxy.clone(), dirs.clone());
+            #[cfg(target_os = "linux")]
+            kde_keys::look(shell.proxy.clone(), dirs.clone());
         }
         shell.start_agent_endpoint();
         shell.start_illustrator_link();
         shell.emergency = Some(crate::emergency::Emergency::install(
             crate::headless::recovery_dir(&shell.app),
         ));
+        #[cfg(target_os = "linux")]
+        {
+            shell.ends = ends_linux::Ends::listen(&shell.proxy);
+        }
     }
-    if let Err(error) = event_loop.run_app(&mut shell) {
+    let ended = event_loop.run_app(&mut shell);
+    // (Files that come now would be lost: whoever brings them waits, and opens them itself.)
+    #[cfg(target_os = "linux")]
+    if let Some(instance) = &mut instance {
+        instance.stop_serving();
+    }
+    if let Err(error) = ended {
         tracing::error!("event loop error: {error}");
         return ExitCode::FAILURE;
     }
@@ -978,7 +1111,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
             tracing::error!("the new version is not installed: {problem:?}");
             leaving::step(OTHER_STARTS, TAKEN_DOWN_WITHIN);
             drop(instance);
-            let again = std::env::current_exe()
+            let again = bae_platform::own_program::to_start_anew()
                 .and_then(|exe| std::process::Command::new(exe).args(project).spawn());
             if let Err(error) = again {
                 tracing::error!("cannot start again: {error}");
@@ -994,7 +1127,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         drop(shell);
         leaving::step(OTHER_STARTS, TAKEN_DOWN_WITHIN);
         drop(instance);
-        let launched = std::env::current_exe().and_then(|exe| {
+        let launched = bae_platform::own_program::to_start_anew().and_then(|exe| {
             let mut command = std::process::Command::new(exe);
             if safe {
                 command.arg("--safe-mode");
@@ -1004,6 +1137,9 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         // The window is gone: the system's message box says why.
         if let Err(error) = launched {
             leaving::writes("the user reads why");
+            #[cfg(target_os = "linux")]
+            no_start_linux::not_again(&error.to_string());
+            #[cfg(not(target_os = "linux"))]
             rfd::MessageDialog::new()
                 .set_title(if safe {
                     tr("Start in Safe Mode...")
@@ -1022,10 +1158,18 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     // to. (A process ended before that leaves them next to the file, for the
     // next one to open it.)
     let last_words = shell.last_words.take();
+    // (The box is a program of its own. What comes next may never come back: it is the driver that
+    // stopped, and it takes down what it has of BAE's.)
+    #[cfg(target_os = "linux")]
+    if let Some(words) = &last_words {
+        leaving::writes("the user reads why");
+        bae_platform::message::say(bae_platform::APP_NAME, words);
+    }
     leaving::step(ALL_IT_HAD, ALL_WITHIN);
     drop(shell);
     leaving::step(OTHER_STARTS, TAKEN_DOWN_WITHIN);
     drop(instance);
+    #[cfg(not(target_os = "linux"))]
     if let Some(words) = last_words {
         leaving::writes("the user reads why");
         rfd::MessageDialog::new()
@@ -1137,6 +1281,16 @@ struct Shell {
     dismissed_plugin_waits: crate::plugin_waits::Dismissed,
     /// Plug-ins and scripts in the wrong place that the user was not told of yet.
     misplaced: Option<crate::misplaced::Misplaced>,
+    /// What is to be said about the graphics card BAE started with ([`Self::show_card_notice`]).
+    card_notice: Option<String>,
+    /// What is known of an end from outside.
+    #[cfg(target_os = "linux")]
+    ends: ends_linux::Ends,
+    /// Keys of BAE's that KDE has, and whether that is still to be told.
+    #[cfg(target_os = "linux")]
+    kde_keys: Option<kde_keys::Taken>,
+    #[cfg(target_os = "linux")]
+    kde_keys_to_tell: bool,
     unlike_illustrator: crate::unlike_illustrator::UnlikeIllustrator,
     /// This installation's ID in shared folders (read when first sharing).
     collab_client: Option<bae_sync::ClientId>,
@@ -1195,12 +1349,17 @@ struct Shell {
     /// The menu bar drawn in the window.
     #[cfg(not(any(target_os = "macos", windows)))]
     menu_bar: bae_ui::menu_bar::MenuBar,
+    /// The menu that took the place of a popup too big for its window.
+    #[cfg(target_os = "linux")]
+    menus: menu_windows::Menus,
     /// The popup whose system menu was shown, its viewport and the paths of
     /// the menu's lines by id number, until its menu event comes.
     native_menu_shown: Option<(egui::Id, egui::ViewportId, Vec<Vec<usize>>)>,
     repaint_at: Option<Instant>,
     /// When the last frame reached the surface (paces idle repaints).
     last_present: Option<Instant>,
+    /// Whether the main window has shown a picture: BAE has started.
+    shown: bool,
     /// When the oldest pointer event no frame has shown yet came.
     heard: Option<Instant>,
     /// Who asks for the pictures.
@@ -1217,6 +1376,13 @@ struct Shell {
     /// Time of the last `Resized` event while live-resize mode is on.
     last_resize: Option<Instant>,
     recoveries: u32,
+    /// When the device was lost last, and how often in a row by then ([`WORKS_AGAIN`]) while nothing
+    /// was rendered with it.
+    lost: Option<(Instant, u32)>,
+    /// The window still shows a picture of the device that was lost. The next one is drawn without
+    /// being asked for: on Wayland winit asks for none until the desktop has answered the one
+    /// before, and that may have been lost with the device.
+    stale: bool,
     /// Why BAE ends, said by the system's message box once its windows are gone.
     last_words: Option<String>,
     /// [`DEBUG_LOSE_CARD`].
@@ -1341,22 +1507,36 @@ impl Shell {
             let (title, _) = menu::native_themes(bae_ui::theme::is_light());
             with_exe_icon(attributes.with_theme(Some(title)))
         };
+        #[cfg(target_os = "linux")]
+        let attributes = window_system::named(attributes);
         let window = event_loop
             .create_window(attributes)
             .context("cannot create the main window")?;
+        #[cfg(target_os = "linux")]
+        {
+            x11::set_icon(&window);
+            title_bar::read();
+            title_bar::dress(&window);
+            // winit asks for it before there is a window to be seen, when nobody listens.
+            if self.window_state.maximized {
+                x11::maximize(&window);
+            }
+        }
         Ok(Arc::new(window))
     }
 
-    /// Creates the GPU context, surface, egui state and renderer for `window`.
-    fn create_view(&mut self, window: Arc<Window>) -> anyhow::Result<WindowView> {
+    /// Creates the GPU context, surface, egui state and renderer for `window`. `insist`: where
+    /// the best card does not work, that is an error, and no other one is taken.
+    fn create_view(&mut self, window: Arc<Window>, insist: bool) -> anyhow::Result<WindowView> {
         let mut desc = self
             .app
             .resource::<GpuContextDescriptor>()
             .cloned()
             .unwrap_or_default();
+        desc.allow_software_fallback &= !insist;
         let (gpu, surface) = match GpuContext::new_with_surface(desc.clone(), window.clone()) {
             // The card the user chose does not work.
-            Err(_) if matches!(desc.adapter, AdapterSelection::Named(_)) => {
+            Err(_) if !insist && matches!(desc.adapter, AdapterSelection::Named(_)) => {
                 if let AdapterSelection::Named(card) = std::mem::take(&mut desc.adapter) {
                     crate::graphics_card::gave_up(&self.prefs, card);
                 }
@@ -1489,6 +1669,10 @@ impl Shell {
         if cfg!(any(windows, target_os = "macos")) && self.smoke.is_none() {
             bae_ui::native_menu::shown_everywhere(&egui_ctx);
         }
+        #[cfg(target_os = "linux")]
+        if native_floating && window_system::is_x11() {
+            bae_ui::native_menu::shown_in_floating_windows(&egui_ctx);
+        }
         {
             // A floating window's pass runs in the main window's: any
             // viewport's repaint is a frame.
@@ -1507,8 +1691,11 @@ impl Shell {
             window.theme(),
             Some(gpu.limits().max_texture_dimension_2d as usize),
         );
+        // (egui ends the program where it makes its renderer on a device that is gone, as one can
+        // be from the start while the card is reset.)
+        anyhow::ensure!(!gpu.notice_loss(), "the new GPU device is lost already");
         let mut viewport_info = egui::ViewportInfo::default();
-        egui_winit::update_viewport_info(&mut viewport_info, &egui_ctx, &window, true);
+        floating::look_at(&mut viewport_info, &egui_ctx, &window, None, true);
         let mut renderer = UiRenderer::new(&gpu, surface.sdr_format());
         renderer.set_output(&gpu, surface.format(), surface.color_space());
         bae_ui_motion::set_extended_display(extended_display(surface.color_space()));
@@ -1546,8 +1733,15 @@ impl Shell {
             self.app.insert_resource(picker);
         }
 
+        // Pictures of a device that was lost: nobody draws them any more, and they keep it.
+        if let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>() {
+            let mut session = session.lock();
+            (session.scope_frame, session.scope_source) = (None, None);
+        }
+        bae_ui_motion::render_queue::use_gpu(self.app.resources(), &gpu, &egui_ctx);
         // Placeholder composition until the renderer (workstream 04) publishes one.
         if let Some(registry) = self.app.resource::<Arc<ViewportTextureRegistry>>().cloned() {
+            registry.take_out_all();
             if let Some(old) = self.viewer.take() {
                 registry.remove(old);
             }
@@ -1589,7 +1783,9 @@ impl Shell {
 
     fn fail(&mut self, event_loop: &ActiveEventLoop, error: &anyhow::Error) {
         tracing::error!("{error:#}");
-        eprintln!("{}: {error:#}", bae_platform::BINARY_NAME);
+        // (Not `eprintln`, which panics where nobody listens any more.)
+        let name = bae_platform::BINARY_NAME;
+        let _ = writeln!(std::io::stderr(), "{name}: {error:#}");
         self.exit_code = 1;
         event_loop.exit();
     }
@@ -1604,7 +1800,15 @@ impl Shell {
         {
             tracing::warn!("cannot save the workspace layout: {error}");
         }
-        self.window_state = WindowState::capture(&view.window, &self.window_state);
+        // (Not how it is while a preview fills the screen: BAE would start like that for good. On
+        // Linux it was noted when the preview began.)
+        let before_preview = self.workspace.fullscreen_before_preview();
+        if before_preview.is_none() || cfg!(not(target_os = "linux")) {
+            self.window_state = WindowState::capture(&view.window, &self.window_state);
+        }
+        if let Some(fullscreen) = before_preview {
+            self.window_state.fullscreen = fullscreen;
+        }
         if let Some(file) = &self.window_file
             && let Err(error) = file.save(&self.window_state)
         {
@@ -1647,6 +1851,10 @@ impl Shell {
         };
         match inv.id.as_str() {
             ids::QUIT => {
+                #[cfg(target_os = "linux")]
+                if self.has_answered(event_loop, &inv) {
+                    return;
+                }
                 self.quit(event_loop, &inv);
                 return;
             }
@@ -1699,6 +1907,8 @@ impl Shell {
                     self.autosave.forget(std::path::Path::new(path));
                 }
             }
+            #[cfg(target_os = "linux")]
+            id @ (kde_keys::SHOW | kde_keys::SETTINGS) => self.run_kde_keys(id),
             crate::misplaced::SHOW => {
                 self.set_notice(String::new());
                 if let Some(folder) = inv.params.get("path").and_then(|p| p.as_str()) {
@@ -1753,7 +1963,10 @@ impl Shell {
                     }
                 }
             }
-            ids::HELP => self.not_taken(&inv),
+            ids::HELP => {
+                let lang = bae_ui::i18n::lang().tag();
+                bae_platform::open(&bae_platform::links::help("index", "user/README.md", lang));
+            }
             ids::NOTICE => {
                 if let Some(text) = inv.params["text"].as_str() {
                     self.say(text.to_owned(), inv.params["log"].as_str());
@@ -1983,7 +2196,8 @@ impl Shell {
                                 AlertButton::new(tr("Save Anyway")).key('A'),
                                 AlertButton::new(tr("Cancel")).cancel().default(),
                             ],
-                        ),
+                        )
+                        .read_first(true),
                         then: vec![reply(true), reply(false)],
                     });
                     self.request_redraw();
@@ -2076,8 +2290,9 @@ impl Shell {
                 Err(error) => {
                     let message = files::save_error(&done.target, &error);
                     tracing::error!("{message}");
-                    self.workspace
-                        .alert(PendingAlert::new(Alert::ok(AlertKind::Error, message)));
+                    // (The save dialog may have closed a moment ago.)
+                    let alert = Alert::ok(AlertKind::Error, message).read_first(true);
+                    self.workspace.alert(PendingAlert::new(alert));
                 }
             }
             if let Some(menu) = &mut self.menu {
@@ -3102,6 +3317,11 @@ impl Shell {
                 bae_platform::open(std::path::Path::new(panel));
                 continue;
             }
+            #[cfg(target_os = "linux")]
+            if request == crate::ui::AUDIO_HARDWARE {
+                crate::sound_settings::open();
+                continue;
+            }
             if request == "disk.clean_database_and_cache" {
                 if let (Some(cache), Some(dirs)) = (
                     self.app
@@ -3157,10 +3377,7 @@ impl Shell {
                 self.import_skin();
             } else if request == crate::ae_import::CHOOSE_FOLDER {
                 let _away = dialogs::in_a_window();
-                let mut dialog = rfd::FileDialog::new();
-                if let Some(view) = &self.view {
-                    dialog = dialog.set_parent(&*view.window);
-                }
+                let dialog = dialogs::files(self.view.as_ref().map(|v| &v.window));
                 if let Some(folder) = dialog.pick_folder() {
                     self.workspace.add_ae_folder(&folder);
                 }
@@ -3174,10 +3391,7 @@ impl Shell {
                         .map(|p| crate::document::project_path(&p))
                 } else {
                     let _away = dialogs::in_a_window();
-                    let mut dialog = rfd::FileDialog::new();
-                    if let Some(view) = &self.view {
-                        dialog = dialog.set_parent(&*view.window);
-                    }
+                    let mut dialog = dialogs::files(self.view.as_ref().map(|v| &v.window));
                     if matches!(
                         key,
                         "disk.media_cache_database_folder" | "disk.media_cache_folder"
@@ -3228,10 +3442,7 @@ impl Shell {
             }
             ADD => {
                 let _away = dialogs::in_a_window();
-                let mut dialog = rfd::FileDialog::new();
-                if let Some(view) = &self.view {
-                    dialog = dialog.set_parent(&*view.window);
-                }
+                let dialog = dialogs::files(self.view.as_ref().map(|v| &v.window));
                 dialog.pick_folder().map(|f| folders::with(draft, &f))
             }
             _ => return false,
@@ -3249,10 +3460,8 @@ impl Shell {
     /// custom skin (selected in the dialog, kept on OK).
     fn import_skin(&mut self) {
         let _away = dialogs::in_a_window();
-        let mut dialog = rfd::FileDialog::new().add_filter(tr("BAE Skin"), &["toml"]);
-        if let Some(view) = &self.view {
-            dialog = dialog.set_parent(&*view.window);
-        }
+        let dialog = dialogs::files(self.view.as_ref().map(|v| &v.window));
+        let dialog = dialog.add_filter(tr("BAE Skin"), &["toml"]);
         let Some(path) = dialog.pick_file() else {
             return;
         };
@@ -3272,14 +3481,13 @@ impl Shell {
         let Some((name, text)) = self.workspace.skin_to_export() else {
             return;
         };
-        let _away = dialogs::in_a_window();
-        let mut dialog = rfd::FileDialog::new()
-            .add_filter(tr("BAE Skin"), &["toml"])
-            .set_file_name(format!("{name}.toml"));
-        if let Some(view) = &self.view {
-            dialog = dialog.set_parent(&*view.window);
-        }
-        if let Some(path) = dialog.save_file()
+        let request = bae_ui::files::SaveRequest {
+            title: tr("Save As").to_owned(),
+            filters: vec![(tr("BAE Skin").to_owned(), vec!["toml".to_owned()])],
+            file_name: format!("{name}.toml"),
+            ..Default::default()
+        };
+        if let Some(path) = bae_ui::files::SharedFilePicker::save(self.app.resources(), &request)
             && let Err(error) = std::fs::write(&path, text)
         {
             let text =
@@ -3316,7 +3524,11 @@ impl Shell {
             Some(r) => crate::autosave::tell(r, failed_before, self.autosave.failures()),
             None => None,
         };
-        self.autosave.settle(&self.document);
+        // (After "Don't Save" the project is still open while the other one is read, and stays if that
+        // cannot be opened. Its copy is let go only with it.)
+        if !self.document.gives_up_changes() {
+            self.autosave.settle(&self.document);
+        }
         let mut next = self.autosave.deadline(&prefs);
         if self.document.is_saving() {
             self.auto_save_seconds = None;
@@ -3369,8 +3581,29 @@ impl Shell {
     /// The project at `location` was opened (`opened`), or could not be: asks about
     /// a copy with changes it never got ([`crate::autosave::AutoSave::left_copy`]).
     fn offer_left_copy(&mut self, location: Option<&std::path::Path>, opened: bool) {
-        if let Some(offer) = location.and_then(|at| self.autosave.left_copy(at, opened)) {
+        let offer = location.and_then(|at| self.autosave.left_copy(at, opened));
+        // (After a crash the user may start BAE with the project. One question is enough.)
+        if let Some(offer) = offer.filter(|o| !self.workspace.crash_repair_offers(o.path())) {
             self.offer(offer);
+        }
+    }
+
+    /// The user gave BAE files from outside.
+    fn given(&mut self, paths: &[std::path::PathBuf]) {
+        let (commands, told) = given::sorted(paths, self.app.resources());
+        // Home goes now, not a frame later.
+        if !commands.is_empty() {
+            self.workspace.project_opening();
+        }
+        self.pending.extend(commands);
+        self.tell_not_opened(told);
+    }
+
+    fn tell_not_opened(&mut self, told: Option<String>) {
+        if let Some(text) = told {
+            let alert = Alert::ok(AlertKind::Warning, text);
+            self.workspace.alert(PendingAlert::new(alert));
+            self.request_redraw();
         }
     }
 
@@ -3384,6 +3617,25 @@ impl Shell {
     fn offer(&mut self, offer: crate::autosave::Offer) {
         self.workspace.alert(offer.alert());
         self.request_redraw();
+    }
+
+    /// About the graphics card BAE started with, once neither Home nor a dialog covers it.
+    fn show_card_notice(&mut self) {
+        let free = self.view.as_ref().is_some_and(|v| v.status.is_free())
+            && !self.workspace.modal_open(self.app.resources());
+        let Some(text) = self.card_notice.take_if(|_| free) else {
+            return;
+        };
+        self.set_notice(text);
+        if let Some(view) = &mut self.view {
+            view.status.notice_action = Some(ui::NoticeAction {
+                label: tr("Preferences").to_owned(),
+                invocation: Invocation::with_params(
+                    bae_ui::settings::ACTION,
+                    serde_json::json!({ "page": "memory_cpu" }),
+                ),
+            });
+        }
     }
 
     /// Plugin problems (a plugin failed to load, crashed or was disabled) in
@@ -3400,7 +3652,14 @@ impl Shell {
         {
             market.read_again();
         }
-        if self.plugin_failures.collect(&mut notices) {
+        self.plugin_failures.collect(&mut notices);
+        // (They are told of once, so not while Home or a dialog covers it.)
+        let covered = self.workspace.modal_open(self.app.resources());
+        let status = self.view.as_ref().map(|view| &view.status);
+        if covered && status.is_some_and(|s| s.links_to(crate::plugin_failures::SHOW)) {
+            self.plugin_failures.is_covered();
+        }
+        if !covered && self.plugin_failures.take_news() {
             let (text, action) = self.plugin_failures.notice();
             self.set_notice(text);
             if let Some(view) = &mut self.view {
@@ -3601,7 +3860,7 @@ impl Shell {
             &f.window,
             &event,
             &mut f.held,
-            #[cfg(windows)]
+            #[cfg(not(target_os = "macos"))]
             f.typing,
         );
         // The app's shortcuts work with a floating panel window in front
@@ -3622,6 +3881,10 @@ impl Shell {
         }
         let window = f.window.clone();
         match event {
+            #[cfg(target_os = "linux")]
+            WindowEvent::CloseRequested if window_system::is_wayland() => {
+                self.ends.panel_closes(viewport);
+            }
             WindowEvent::CloseRequested => floats.close_requested(viewport),
             WindowEvent::Resized(size) => {
                 if let Some(f) = floats.get_mut(viewport) {
@@ -3685,6 +3948,12 @@ impl Shell {
     /// commands and Quit after them — and, while a value is being typed, only
     /// after the frame in which ending the edit commits it ([`CommitGate`]).
     fn run_pending(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(target_os = "linux")]
+        if !self.pending.is_empty() && file_dialog::a_closed_menu_is_shown() {
+            self.redraw(event_loop);
+            // (That was none of those the windows ask for.)
+            self.redrawn = false;
+        }
         let batch = std::mem::take(&mut self.pending);
         let editing = self
             .view
@@ -4289,6 +4558,8 @@ impl Shell {
                 }
             }
             Err(error) => {
+                // (The open project stays, with what is not saved of it.)
+                self.document.give_up_changes(false);
                 let error = files::open_error(&job.path, &error);
                 if !crate::view_state::script_opens_nothing(&self.app, &error) {
                     self.workspace
@@ -4372,6 +4643,10 @@ impl Shell {
                 return;
             }
         }
+        #[cfg(target_os = "linux")]
+        if self.is_ready_for_the_session(inv) {
+            return;
+        }
         self.save_window_state();
         event_loop.exit();
         self.restart = flag("restart") && event_loop.exiting();
@@ -4452,6 +4727,8 @@ impl Shell {
 
     /// Recreates the device after a loss, keeping the window and UI state.
     fn recover_device(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(target_os = "linux")]
+        ends_linux::if_display_is_gone();
         let Some(view) = self.view.take() else { return };
         if !view.gpu.is_lost() {
             self.view = Some(view);
@@ -4468,13 +4745,18 @@ impl Shell {
             end_as_it_is(&reason);
         }
         self.recoveries += 1;
+        let before = self.lost.filter(|(at, _)| at.elapsed() < WORKS_AGAIN);
+        // (Not those that a render takes with it: that stops by itself, and BAE stays.)
+        let render = bae_ui_motion::render_queue::lost_rendering(self.app.resources(), &view.gpu);
+        let in_a_row = before.map_or(0, |(_, times)| times) + u32::from(!render);
+        self.lost = Some((Instant::now(), in_a_row));
         let info = view.gpu.lost_info();
         tracing::warn!(
             "GPU device lost ({}); recreating (attempt {})",
             info.map(|i| i.message).unwrap_or_default(),
             self.recoveries
         );
-        if self.recoveries > MAX_DEVICE_RECOVERIES {
+        if in_a_row > MAX_DEVICE_RECOVERIES {
             self.end_without_gpu(
                 event_loop,
                 &anyhow::anyhow!("the GPU device was lost repeatedly; giving up"),
@@ -4494,6 +4776,8 @@ impl Shell {
         // move it to the new egui state.
         let mut view = view;
         let accesskit = view.egui_state.accesskit.take();
+        let software = view.gpu.capabilities().software;
+        let card = view.gpu.adapter_info().clone();
         drop(view); // Release every resource of the dead device first.
         let gone = self.debug_lose_card.as_ref().is_some_and(|file| {
             std::fs::read_to_string(file).is_ok_and(|text| text.contains("gone"))
@@ -4501,7 +4785,18 @@ impl Shell {
         let made = if gone {
             Err(anyhow::anyhow!("no graphics card ({DEBUG_LOSE_CARD})"))
         } else {
-            self.create_view(window)
+            let mut tries = 1;
+            loop {
+                let insist = cfg!(target_os = "linux") && !software && tries < DEVICE_TRIES;
+                match self.create_view(window.clone(), insist) {
+                    Err(error) if insist => {
+                        tracing::warn!("no GPU device yet: {error:#}");
+                        tries += 1;
+                        std::thread::sleep(Duration::from_secs(1));
+                    }
+                    made => break made,
+                }
+            }
         };
         match made {
             Ok(mut view) => {
@@ -4510,12 +4805,15 @@ impl Shell {
                     view.egui_ctx.enable_accesskit();
                 }
                 view.window.request_redraw();
+                let (now, all) = (view.gpu.adapter_info(), view.gpu.available_adapters());
+                let other = crate::graphics_card::went_over(&card, now, all);
                 self.view = Some(view);
-                // Said once per run; later losses recover silently.
-                if self.recoveries == 1 {
+                self.stale = cfg!(target_os = "linux");
+                // Said once per run; later losses recover silently, unless another card draws.
+                if self.recoveries == 1 || other.is_some() {
                     self.workspace.alert(PendingAlert::new(Alert::ok(
                         AlertKind::Warning,
-                        tr(GPU_LOST_NOTICE),
+                        other.unwrap_or_else(|| tr(GPU_LOST_NOTICE).to_owned()),
                     )));
                 }
             }
@@ -4527,6 +4825,8 @@ impl Shell {
     /// after a crash, and the next launch offers it; once the windows are gone the
     /// system's message box says so ([`run`]).
     fn end_without_gpu(&mut self, event_loop: &ActiveEventLoop, error: &anyhow::Error) {
+        #[cfg(target_os = "linux")]
+        ends_linux::if_display_is_gone();
         if self.smoke.is_none() {
             #[cfg(windows)]
             end_as_it_is(&format!("{error:#}"));
@@ -4608,7 +4908,7 @@ impl Shell {
         };
         // (Windows shows a window empty that has not been drawn yet.)
         let empty = cfg!(windows) && self.last_present.is_none();
-        if self.smoke.is_some() || self.play_report.is_some() || empty {
+        if self.smoke.is_some() || self.play_report.is_some() || empty || self.stale {
             return false;
         }
         let fresh = |at: Instant| now.saturating_duration_since(at) < seen::LOOK;
@@ -4657,9 +4957,12 @@ impl Shell {
         if let Some(locks) = self.app.resource::<bae_ui::keylocks::KeyLocks>() {
             locks.set_caps_lock(caps_lock::on());
         }
+        self.show_card_notice();
         self.show_plugin_notices();
         self.show_waiting_plugins();
         self.show_misplaced();
+        #[cfg(target_os = "linux")]
+        self.show_kde_keys();
         self.show_undrawn_layer();
         self.show_gpu_memory_notice();
         self.show_storage_notice();
@@ -4677,10 +4980,11 @@ impl Shell {
         let frame_start = Instant::now();
         tracing::trace!(frame = view.status.frames, "redraw");
 
-        egui_winit::update_viewport_info(
+        floating::look_at(
             &mut view.viewport_info,
             &view.egui_ctx,
             &view.window,
+            None,
             false,
         );
         // The panel under files that are dragged over the window shows that it takes them.
@@ -4757,6 +5061,12 @@ impl Shell {
                 .get::<bae_ui_motion::SharedSession>()
                 .is_some_and(|session| session.lock().fullscreen_preview());
             let menu = self.menu.as_ref().filter(|_| !preview);
+            // (The window's close button may bring a question while a menu is open.)
+            if workspace.has_alerts() {
+                self.menu_bar.close();
+                #[cfg(target_os = "linux")]
+                self.menus.windows.close(&view.egui_ctx);
+            }
             (menu.map(|menu| (menu, &mut self.menu_bar)), None)
         };
         let opening = self.reading.as_ref().map(|job| job.path.as_path());
@@ -4772,9 +5082,11 @@ impl Shell {
         if !input.events.iter().all(only_moves) {
             self.menu_items.asked();
         }
+        #[cfg(target_os = "linux")]
+        let (menus, mut open) = (&mut self.menus.windows, Vec::new());
         let heard = self.heard.take();
         let before_ui = Instant::now();
-        bae_ui::keymap::note_presses(&view.egui_ctx, &input.events);
+        bae_ui::keymap::note_presses(&view.egui_ctx, &input);
         #[cfg(any(target_os = "macos", windows))]
         let cep_frame = self.app.resource::<Arc<crate::cep::Frame>>().cloned();
         #[cfg(any(target_os = "macos", windows))]
@@ -4782,6 +5094,8 @@ impl Shell {
             frame.begin();
         }
         let output = view.egui_ctx.run_ui(input, |ui| {
+            #[cfg(target_os = "linux")]
+            let _menus = file_dialog::Menus::before(ui.ctx());
             #[cfg(not(any(target_os = "macos", windows)))]
             if let Some((menu, bar)) = &mut menu_bar {
                 let (strip, mut below) = bae_ui::menu_bar::row(ui);
@@ -4806,6 +5120,12 @@ impl Shell {
             }
             if native_floating {
                 bae_ui::color_picker::aim_in_window(ui.ctx());
+            }
+            #[cfg(target_os = "linux")]
+            {
+                menus.show(ui);
+                let menu = menu_bar.as_ref().is_some_and(|(_, bar)| bar.is_open());
+                open = bae_ui::panel::open_over_panels(ui.ctx(), menu);
             }
         });
         #[cfg(not(any(target_os = "macos", windows)))]
@@ -4834,11 +5154,18 @@ impl Shell {
         };
         self.native_menus
             .extend(bae_ui::native_menu::take_requests(&view.egui_ctx));
-        #[cfg(any(target_os = "macos", target_os = "linux"))]
+        #[cfg(target_os = "macos")]
         {
             menu::sync_title_theme(&view.window);
             for window in self.floats.borrow().windows() {
                 menu::sync_title_theme(window);
+            }
+        }
+        #[cfg(target_os = "linux")]
+        if title_bar::changed() {
+            title_bar::dress(&view.window);
+            for window in self.floats.borrow().windows() {
+                title_bar::dress(window);
             }
         }
         if let Some(menu) = &mut self.menu {
@@ -4916,6 +5243,12 @@ impl Shell {
                 .iter()
                 .any(|c| matches!(c, egui::ViewportCommand::CancelClose));
             let mut actions = Vec::new();
+            #[cfg(target_os = "linux")]
+            let fills = |on| (root.commands).contains(&egui::ViewportCommand::Fullscreen(on));
+            #[cfg(target_os = "linux")]
+            if fills(true) {
+                self.window_state = WindowState::capture(&view.window, &self.window_state);
+            }
             egui_winit::process_viewport_commands(
                 &view.egui_ctx,
                 &mut view.viewport_info,
@@ -4923,6 +5256,10 @@ impl Shell {
                 &view.window,
                 &mut actions,
             );
+            #[cfg(target_os = "linux")]
+            if fills(false) {
+                self.window_state.put_back(&view.window);
+            }
             close_requested = !cancel
                 && view
                     .viewport_info
@@ -4972,6 +5309,18 @@ impl Shell {
                     proxy: self.proxy.clone(),
                 },
             );
+        }
+
+        #[cfg(target_os = "linux")]
+        {
+            let mut floats = self.floats.borrow_mut();
+            floats.give_way(&view.window, &open);
+            let ctx = &view.egui_ctx;
+            let mut dialogs = bae_ui::dialog::open_in(ctx);
+            if dialogs.is_empty() && self.workspace.modal_open(self.app.resources()) {
+                dialogs.push(egui::ViewportId::ROOT);
+            }
+            floats.hand_keyboard(ctx, &view.window, dialogs);
         }
 
         // The same of floating windows: what each shows and who asked.
@@ -5081,6 +5430,7 @@ impl Shell {
                     }
                 }
                 frame.present();
+                self.stale = false;
                 drew = before.elapsed();
                 if let Some(session) = session {
                     session.lock().frame_presented(Instant::now());
@@ -5156,7 +5506,16 @@ impl Shell {
                     self.cep.move_out(*id, &view.window);
                 }
             }
+            let some_went = !closed_floats.is_empty();
             drop(closed_floats);
+            // (An answer of the X server, so that it has heard that they go: the window of a menu
+            // would stay over the file dialog that was chosen in it.)
+            if some_went
+                && cfg!(target_os = "linux")
+                && let Some(view) = &self.view
+            {
+                let _ = view.window.outer_position();
+            }
         }
         let Some(view) = self.view.as_mut() else {
             return;
@@ -5183,11 +5542,12 @@ impl Shell {
         }
 
         if presented {
-            if self.last_present.is_none()
-                && let Some(card) = crate::graphics_card::started()
-            {
-                self.editing_notice_at = None;
-                (view.status).say(tr(CARD_NOTICE).replace("{card}", &card));
+            if !std::mem::replace(&mut self.shown, true) {
+                #[cfg(target_os = "linux")]
+                no_start_linux::is_up();
+                if let Some(card) = crate::graphics_card::started() {
+                    self.card_notice = Some(tr(CARD_NOTICE).replace("{card}", &card));
+                }
             }
             self.last_present = Some(Instant::now());
             if let Some(updates) = &mut self.workspace.updates {
@@ -5321,6 +5681,11 @@ impl Shell {
         };
         for other in requests {
             bae_ui::native_menu::deliver(&view.egui_ctx, other.owner, None);
+        }
+        #[cfg(target_os = "linux")]
+        if window_system::is_x11() {
+            self.open_menu(request);
+            return;
         }
         let window = self.viewport_window(request.viewport);
         let chosen = window.as_ref().is_some_and(|window| {
@@ -5555,7 +5920,7 @@ fn feed_event(
     window: &Window,
     event: &WindowEvent,
     held: &mut numpad::Held,
-    #[cfg(windows)] typing: bool,
+    #[cfg(not(target_os = "macos"))] typing: bool,
 ) -> (egui_winit::EventResponse, usize) {
     if let WindowEvent::ModifiersChanged(m) = event {
         held.change(m.state());
@@ -5599,7 +5964,7 @@ fn feed_event(
         response
     };
     // (In a text field there is nothing to paste where the clipboard has no text.)
-    #[cfg(windows)]
+    #[cfg(not(target_os = "macos"))]
     if !typing
         && let WindowEvent::KeyboardInput {
             event: key,
@@ -5674,7 +6039,10 @@ fn feed_event(
 /// (`bae_ui::dock::set_screens`); on Windows in those of the main window, whose
 /// scale is `main` (`floating::desktop_unit`).
 fn screens(event_loop: &ActiveEventLoop, main: f64, zoom: f32) -> Vec<egui::Rect> {
-    let scale = |own| if cfg!(windows) { main } else { own };
+    let scale = |own| match floating::PLACED_IN_PIXELS {
+        true => main,
+        false => own,
+    };
     event_loop
         .available_monitors()
         .map(|m| screen_rect(m.position(), m.size(), scale(m.scale_factor()), zoom))
@@ -5796,7 +6164,7 @@ fn screenshot(
 }
 
 /// The system's double-click interval, seconds (Windows: Mouse settings,
-/// 500 ms by default; macOS: Double-click speed). 0.5 s elsewhere.
+/// 500 ms by default; macOS: Double-click speed; KDE's). 0.5 s elsewhere.
 fn double_click_time() -> f64 {
     #[cfg(windows)]
     {
@@ -5815,6 +6183,10 @@ fn double_click_time() -> f64 {
         if s > 0.0 {
             return s;
         }
+    }
+    #[cfg(target_os = "linux")]
+    if let Some(s) = bae_ui::clicks::kde_interval() {
+        return s;
     }
     0.5
 }
@@ -5863,24 +6235,16 @@ fn double_click_distance() -> Option<f32> {
 /// How often the window redraws while agents' tool calls run.
 const AGENT_REDRAW: Duration = Duration::from_millis(33);
 
-pub(crate) fn open_paths_invocation(paths: &[std::path::PathBuf]) -> Option<bae_ui::Invocation> {
-    // A project opens (an After Effects one too, as in AE); other files are
-    // imported.
-    if let Some(project) = paths.iter().find(|p| {
-        p.extension()
-            .is_some_and(|ext| ext.eq_ignore_ascii_case("bae") || ext.eq_ignore_ascii_case("baez"))
-            || p.file_name().is_some_and(|n| n == "project.json")
-            || crate::files::opens_as_ae(p)
-    }) {
-        open_files_invocation(std::slice::from_ref(project))
-    } else if paths.is_empty() {
-        None
-    } else {
-        Some(bae_ui::Invocation::with_params(
-            bae_ui_motion::actions::ids::IMPORT_FILE,
-            serde_json::json!({"paths": paths}),
-        ))
+/// What the error and its causes say, each once: some name their cause themselves.
+fn told_once(error: &anyhow::Error) -> String {
+    let mut told = String::new();
+    for cause in error.chain().map(ToString::to_string) {
+        if !told.contains(&cause) {
+            told += if told.is_empty() { "" } else { ": " };
+            told += &cause;
+        }
     }
+    told
 }
 
 pub(crate) fn open_files_invocation(paths: &[std::path::PathBuf]) -> Option<Invocation> {
@@ -5913,6 +6277,17 @@ fn with_exe_icon(attributes: winit::window::WindowAttributes) -> winit::window::
 }
 
 impl ApplicationHandler<UserEvent> for Shell {
+    #[cfg(target_os = "linux")]
+    fn new_events(&mut self, _event_loop: &ActiveEventLoop, _cause: winit::event::StartCause) {
+        file_dialog::events_come(self.view.as_ref().map(|v| &*v.window));
+        if let Some(text) = file_dialog::none_came() {
+            // (Who waits for a dialog may be typing into it already.)
+            let alert = Alert::ok(AlertKind::Error, text).read_first(true);
+            self.workspace.alert(PendingAlert::new(alert));
+            self.request_redraw();
+        }
+    }
+
     fn resumed(&mut self, event_loop: &ActiveEventLoop) {
         if self.view.is_some() {
             return;
@@ -5921,7 +6296,15 @@ impl ApplicationHandler<UserEvent> for Shell {
             Ok(window) => window,
             Err(error) => return self.fail(event_loop, &error),
         };
-        match self.create_view(window) {
+        if self.smoke.is_none() {
+            // (Not before: a start that gets no window says nothing about the card.)
+            if let Some(dirs) = self.app.resource::<AppDirs>().cloned() {
+                crate::graphics_card::choose(&mut self.app, &dirs, &self.prefs, true);
+            }
+            #[cfg(target_os = "linux")]
+            no_start_linux::opens_driver();
+        }
+        match self.create_view(window, false) {
             Ok(mut view) => {
                 // Screen readers (VoiceOver, Narrator) and UI automation read the
                 // labelled widgets through accesskit (issue #116).
@@ -5946,7 +6329,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                         .current()
                         .bool("startup_repair.show_system_compatibility_issues")
                 {
-                    self.set_notice(tr("BAE found no graphics card it can use: the processor draws, which is much slower. If this computer has one, update its driver.").to_owned());
+                    self.card_notice = Some(tr(SOFTWARE_CARD).to_owned());
                 }
                 if self.menu.is_none() {
                     self.menu_lang = bae_ui::i18n::lang();
@@ -5973,7 +6356,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             }
             Err(error) => {
                 if self.smoke.is_none() {
-                    self.last_words = Some(format!("{}\n\n{error:#}", tr(NO_CARD)));
+                    self.last_words = Some(format!("{}\n\n{}", tr(NO_CARD), told_once(&error)));
                 }
                 self.fail(event_loop, &error);
             }
@@ -5981,7 +6364,18 @@ impl ApplicationHandler<UserEvent> for Shell {
     }
 
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        #[cfg(target_os = "linux")]
+        if file_dialog::is_of_meanwhile(&event) {
+            return;
+        } else if matches!(event, WindowEvent::Focused(true)) {
+            dialogs::keyboard_in(self.floats.borrow_mut().by_window(id).map(|f| &f.window));
+        }
         if matches!(event, WindowEvent::Focused(true)) {
+            #[cfg(target_os = "linux")]
+            {
+                title_bar::read();
+                self.floats.borrow_mut().keyboard_came();
+            }
             pointer_size::read();
         }
         if let WindowEvent::Focused(front) = event
@@ -6034,6 +6428,10 @@ impl ApplicationHandler<UserEvent> for Shell {
             | WindowEvent::CursorMoved { .. } => bae_gpu::warm_up::note_input(),
             _ => {}
         }
+        #[cfg(target_os = "linux")]
+        if self.menu_hears(id, &event) {
+            return;
+        }
         let Some(view) = self.view.as_mut() else {
             return;
         };
@@ -6075,7 +6473,7 @@ impl ApplicationHandler<UserEvent> for Shell {
         if let Some(at) = pointer_unsaid(&event, &view.window, &view.egui_ctx) {
             view.egui_state.egui_input_mut().events.push(at);
         }
-        #[cfg(windows)]
+        #[cfg(not(target_os = "macos"))]
         let typing =
             matches!(event, WindowEvent::KeyboardInput { .. }) && view.egui_ctx.text_edit_focused();
         let (response, _) = feed_event(
@@ -6083,7 +6481,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             &view.window,
             &event,
             &mut view.held,
-            #[cfg(windows)]
+            #[cfg(not(target_os = "macos"))]
             typing,
         );
         tracing::trace!(
@@ -6105,6 +6503,8 @@ impl ApplicationHandler<UserEvent> for Shell {
                 if self.close_floating_panel() {
                     return;
                 }
+                #[cfg(target_os = "linux")]
+                self.ends.window_closes();
                 // Through the dispatch: unsaved changes are asked about first.
                 self.pending.push(Invocation::new(ids::QUIT));
             }
@@ -6143,6 +6543,16 @@ impl ApplicationHandler<UserEvent> for Shell {
             UserEvent::Sync | UserEvent::AexScript => {}
             // Said by the idle time that is next, or when nothing else is.
             UserEvent::Misplaced(found) => self.misplaced = Some(found),
+            #[cfg(target_os = "linux")]
+            UserEvent::Ends(told) => self.told_of_an_end(event_loop, told),
+            #[cfg(target_os = "linux")]
+            UserEvent::Offered(offer) => {
+                if let Some(paths) = offer.take() {
+                    self.user_event(event_loop, UserEvent::OpenFiles(paths));
+                }
+            }
+            #[cfg(target_os = "linux")]
+            UserEvent::KdeKeys(held, told) => self.kde_keys_read(&held, &told),
             UserEvent::AepDefault(state) => {
                 self.workspace.set_aep_default(&state);
                 self.request_redraw();
@@ -6315,18 +6725,11 @@ impl ApplicationHandler<UserEvent> for Shell {
             }
             UserEvent::OpenFiles(paths) => {
                 if let Some(view) = &self.view {
-                    view.window.set_minimized(false);
-                    dialogs::to_front(&view.window);
+                    dialogs::to_front_for_the_user(&view.window);
                 }
                 // A file command like File > Open: `dispatch` runs it through
                 // `view_state::run_file_command`, so the project's comps are restored.
-                // Home goes now, not a frame later.
-                if !paths.is_empty() {
-                    self.workspace.project_opening();
-                }
-                if let Some(inv) = open_paths_invocation(&paths) {
-                    self.pending.push(inv);
-                }
+                self.given(&paths);
             }
             UserEvent::AccessKit(event) => {
                 use egui_winit::accesskit_winit::WindowEvent as A;
@@ -6371,6 +6774,9 @@ impl ApplicationHandler<UserEvent> for Shell {
     }
 
     fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+        if self.stale {
+            self.redraw(event_loop);
+        }
         self.redrawn = false;
         // Playing counts as busy too (#1110).
         let playing = self
@@ -6424,6 +6830,8 @@ impl ApplicationHandler<UserEvent> for Shell {
         if let Some(emergency) = self.emergency.as_mut() {
             emergency.track(&self.document, &self.prefs.current());
         }
+        #[cfg(target_os = "linux")]
+        self.follow_the_ends(event_loop);
         // Every project change goes through the dispatch above.
         self.sync_window_title();
         if let Some((at, busy)) = &mut self.to_show
@@ -6477,6 +6885,10 @@ impl ApplicationHandler<UserEvent> for Shell {
         if let Some(at) = self.gate_deadline {
             deadline = Some(deadline.map_or(at, |d| d.min(at)));
         }
+        #[cfg(target_os = "linux")]
+        if let Some(at) = self.leave_menu() {
+            deadline = Some(deadline.map_or(at, |d| d.min(at)));
+        }
         if !self.pasting.is_empty() {
             let turned = self.turned.filter(|_| !self.covered);
             let at = turned.map_or(now, |t| t + Self::UNDRAWN);
@@ -6526,6 +6938,10 @@ impl ApplicationHandler<UserEvent> for Shell {
                 deadline = Some(deadline.map_or(at, |d| d.min(at)));
             }
         }
+        if self.stale {
+            let at = now + Duration::from_millis(100);
+            deadline = Some(deadline.map_or(at, |d| d.min(at)));
+        }
         // Not every system says that a window is seen again.
         if self.owed {
             if self.is_hidden(now) {
@@ -6540,8 +6956,13 @@ impl ApplicationHandler<UserEvent> for Shell {
     }
 
     fn exiting(&mut self, _event_loop: &ActiveEventLoop) {
+        #[cfg(target_os = "linux")]
+        self.loop_is_over();
         self.save_window_state();
         self.take_windows_away();
+        #[cfg(target_os = "linux")]
+        no_start_linux::is_up();
+        crate::graphics_card::not_to_blame();
         leaving::begins(self.what_is_left());
         // What is still to send to the shared folder or hub goes out first
         // (Quit closed the link and asked already; this is every other way

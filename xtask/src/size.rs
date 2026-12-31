@@ -289,13 +289,20 @@ fn file_bytes(path: &Path) -> Result<u64> {
 /// of 16 KiB, and the signature is a quarter as long: 0.24 MiB less for `bae`. So a copy in
 /// `scratch` is signed the same way and measured. Where there is no `codesign` (built on another
 /// system), the program counts as the linker left it.
+///
+/// A Linux program is packed without its symbols, which the linker left in it.
 fn shipped_bytes(binary: &Path, target: &Target, scratch: &Path) -> Result<u64> {
-    if !(target.is_macos() && cfg!(target_os = "macos")) {
+    let signed = target.is_macos() && cfg!(target_os = "macos");
+    if !signed && !target.is_linux() {
         return file_bytes(binary);
     }
     let dir = tempfile::tempdir_in(scratch)
         .with_context(|| format!("failed to make a folder in {}", scratch.display()))?;
     let copy = dir.path().join(APP_BIN);
+    if !signed {
+        dist::strip(binary, &copy, None)?;
+        return file_bytes(&copy);
+    }
     fs::copy(binary, &copy).with_context(|| format!("failed to copy {}", binary.display()))?;
     dist::sign_ad_hoc(&copy)?;
     file_bytes(&copy)
@@ -427,6 +434,9 @@ mod tests {
         if host.is_macos() {
             // (On Intel the linker does not sign, so it may grow.)
             assert_ne!(shipped, built);
+        } else if host.is_linux() {
+            // (Without its symbols.)
+            assert!(shipped < built);
         } else {
             assert_eq!(shipped, built);
         }

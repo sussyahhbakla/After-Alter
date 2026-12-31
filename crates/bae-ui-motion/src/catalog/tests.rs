@@ -564,8 +564,10 @@ fn render_doc() -> String {
         let mut path = vec![top];
         walk(nodes, &mut path, &mut |p, it| {
             let mut title = it.title.to_owned();
-            if it.platform == Platform::Windows {
-                title.push_str("（仅 Windows）");
+            match it.platform {
+                Platform::All => {}
+                Platform::Windows => title.push_str("（仅 Windows）"),
+                Platform::Linux => title.push_str("（仅 Linux）"),
             }
             let full = if p.len() > 1 {
                 format!("{} ▸ {title}", p[1..].join(" ▸ "))

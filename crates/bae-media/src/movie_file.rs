@@ -3,14 +3,24 @@
 //!
 //! - one that could not be closed (a full disk) is removed, but not when the
 //!   system's encoder stopped answering: what it wrote may be hours of work;
-//! - a file that is there already is replaced by the finished movie only: it
-//!   is written next to it first.
+//! - it has its name once it is complete, and is written next to that place
+//!   first: a file that is there already is replaced by the finished movie
+//!   only, and one that was cut off does not look like it. (On Linux another
+//!   program closes the file, also when BAE is gone.)
 
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::AtomicBool;
+
+use parking_lot::Mutex;
 
 use crate::export::{EncodeOutput, EncodeSettings, Encoder, VideoCodec};
 use crate::{AlphaMode, AudioBuffer, CpuFrame, MediaError, PixelFormat};
+
+/// Movies whose render failed: what they are called, and what they were to be. They go when BAE
+/// makes the same one again and gets to its end.
+static SHORT: Mutex<Vec<[PathBuf; 2]>> = Mutex::new(Vec::new());
 
 /// The encoder `create` makes for the movie `settings`.
 pub(crate) fn encoder(
@@ -26,6 +36,9 @@ pub(crate) fn encoder(
             .write(true)
             .open(path)
             .map_err(|e| MediaError::write(path, e))?;
+    }
+    // (What is no file, `/dev/null` say, is written to as it is.)
+    if path.is_file() || !path.exists() {
         written.path = name_beside(path);
     }
     match create(&written) {
@@ -51,6 +64,9 @@ pub(crate) fn encoder(
 fn name_beside(path: &Path) -> PathBuf {
     let stem = path.file_stem().unwrap_or_default().to_string_lossy();
     let extension = path.extension().unwrap_or_default().to_string_lossy();
+    // (File systems take 255 bytes.)
+    let room = 255_usize.saturating_sub(" (rendering 999).".len() + extension.len());
+    let stem = &stem[..stem.floor_char_boundary(room)];
     (1..)
         .map(|n| match n {
             1 => format!("{stem} (rendering).{extension}"),
@@ -149,6 +165,10 @@ impl Encoder for MovieFile {
         self.told(result)
     }
 
+    fn stop_with(&mut self, stop: Arc<AtomicBool>) {
+        self.inner.stop_with(stop);
+    }
+
     fn frames_written(&self) -> u64 {
         self.inner.frames_written()
     }
@@ -162,11 +182,25 @@ impl Encoder for MovieFile {
     }
 
     fn finish(self: Box<Self>) -> Result<EncodeOutput, MediaError> {
+        self.close(true)
+    }
+
+    fn finish_short(self: Box<Self>) -> Result<EncodeOutput, MediaError> {
+        self.close(false)
+    }
+
+    fn abort(self: Box<Self>) {
+        self.inner.abort();
+    }
+}
+
+impl MovieFile {
+    fn close(self, complete: bool) -> Result<EncodeOutput, MediaError> {
         let Self {
             settings,
             written,
             inner,
-        } = *self;
+        } = self;
         let path = settings.path.clone();
         let mut output = match inner.finish() {
             Ok(output) => output,
@@ -177,7 +211,9 @@ impl Encoder for MovieFile {
                 return Err(explained(renamed(error, &written, &path), &settings));
             }
         };
-        if written != path {
+        if written != path && !complete {
+            SHORT.lock().push([written, path]);
+        } else if written != path {
             if let Err(error) = std::fs::rename(&written, &path) {
                 // The rendered movie stays where it is.
                 return Err(MediaError::write(
@@ -197,12 +233,15 @@ impl Encoder for MovieFile {
                     file.clone_from(&path);
                 }
             }
+            SHORT.lock().retain(|[short, of]| {
+                let made_again = *of == path;
+                if made_again {
+                    let _ = std::fs::remove_file(short);
+                }
+                !made_again
+            });
         }
         Ok(output)
-    }
-
-    fn abort(self: Box<Self>) {
-        self.inner.abort();
     }
 }
 
@@ -297,6 +336,34 @@ mod tests {
         assert!(names(dir.path()).is_empty());
     }
 
+    /// Whoever closed BAE in the middle of it, or whose render failed, finds one that says so, and
+    /// the older one untouched. It goes when the movie is made again.
+    #[test]
+    fn a_movie_has_its_name_once_it_is_complete() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("shot.mov");
+        std::mem::forget(start(&path, false));
+        assert_eq!(names(dir.path()), ["shot (rendering).mov"]);
+        let output = start(&path, false).finish().unwrap();
+        assert_eq!(output.files, std::slice::from_ref(&path));
+        assert_eq!(names(dir.path()), ["shot (rendering).mov", "shot.mov"]);
+        start(&dir.path().join("other.mov"), false).abort();
+        assert_eq!(names(dir.path()), ["shot (rendering).mov", "shot.mov"]);
+
+        std::fs::write(&path, "older").unwrap();
+        start(&path, false).finish_short().unwrap();
+        let short = ["shot (rendering 2).mov", "shot (rendering).mov", "shot.mov"];
+        assert_eq!(names(dir.path()), short);
+        assert_eq!(std::fs::read(&path).unwrap(), b"older");
+        start(&path, false).finish().unwrap();
+        assert_eq!(names(dir.path()), ["shot (rendering).mov", "shot.mov"]);
+        assert_ne!(std::fs::read(&path).unwrap(), b"older");
+
+        let long = "\u{4e2d}".repeat(83) + ".mov";
+        start(&dir.path().join(&long), false).finish().unwrap();
+        assert!(names(dir.path()).contains(&long));
+    }
+
     #[test]
     fn an_older_movie_stays_until_the_new_one_is_complete() {
         let dir = tempfile::tempdir().unwrap();
@@ -366,7 +433,10 @@ mod tests {
         }
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("shot.mov");
-        for (old, written) in [(false, "shot.mov"), (true, "shot (rendering).mov")] {
+        for (old, written) in [
+            (false, "shot (rendering).mov"),
+            (true, "shot (rendering 2).mov"),
+        ] {
             if old {
                 std::fs::write(&path, b"the old one").unwrap();
             }

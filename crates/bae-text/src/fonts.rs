@@ -18,12 +18,22 @@ use bae_model::cache_memory::{self, Kept, Searched};
 use fontique::{
     Blob, Collection, CollectionOptions, FallbackKey, FontStyle, SourceCache, SourceKind,
 };
-use parley::{FontContext, LayoutContext};
+use parley::{FontContext, FontFamilyName, LayoutContext};
 use rustc_hash::FxHashMap;
 use skrifa::{MetadataProvider, string::StringId};
 
 mod details;
+#[cfg(target_os = "linux")]
+mod emoji;
+#[cfg(target_os = "linux")]
+pub use emoji::is_picture;
+#[cfg(target_os = "linux")]
+mod folders_linux;
+#[cfg(target_os = "linux")]
+pub use folders_linux::{font_folders, fonts_in, fonts_stamp};
 mod instances;
+#[cfg(target_os = "linux")]
+mod stand_in;
 mod unlisted;
 pub use details::{FontDetails, Outlines};
 pub use unlisted::FOLDERS;
@@ -170,10 +180,26 @@ fn font_for(script: u8) -> Option<&'static str> {
     }
 }
 
-/// (Not measured yet.)
-#[cfg(not(target_os = "macos"))]
+/// (Not measured yet. On Linux [`stand_in`] knows.)
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn font_for(_script: u8) -> Option<&'static str> {
     None
+}
+
+/// What is drawn for a font that is not installed ([`FontSystem::stand_in`]).
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct StandIn {
+    /// The PostScript name of an installed font.
+    pub(crate) font: String,
+    /// Faux Bold and Faux Italic, where it is less bold or not slanted.
+    pub(crate) faux: [bool; 2],
+    /// All Caps and Small Caps, where the missing font has no small letters.
+    pub(crate) capitals: [bool; 2],
+    /// How much wider and higher it has to be to be as large.
+    pub(crate) size: [f64; 2],
+    /// Each of its letters is as wide as it should be, or the user's fontconfig says so.
+    #[cfg(target_os = "linux")]
+    pub(crate) as_wide: bool,
 }
 
 /// The installed fonts as last scanned again ([`reload_system_fonts`]), and
@@ -431,6 +457,13 @@ pub struct FontSystem {
     /// Per character: the family that draws it when its font is missing or does not
     /// have it ([`Self::substitute`]); `None`: no font has it.
     substitutes: FxHashMap<char, Option<String>>,
+    /// What is drawn for each missing font ([`Self::stand_in`]), and how much was known of the
+    /// projects' fonts then ([`SCRIPT_COUNT`]).
+    #[cfg(target_os = "linux")]
+    stand_ins: (usize, FxHashMap<String, Option<StandIn>>),
+    /// The system's font of each kind ([`Self::first_of`]).
+    #[cfg(target_os = "linux")]
+    generics: FxHashMap<fontique::GenericFamily, Option<String>>,
     /// By a stored font name: the characters that neither the font has nor what the
     /// system names for their script, and another font does.
     pub(crate) lacking: FxHashMap<String, Vec<char>>,
@@ -679,6 +712,10 @@ impl FontSystem {
             added_names: None,
             project_fonts: 0,
             substitutes: FxHashMap::default(),
+            #[cfg(target_os = "linux")]
+            stand_ins: Default::default(),
+            #[cfg(target_os = "linux")]
+            generics: FxHashMap::default(),
             lacking: FxHashMap::default(),
             system_scan: None,
             shaped: FxHashMap::default(),
@@ -767,6 +804,11 @@ impl FontSystem {
     fn forget_substitutes(&mut self) {
         self.substitutes.clear();
         self.lacking.clear();
+        #[cfg(target_os = "linux")]
+        {
+            self.stand_ins.1.clear();
+            self.generics.clear();
+        }
     }
 
     /// The family that draws `ch` in place of a font that is missing or does not have it: the
@@ -778,11 +820,38 @@ impl FontSystem {
         self.substitutes[&ch].as_deref()
     }
 
+    /// The emoji in `doc` that BAE has to say the font of.
+    #[cfg(not(target_os = "linux"))]
+    #[allow(clippy::needless_pass_by_ref_mut)]
+    pub(crate) fn emoji_of(
+        &mut self,
+        _doc: &bae_model::TextDocument,
+    ) -> Vec<(std::ops::Range<usize>, String)> {
+        Vec::new()
+    }
+
+    /// The system's sans serif, for what a font lacks. On Linux the system lists every font there is
+    /// under that name: one with some emoji in black and white and a Japanese one come before those
+    /// for emoji and for Chinese. There it is the first alone.
+    #[cfg_attr(not(target_os = "linux"), allow(clippy::needless_pass_by_ref_mut))]
+    pub(crate) fn sans_serif(&mut self) -> FontFamilyName<'static> {
+        #[cfg(target_os = "linux")]
+        if let Some(family) = self.first_of(fontique::GenericFamily::SansSerif) {
+            return FontFamilyName::Named(family.into());
+        }
+        FontFamilyName::Generic(fontique::GenericFamily::SansSerif)
+    }
+
     /// Finds what [`Self::substitute`] says of each of `chars`. All of them at once: where the
     /// system has no answer, every font is looked into.
     pub(crate) fn find_substitutes(&mut self, chars: impl IntoIterator<Item = char>) {
-        use fontique::{FamilyId, GenericFamily, Query, QueryStatus};
+        use fontique::{FamilyId, GenericFamily, Query, QueryFamily, QueryStatus};
         use icu_properties::{CodePointMapData, PropertyNamesShort, props::Script};
+        let known = |c: &char| self.substitutes.contains_key(c);
+        let chars: Vec<char> = chars.into_iter().filter(|c| !known(c)).collect();
+        if chars.is_empty() {
+            return;
+        }
         let has = |query: &mut Query<'_>, ch: char| {
             let mut found = None;
             query.matches_with(|f| {
@@ -794,6 +863,13 @@ impl FontSystem {
                 }
             });
             found
+        };
+        #[cfg(target_os = "linux")]
+        let pictures = self.emoji_font();
+        let sans = self.sans_serif();
+        let sans = match &sans {
+            FontFamilyName::Named(name) => QueryFamily::Named(name),
+            FontFamilyName::Generic(kind) => QueryFamily::Generic(*kind),
         };
         let fcx = &mut self.fcx;
         let mut left: Vec<char> = Vec::new();
@@ -811,13 +887,18 @@ impl FontSystem {
             let locale = fontique::Language::parse(&self.locale).ok();
             let key = FallbackKey::new(fontique::Script::from_bytes(tag), locale.as_ref());
             let mut query = fcx.collection.query(&mut fcx.source_cache);
-            query.set_families([GenericFamily::SansSerif]);
+            query.set_families([sans]);
             query.set_fallbacks(key);
             let native = has(&mut query, ch);
-            // The system's emoji before any font that has some of them.
+            // The system's emoji before any font that has some of them. (On Linux others are asked
+            // first for signs that are letters, too.)
+            #[cfg(target_os = "linux")]
+            let is_picture = emoji::by_default(ch);
+            #[cfg(not(target_os = "linux"))]
+            let is_picture = true;
             let family = native.or_else(|| {
                 query.set_families([GenericFamily::Emoji]);
-                has(&mut query, ch)
+                is_picture.then(|| has(&mut query, ch)).flatten()
             });
             match family {
                 Some(family) => found.push((ch, family)),
@@ -833,6 +914,16 @@ impl FontSystem {
                 .collect();
             // By name: the same one every time.
             all.cold_sort_by(|a, b| a.0.cmp(&b.0));
+            // (There the system says which come first; its emoji come after them.)
+            #[cfg(target_os = "linux")]
+            {
+                let pictures = pictures.and_then(|name| fcx.collection.family_id(&name));
+                let listed = fcx.collection.generic_families(GenericFamily::SansSerif);
+                let mut listed: Vec<_> = listed.filter(|id| Some(*id) != pictures).collect();
+                listed.extend(pictures);
+                let at = |id: &FamilyId| listed.iter().position(|l| l == id);
+                all.cold_sort_by_cached_key(|(_, id)| at(id).unwrap_or(usize::MAX));
+            }
             let mut query = fcx.collection.query(&mut fcx.source_cache);
             query.set_families(all.into_iter().map(|(_, id)| id));
             query.matches_with(|f| {
@@ -986,14 +1077,21 @@ impl FontSystem {
     /// The installed font that After Effects draws for `name`, where that is missing and a project says
     /// what script it is for ([`know_fonts`]). `None`: it is there, or it is the one for Latin, and for
     /// each other character the one that has it.
-    pub(crate) fn stand_in(&mut self, name: &str) -> Option<&'static str> {
+    #[cfg(not(target_os = "linux"))]
+    pub(crate) fn stand_in(&mut self, name: &str) -> Option<StandIn> {
         if SCRIPT_COUNT.load(Ordering::Acquire) == 0 {
             return None;
         }
         let script = SCRIPTS.lock().get(name).copied()?;
         let font = font_for(script)?;
-        (self.resolve(name) == FontMatch::Missing && self.resolve(font) != FontMatch::Missing)
-            .then_some(font)
+        (self.resolve(name) == FontMatch::Missing && self.resolve(font) != FontMatch::Missing).then(
+            || StandIn {
+                font: font.to_owned(),
+                faux: [false; 2],
+                capitals: [false; 2],
+                size: [1.; 2],
+            },
+        )
     }
 
     fn resolve_uncached(&mut self, name: &str) -> FontMatch {

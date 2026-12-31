@@ -56,6 +56,8 @@ fn lead(missing: i64, room: i64, pace: Option<Duration>, shows: Duration) -> i64
 #[derive(Clone, PartialEq, Eq)]
 struct SceneKey {
     revision: u64,
+    /// [`bae_render::anim::font_revision`]: frames with text are others with other fonts.
+    fonts: u64,
     files: u64,
     path: PrimPath,
     resolution: [u32; 2],
@@ -87,6 +89,9 @@ impl SceneKey {
         let mut what = Vec::new();
         if self.revision != old.revision {
             what.push("project");
+        }
+        if self.fonts != old.fonts {
+            what.push("fonts");
         }
         if self.files != old.files {
             what.push("media files");
@@ -535,6 +540,10 @@ impl DisplayCache {
         } else if let Some(old) = previous
             && let Some(changes) = stage.changes_since(old.revision)
         {
+            if old.fonts != key.fonts {
+                self.frames.suspect_all();
+                self.ram.suspect_all();
+            }
             for event in changes {
                 let span = |p: &PrimPath| new_layer_span(stage, p);
                 self.frames.suspect_with(event, span, heard);
@@ -1786,6 +1795,7 @@ impl PlaybackPreview {
             .snapshot(stage, resources, repaint)?;
         let key = SceneKey {
             revision: stage.revision(),
+            fonts: bae_render::anim::font_revision(),
             files: files.generation,
             path: path.clone(),
             resolution,
@@ -1816,6 +1826,7 @@ impl PlaybackPreview {
         // diffs the new snapshot against that earlier immutable snapshot.
         let kept_scene = state.demand.as_ref().is_some_and(|d| {
             d.scene.key.same_view(&key)
+                && d.scene.key.fonts == key.fonts
                 && state.cache.scene.as_ref().is_some_and(|prev| {
                     prev.same_view(&key)
                         && (prev.revision == key.revision
@@ -2451,6 +2462,9 @@ fn disk_key(job: &Job, engine: &RenderEngine, binary_stamp: u64) -> Option<u64> 
     }
     let mut state = std::collections::hash_map::DefaultHasher::new();
     binary_stamp.hash(&mut state);
+    // (There may be other fonts when BAE starts again.)
+    #[cfg(target_os = "linux")]
+    bae_text::fonts_stamp().hash(&mut state);
     job.disk_revision.hash(&mut state);
     job.scene.key.resolution.hash(&mut state);
     job.scene.key.sources.hash(&mut state);
@@ -2654,6 +2668,7 @@ fn render_worker(
             let (shared, registry, spares) = (shared.clone(), registry.clone(), spares.clone());
             let errors = job.errors;
             d.read_async(
+                &gpu,
                 key,
                 target,
                 Box::new(move |frame| {
@@ -3087,6 +3102,7 @@ fn cache_worker(
                 },
             };
             disk.save(
+                &gpu,
                 key,
                 image,
                 write.slot.rect,
@@ -4335,6 +4351,7 @@ mod tests {
     fn float_frames_are_cached_apart() {
         let key = |float| SceneKey {
             revision: 1,
+            fonts: 0,
             files: 0,
             path: PrimPath::new("/comps/c").unwrap(),
             resolution: [1, 1],
