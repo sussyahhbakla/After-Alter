@@ -1250,6 +1250,8 @@ pub struct RenderQueue {
     preview_output: bool,
     /// The frame rendering now, for its comp's viewer.
     preview: Option<RenderPreview>,
+    /// What the window draws with now ([`use_gpu`]).
+    gpu: Option<Arc<GpuContext>>,
     repaint: Option<egui::Context>,
     /// The render items selected in the Render Queue panel (Composition >
     /// Add Output Module works on them).
@@ -1825,6 +1827,36 @@ pub(crate) fn preview_of(resources: &Resources, comp: &PrimPath) -> Option<Rende
         .preview_of(comp)
 }
 
+/// The window draws with `gpu` from now on: a graphics card that was lost is there again, or
+/// another one. What is still to be rendered goes on with it.
+pub fn use_gpu(resources: &Resources, gpu: &Arc<GpuContext>) {
+    let queue = shared(resources);
+    let mut queue = queue.lock();
+    queue.gpu = Some(gpu.clone());
+    // (That is of the one before.)
+    queue.preview = None;
+}
+
+/// So long the window may take until it has a graphics card again.
+const CARD_IS_BACK_WITHIN: std::time::Duration = std::time::Duration::from_secs(60);
+
+/// What to render with once the graphics card was lost; `None`: there is nothing, or the user does
+/// not wait for it.
+fn gpu_after_loss(queue: &SharedRenderQueue, cancel: &AtomicBool) -> Option<Arc<GpuContext>> {
+    let began = Instant::now();
+    loop {
+        // (Without a window nobody has another one.)
+        let gpu = queue.lock().gpu.clone()?;
+        if !gpu.is_lost() {
+            return Some(gpu);
+        }
+        if cancel.load(Ordering::Relaxed) || began.elapsed() > CARD_IS_BACK_WITHIN {
+            return None;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    }
+}
+
 /// Whether the render queue renders now.
 pub(crate) fn rendering(resources: &Resources) -> bool {
     resources
@@ -2395,8 +2427,8 @@ pub(crate) fn render_job(
                         if checked.elapsed() >= GPU_CHECK_INTERVAL {
                             checked = Instant::now();
                             if !gpu_runs_work(&gpu) {
-                                gpu_failed.store(true, Ordering::Relaxed);
-                                job.cancel.store(true, Ordering::Relaxed);
+                                let stopped = job.cancel.swap(true, Ordering::Relaxed);
+                                gpu_failed.store(!stopped, Ordering::Relaxed);
                             }
                         }
                     },
@@ -2409,6 +2441,10 @@ pub(crate) fn render_job(
                     report => report?,
                 };
                 if gpu_failed.load(Ordering::Relaxed) || !gpu_runs_work(&gpu) {
+                    if gpu_failed.load(Ordering::Relaxed) {
+                        // (It was not the user who stopped it.)
+                        job.cancel.store(false, Ordering::Relaxed);
+                    }
                     return Err(gpu_stopped());
                 }
                 if first.is_none() {
@@ -3031,22 +3067,26 @@ pub(crate) fn run_worker(
     let count = queue.lock().batch.len().max(1);
     report(RenderEvent::Progress(0));
     let stage = snapshot.restore();
-    let mut renderer = Renderer::with_config(
-        gpu,
-        RendererConfig {
-            frame_cache_bytes: 0,
-            batch: true,
-            ..RendererConfig::default()
-        },
-    );
-    // Rendering in the background: the UI keeps getting the GPU.
-    renderer.yield_to_ui(true);
-    for provider in providers {
-        renderer.providers_mut().register(provider.clone());
-    }
-    if let Some(effects) = effects {
-        renderer.sync_effects(effects);
-    }
+    let renderer_on = |gpu| {
+        let mut renderer = Renderer::with_config(
+            gpu,
+            RendererConfig {
+                frame_cache_bytes: 0,
+                batch: true,
+                ..RendererConfig::default()
+            },
+        );
+        // Rendering in the background: the UI keeps getting the GPU.
+        renderer.yield_to_ui(true);
+        for provider in providers {
+            renderer.providers_mut().register(provider.clone());
+        }
+        if let Some(effects) = effects {
+            renderer.sync_effects(effects);
+        }
+        renderer
+    };
+    let mut renderer = renderer_on(gpu);
     let comp_frames = |comp: &PrimPath| {
         let stage = stage.as_ref().ok()?;
         bae_motion::query::comp_info(stage, comp).map(|c| c.frame_count())
@@ -3057,6 +3097,11 @@ pub(crate) fn run_worker(
         let Some(job) = queue.lock().take_next(&comp_frames) else {
             break;
         };
+        if renderer.gpu().is_lost()
+            && let Some(gpu) = gpu_after_loss(queue, &job.cancel)
+        {
+            renderer = renderer_on(gpu);
+        }
         let mut log = RenderLog::new(&job);
         if let Some(error) = &log.failed {
             // (The panel shows it; it renders all the same.)
@@ -3130,14 +3175,24 @@ pub(crate) fn run_worker(
                         tr("Another item of this render just wrote “{file}”. Choose another file name.")
                             .replace("{file}", &taken.path.display().to_string()),
                     )),
-                    None => render_job(
-                        &mut renderer,
-                        &mut evaluator,
-                        stage,
-                        &job,
-                        &mut progress,
-                        preview,
-                    ),
+                    None => {
+                        let mut renders = |on: &mut Renderer| {
+                            render_job(on, &mut evaluator, stage, &job, &mut progress, preview)
+                        };
+                        let result = renders(&mut renderer);
+                        // The graphics card was lost: once more on the one that comes. (If this item
+                        // takes that one with it as well, it fails, and the others go on.)
+                        if result.is_err()
+                            && renderer.gpu().notice_loss()
+                            && let Some(gpu) = gpu_after_loss(queue, &job.cancel)
+                        {
+                            tracing::warn!("the graphics card was lost: {} begins again", job.comp);
+                            renderer = renderer_on(gpu);
+                            renders(&mut renderer)
+                        } else {
+                            result
+                        }
+                    }
                 };
                 if result.is_ok() {
                     written.extend(writes);
@@ -7494,6 +7549,71 @@ mod tests {
         run_worker(&queue, &snapshot, gpu, &[], None, evaluator, None);
         let status = queue.lock().items()[0].status.clone();
         assert_eq!(status, ItemStatus::Failed(tr(CARD_LOST).to_owned()));
+    }
+
+    /// The driver is reset while the first item renders, and the window opens the card again: that
+    /// item begins once more, and both have all their frames.
+    #[test]
+    fn a_queue_goes_on_once_the_card_is_there_again() {
+        let context = || {
+            let desc = bae_gpu::GpuContextDescriptor::default().with_env();
+            GpuContext::new_headless(desc).ok()
+        };
+        let (Some(lost), Some(next)) = (context(), context()) else {
+            return;
+        };
+        let dir = tempfile::tempdir().unwrap();
+        let (stage, comp) = project();
+        let info = bae_motion::query::comp_info(&stage, &comp).unwrap();
+        let file = |item: &str, frame: &str| dir.path().join(format!("{item}_{frame}.png"));
+        let queue = SharedRenderQueue::default();
+        {
+            let mut q = queue.lock();
+            q.gpu = Some(lost.clone());
+            for item in ["a", "b"] {
+                let id = q.add_with_format(&info, dir.path(), ExportFormat::Png);
+                let output = file(item, "[####]").to_string_lossy().into();
+                q.item_mut(id).unwrap().outputs[0].output = output;
+            }
+            assert!(q.begin());
+        }
+        let feedback = RenderFeedback(Arc::new({
+            let (queue, lost) = (queue.clone(), lost.clone());
+            move |event| {
+                if matches!(event, RenderEvent::Progress(10..)) && !lost.is_lost() {
+                    lost.simulate_device_loss();
+                    let (queue, next) = (queue.clone(), next.clone());
+                    std::thread::spawn(move || {
+                        std::thread::sleep(std::time::Duration::from_millis(300));
+                        queue.lock().gpu = Some(next);
+                    });
+                }
+            }
+        }));
+        let snapshot = crate::preview_snapshot::PreviewSnapshot::take(&stage);
+        let evaluator = AnimEvaluator::new(None);
+        let gpu = lost.clone();
+        run_worker(
+            &queue,
+            &snapshot,
+            gpu,
+            &[],
+            None,
+            evaluator,
+            Some(&feedback),
+        );
+        assert!(lost.is_lost());
+        for item in queue.lock().items() {
+            let done = matches!(item.status, ItemStatus::Done { files: 30, .. });
+            assert!(done, "{:?}", item.status);
+        }
+        for frame in 0..30 {
+            let [a, b] = ["a", "b"].map(|item| {
+                let file = file(item, &format!("{frame:04}"));
+                std::fs::read(&file).unwrap_or_else(|e| panic!("{}: {e}", file.display()))
+            });
+            assert!(a == b, "frame {frame}");
+        }
     }
 
     /// Export ▸ Play Sound When Render Finishes: the system's alert sound

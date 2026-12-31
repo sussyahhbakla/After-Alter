@@ -1095,8 +1095,12 @@ fn create_instance(desc: &GpuContextDescriptor) -> wgpu::Instance {
     instance_desc.backend_options = wgpu::BackendOptions::from_env_or_default();
     instance_desc.backend_options.dx12.shader_compiler =
         dx12_compiler(std::env::var(DX12_COMPILER_ENV).ok().as_deref());
-    if !flags
-        .intersects(wgpu::InstanceFlags::VALIDATION | wgpu::InstanceFlags::GPU_BASED_VALIDATION)
+    // On Linux there is one in every build. What was made on a device that is lost is still in
+    // somebody's hands when there is another one. wgpu refuses it as another device's (an error
+    // like any other), but ends the program where it is another instance's.
+    if cfg!(not(target_os = "linux"))
+        && !flags
+            .intersects(wgpu::InstanceFlags::VALIDATION | wgpu::InstanceFlags::GPU_BASED_VALIDATION)
     {
         return wgpu::Instance::new(instance_desc);
     }
@@ -1105,12 +1109,12 @@ fn create_instance(desc: &GpuContextDescriptor) -> wgpu::Instance {
     // it later may remove existing devices). So a process creates each validating
     // instance once and reuses it for later contexts. Release builds don't validate
     // by default.
-    static VALIDATING: Mutex<Vec<(String, wgpu::Instance)>> = Mutex::new(Vec::new());
+    static KEPT: Mutex<Vec<(String, wgpu::Instance)>> = Mutex::new(Vec::new());
     let key = format!(
         "{:?} {:?} {:?}",
         desc.backends, flags, instance_desc.backend_options.dx12.shader_compiler
     );
-    let mut instances = VALIDATING.lock();
+    let mut instances = KEPT.lock();
     if let Some((_, instance)) = instances.iter().find(|(k, _)| *k == key) {
         return instance.clone();
     }

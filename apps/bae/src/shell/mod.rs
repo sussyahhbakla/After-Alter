@@ -1731,8 +1731,15 @@ impl Shell {
             self.app.insert_resource(picker);
         }
 
+        // Pictures of a device that was lost: nobody draws them any more, and they keep it.
+        if let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>() {
+            let mut session = session.lock();
+            (session.scope_frame, session.scope_source) = (None, None);
+        }
+        bae_ui_motion::render_queue::use_gpu(self.app.resources(), &gpu);
         // Placeholder composition until the renderer (workstream 04) publishes one.
         if let Some(registry) = self.app.resource::<Arc<ViewportTextureRegistry>>().cloned() {
+            registry.take_out_all();
             if let Some(old) = self.viewer.take() {
                 registry.remove(old);
             }
