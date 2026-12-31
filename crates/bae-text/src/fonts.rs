@@ -24,8 +24,12 @@ use skrifa::{MetadataProvider, string::StringId};
 
 mod details;
 mod instances;
+#[cfg(target_os = "linux")]
+mod stand_in;
 mod unlisted;
 pub use details::{FontDetails, Outlines};
+#[cfg(target_os = "linux")]
+pub(crate) use stand_in::StandIn;
 pub use unlisted::FOLDERS;
 
 /// One installed font face.
@@ -170,10 +174,20 @@ fn font_for(script: u8) -> Option<&'static str> {
     }
 }
 
-/// (Not measured yet.)
-#[cfg(not(target_os = "macos"))]
+/// (Not measured yet. On Linux [`stand_in`] knows.)
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
 fn font_for(_script: u8) -> Option<&'static str> {
     None
+}
+
+/// What is drawn for a font that is not installed.
+#[cfg(not(target_os = "linux"))]
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct StandIn {
+    pub(crate) font: String,
+    pub(crate) faux: [bool; 2],
+    pub(crate) capitals: [bool; 2],
+    pub(crate) size: [f64; 2],
 }
 
 /// The installed fonts as last scanned again ([`reload_system_fonts`]), and
@@ -431,6 +445,13 @@ pub struct FontSystem {
     /// Per character: the family that draws it when its font is missing or does not
     /// have it ([`Self::substitute`]); `None`: no font has it.
     substitutes: FxHashMap<char, Option<String>>,
+    /// What is drawn for each missing font ([`Self::stand_in`]), and how much was known of the
+    /// projects' fonts then ([`SCRIPT_COUNT`]).
+    #[cfg(target_os = "linux")]
+    stand_ins: (usize, FxHashMap<String, Option<StandIn>>),
+    /// The system's font of each kind ([`Self::first_of`]).
+    #[cfg(target_os = "linux")]
+    generics: FxHashMap<fontique::GenericFamily, Option<String>>,
     /// By a stored font name: the characters that neither the font has nor what the
     /// system names for their script, and another font does.
     pub(crate) lacking: FxHashMap<String, Vec<char>>,
@@ -679,6 +700,10 @@ impl FontSystem {
             added_names: None,
             project_fonts: 0,
             substitutes: FxHashMap::default(),
+            #[cfg(target_os = "linux")]
+            stand_ins: Default::default(),
+            #[cfg(target_os = "linux")]
+            generics: FxHashMap::default(),
             lacking: FxHashMap::default(),
             system_scan: None,
             shaped: FxHashMap::default(),
@@ -767,6 +792,11 @@ impl FontSystem {
     fn forget_substitutes(&mut self) {
         self.substitutes.clear();
         self.lacking.clear();
+        #[cfg(target_os = "linux")]
+        {
+            self.stand_ins.1.clear();
+            self.generics.clear();
+        }
     }
 
     /// The family that draws `ch` in place of a font that is missing or does not have it: the
@@ -986,14 +1016,21 @@ impl FontSystem {
     /// The installed font that After Effects draws for `name`, where that is missing and a project says
     /// what script it is for ([`know_fonts`]). `None`: it is there, or it is the one for Latin, and for
     /// each other character the one that has it.
-    pub(crate) fn stand_in(&mut self, name: &str) -> Option<&'static str> {
+    #[cfg(not(target_os = "linux"))]
+    pub(crate) fn stand_in(&mut self, name: &str) -> Option<StandIn> {
         if SCRIPT_COUNT.load(Ordering::Acquire) == 0 {
             return None;
         }
         let script = SCRIPTS.lock().get(name).copied()?;
         let font = font_for(script)?;
-        (self.resolve(name) == FontMatch::Missing && self.resolve(font) != FontMatch::Missing)
-            .then_some(font)
+        (self.resolve(name) == FontMatch::Missing && self.resolve(font) != FontMatch::Missing).then(
+            || StandIn {
+                font: font.to_owned(),
+                faux: [false; 2],
+                capitals: [false; 2],
+                size: [1.; 2],
+            },
+        )
     }
 
     fn resolve_uncached(&mut self, name: &str) -> FontMatch {
