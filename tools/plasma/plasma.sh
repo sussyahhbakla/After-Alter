@@ -95,6 +95,7 @@ pointer() { # the keyboard and mouse of the outer screen
   system >/dev/null || die "no session here (state folder $state): plasma.sh start"
   DISPLAY="$(cat "$state/display")" xdotool "$@"
 }
+go() { pointer mousemove $(($1 > 0 ? $1 - 1 : 1)) "$2" mousemove "$1" "$2"; }   # from one pixel beside: only a movement is noticed
 pause() { sleep "$(awk -v a="$1" -v b="${SLOW:-1}" 'BEGIN { print a * b }')"; }
 
 case "$do" in
@@ -221,21 +222,21 @@ shot)
   system >/dev/null || die "no session here (state folder $state): plasma.sh start"
   DISPLAY="$(cat "$state/display")" import -window root "${1:?a file}" ;;
 windows) user /opt/testbed/windows.py "$@" ;;
-key) for k in "$@"; do pointer key --clearmodifiers "$k"; pause 0.2; done ;;
+key) for k in "$@"; do pointer key "$k"; pause 0.2; done ;;
 down) pointer keydown "${1:?a key}" ;;
 up) pointer keyup "${1:?a key}" ;;
 type) pointer type --delay 40 "${1:?text}" ;;
-move) pointer mousemove "$1" "$2" ;;
+move) go "$1" "$2" ;;
 press) pointer mousedown "${1:-1}" ;;
 release) pointer mouseup "${1:-1}" ;;
 click)
-  pointer mousemove "$1" "$2"; pause 0.15
+  go "$1" "$2"; pause 0.15
   pointer click --repeat "${4:-1}" --delay 80 "${3:-1}"
   ;;
 drag)
   # A program begins a drag after some pixels and some time, asks the one under the pointer, and waits for its answer:
   # small steps, and a rest at both ends.
-  pointer mousemove "$1" "$2"; pause 0.3; pointer mousedown 1; pause 0.3
+  go "$1" "$2"; pause 0.3; pointer mousedown 1; pause 0.3
   steps=30
   for i in $(seq $steps); do
     pointer mousemove $(($1 + ($3 - $1) * i / steps)) $(($2 + ($4 - $2) * i / steps)); pause 0.06
@@ -245,7 +246,7 @@ drag)
   ;;
 wheel)
   button=5; [[ "$3" == up ]] && button=4
-  pointer mousemove "$1" "$2"; pause 0.15; pointer click --repeat "${4:-1}" --delay 80 "$button"
+  go "$1" "$2"; pause 0.15; pointer click --repeat "${4:-1}" --delay 80 "$button"
   ;;
 log)
   case "${1:-}" in
