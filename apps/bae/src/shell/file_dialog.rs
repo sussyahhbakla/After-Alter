@@ -24,9 +24,7 @@ use winit::event::{ElementState, Ime, WindowEvent};
 use winit::raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
 use winit::window::Window;
 use x11rb::connection::Connection as _;
-use x11rb::protocol::xproto::{
-    AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, Gravity, PropMode,
-};
+use x11rb::protocol::xproto::{AtomEnum, ConfigureWindowAux, ConnectionExt as _, PropMode};
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
 
@@ -52,11 +50,14 @@ pub(super) struct FileDialog {
     name: String,
 }
 
-/// A window of BAE's by its number, and what the screen has that it is on, across and down.
+/// From where to where something goes, across and down.
+type Area = [Range<i32>; 2];
+
+/// A window of BAE's by its number, and the screens there are.
 #[derive(Clone)]
 struct Owner {
     window: u32,
-    screen: [Range<i32>; 2],
+    screens: Vec<Area>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -79,16 +80,12 @@ impl FileDialog {
             Some(RawWindowHandle::Xcb(handle)) => Some(handle.window.get()),
             _ => None,
         };
-        let screen = parent.current_monitor().map(|screen| {
-            let (corner, size) = (screen.position(), screen.size().cast::<i32>());
-            [
-                corner.x..corner.x + size.width,
-                corner.y..corner.y + size.height,
-            ]
-        });
         self.owner = window.map(|window| Owner {
             window,
-            screen: screen.unwrap_or([0..i32::MAX, 0..i32::MAX]),
+            screens: parent
+                .available_monitors()
+                .map(|screen| area(screen.position().into(), screen.size().into()))
+                .collect(),
         });
         self.portal = self.portal.set_parent(parent);
         self
@@ -473,11 +470,8 @@ x11rb::atom_manager! {
     Atoms: AtomsCookie {
         WM_PROTOCOLS,
         _NET_CLIENT_LIST,
-        _NET_FRAME_EXTENTS,
-        _NET_MOVERESIZE_WINDOW,
         _NET_WM_PID,
         _NET_WM_PING,
-        _NET_WORKAREA,
     }
 }
 
@@ -579,27 +573,23 @@ impl Server {
         self.set(dialog, name.into(), AtomEnum::WINDOW, &owner);
     }
 
-    /// Puts `dialog` in the middle of BAE's window, but on the screen with all of it. (It comes in
-    /// the middle of the screen the pointer is on, by a size it had before.)
+    /// Puts `dialog` in the middle of BAE's window. (It comes in the middle of the screen the
+    /// pointer is on, by a size it had before.)
     fn center(&self, dialog: u32) -> Option<()> {
         let x11 = &self.connection;
-        let size = |window| x11.get_geometry(window).ok()?.reply().ok();
-        let (own, over) = (size(dialog)?, size(self.owner.window)?);
+        let size = |window| {
+            let size = x11.get_geometry(window).ok()?.reply().ok()?;
+            Some((size.width.into(), size.height.into()))
+        };
         let corner = x11.translate_coordinates(self.owner.window, self.root, 0, 0);
         let corner = corner.ok()?.reply().ok()?;
-        let free = self.numbers(self.root, self.atoms._NET_WORKAREA);
-        let frame = self.numbers(dialog, self.atoms._NET_FRAME_EXTENTS);
-        let [across, down] = &self.owner.screen;
-        let across = room(0, across, &free, &frame);
-        let down = room(1, down, &free, &frame);
-        let left = in_the_middle(own.width, corner.dst_x, over.width, &across);
-        let top = in_the_middle(own.height, corner.dst_y, over.height, &down);
-        // (Left and top are of what is in its frame.)
-        let given = u32::from(Gravity::STATIC) | 1 << 8 | 1 << 9 | 1 << 12;
-        let place = [given, left.cast_unsigned(), top.cast_unsigned(), 0, 0];
-        let place = ClientMessageEvent::new(32, dialog, self.atoms._NET_MOVERESIZE_WINDOW, place);
-        let desktop = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
-        x11.send_event(false, self.root, desktop, place).ok()?;
+        let corner = (corner.dst_x.into(), corner.dst_y.into());
+        let window = area(corner, size(self.owner.window)?);
+        let [left, top] = in_the_middle(size(dialog)?, &window, &self.owner.screens);
+        // (Asked for like this, KWin keeps it clear of the desktop's panels as well. What it says
+        // of the room they leave is wrong after the scale was changed.)
+        let moved = ConfigureWindowAux::new().x(left).y(top);
+        x11.configure_window(dialog, &moved).ok()?;
         x11.flush().ok()
     }
 
@@ -631,25 +621,29 @@ impl Server {
     }
 }
 
-/// Where a window may be, across (`axis` 0) or down (1): on the `screen`, beside the desktop's
-/// panels (`free`: left, top, width and height of what they leave) and with its `frame` (left,
-/// right, top, bottom) around it.
-fn room(axis: usize, screen: &Range<i32>, free: &[u32], frame: &[u32]) -> Range<i32> {
-    let number = |all: &[u32], i: usize| all.get(i).map(|number| number.cast_signed());
-    let mut room = screen.clone();
-    if let (Some(from), Some(length)) = (number(free, axis), number(free, axis + 2)) {
-        room = room.start.max(from)..room.end.min(from.saturating_add(length));
-    }
-    let edge = |i| number(frame, i).unwrap_or(0);
-    room.start.saturating_add(edge(2 * axis))..room.end.saturating_sub(edge(2 * axis + 1))
+fn area((left, top): (i32, i32), (width, height): (u32, u32)) -> Area {
+    let to = |from: i32, length| from.saturating_add_unsigned(length);
+    [left..to(left, width), top..to(top, height)]
 }
 
-/// Where a window that is `own` long begins, to be in the middle of one that begins at `start` and
-/// is `length` long, but in `room`.
-fn in_the_middle(own: u16, start: i16, length: u16, room: &Range<i32>) -> i32 {
-    let own = i32::from(own);
-    let middle = i32::from(start) + (i32::from(length) - own) / 2;
-    middle.min(room.end.saturating_sub(own)).max(room.start)
+/// Left and top of a dialog so big in the middle of `window`, but with all of it on the one of
+/// `screens` that has that middle.
+fn in_the_middle(size: (u32, u32), window: &Area, screens: &[Area]) -> [i32; 2] {
+    let middle = window
+        .clone()
+        .map(|side| i32::midpoint(side.start, side.end));
+    let has_it = |screen: &&Area| (0..2).all(|axis| screen[axis].contains(&middle[axis]));
+    let screen = screens.iter().find(has_it);
+    let size = [size.0, size.1].map(u32::cast_signed);
+    [0, 1].map(|axis| {
+        let start = middle[axis].saturating_sub(size[axis] / 2);
+        match screen.map(|screen| &screen[axis]) {
+            Some(room) => start
+                .min(room.end.saturating_sub(size[axis]))
+                .max(room.start),
+            None => start,
+        }
+    })
 }
 
 thread_local! {
@@ -691,7 +685,7 @@ mod tests {
         FileDialog {
             owner: Some(Owner {
                 window: 0x2a00007,
-                screen: [0..1920, 0..1080],
+                screens: Vec::new(),
             }),
             ..FileDialog::new()
         }
@@ -889,25 +883,25 @@ mod tests {
         assert_eq!(start(&movies, Wanted::File), home);
     }
 
-    /// The buttons of a dialog are on the screen, also over a floating panel in its corner.
+    /// Not on two screens, nor with its buttons beyond the edge, also over a floating panel in
+    /// a corner.
     #[test]
-    fn a_dialog_is_in_the_middle_of_its_window_but_on_the_screen() {
-        // Two screens beside each other, a panel of the desktop below them.
-        let free = [0, 0, 3520, 1036].repeat(2);
-        let frame = [2, 2, 30, 2];
-        let across = room(0, &(1600..3520), &free, &frame);
-        let down = room(1, &(0..1080), &free, &frame);
-        assert_eq!([&across, &down], [&(1602..3518), &(30..1034)]);
-        let places = [(1600, 1920), (3200, 300), (1500, 300)];
-        let left = places.map(|(start, length)| in_the_middle(800, start, length, &across));
-        assert_eq!(left, [2160, 2718, 1602]);
-        let places = [(200, 700), (900, 400), (-100, 200)];
-        let top = places.map(|(start, length)| in_the_middle(600, start, length, &down));
-        assert_eq!(top, [250, 434, 30]);
-        // One that is too big has its title and its left side there.
-        assert_eq!(in_the_middle(1100, 30, 1000, &down), 30);
-        // A desktop that says nothing of it.
-        assert_eq!(room(1, &(0..1080), &[], &[]), 0..1080);
+    fn a_dialog_is_in_the_middle_of_its_window_but_on_one_screen() {
+        let screens = [area((0, 0), (1600, 1000)), area((1600, 100), (1920, 1080))];
+        for (corner, size, left_top) in [
+            ((1600, 130), (1920, 1050), [2160, 355]),
+            ((1650, 200), (300, 400), [1600, 100]),
+            ((3300, 800), (300, 400), [2720, 580]),
+            ((1250, 700), (300, 400), [800, 400]),
+            // Of a window whose middle is on none it is that.
+            ((1500, 1100), (100, 200), [1150, 900]),
+        ] {
+            let window = area(corner, size);
+            assert_eq!(in_the_middle((800, 600), &window, &screens), left_top);
+        }
+        // One that is too big has its left side and its title there.
+        let window = &screens[0];
+        assert_eq!(in_the_middle((1700, 1100), window, &screens), [0, 0]);
     }
 
     /// Clicks and keys that BAE's windows got while a dialog was open do nothing after it.

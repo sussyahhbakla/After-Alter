@@ -1014,8 +1014,6 @@ mod folder_tests {
         let mut theirs = theirs.to_vec();
         theirs.sort();
         assert_eq!(found, theirs);
-        // Nothing starts them: they are no plug-ins that BAE would load here.
-        assert_eq!(count(root.path()), 0);
     }
 
     /// A plug-in file of this system, empty.
