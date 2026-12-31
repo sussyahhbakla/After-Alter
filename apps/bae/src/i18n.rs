@@ -924,6 +924,7 @@ pub fn register_tables() {
     i18n::register(crate::ui::about::ZH);
     i18n::register(crate::ui::downloads::ZH);
     i18n::register(crate::ui::report::ZH);
+    i18n::register(crate::shell::given::ZH);
     #[cfg(target_os = "linux")]
     {
         i18n::register(crate::computer_linux::ZH);
