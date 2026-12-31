@@ -67,7 +67,7 @@ fail on a machine without a graphics card (`tools/linux/known-failures.txt`). Lo
 well: a passing test says little about how something feels.
 
 Ubuntu and Debian need `libasound2-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev pkg-config
-mesa-vulkan-drivers xvfb xdotool openbox imagemagick ffmpeg`; `rustup` installs the right Rust by itself.
+libvulkan-dev mesa-vulkan-drivers xvfb xdotool openbox imagemagick ffmpeg`; `rustup` installs the right Rust by itself.
 Give every checkout its own `target` folder: cargo reuses the output of another checkout otherwise. A debug
 build takes about 10 GB of disk and the tests more; `~/.cargo/config.toml` with `[profile.dev]` and
 `debug = false` saves a third.
