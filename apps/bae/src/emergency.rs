@@ -145,10 +145,12 @@ pub fn of_the_project(outcomes: &[EmergencyOutcome]) -> Option<&Result<String, S
 /// for the threads that may have to end BAE. The window's says so in every turn of its loop.
 static UNSAVED: AtomicBool = AtomicBool::new(false);
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn set_unsaved(unsaved: bool) {
     UNSAVED.store(unsaved, Ordering::Release);
 }
 
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn is_unsaved() -> bool {
     UNSAVED.load(Ordering::Acquire)
 }
@@ -157,6 +159,7 @@ static IS_CLOSED: AtomicBool = AtomicBool::new(false);
 
 /// Whether BAE is being ended from outside ([`closed`]): whatever goes wrong now is no crash to
 /// tell of.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn is_closed() -> bool {
     IS_CLOSED.load(Ordering::Acquire)
 }
@@ -164,6 +167,7 @@ pub fn is_closed() -> bool {
 /// BAE is being ended from outside, for the reason `why`: what is not saved goes into a copy, and
 /// the next start offers that and speaks of no crash. Once: whoever comes meanwhile, from whatever
 /// thread, waits until it is done. The caller ends the process.
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub fn closed(why: &str) {
     static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
     let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
