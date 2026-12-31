@@ -32,7 +32,9 @@ save_notes() {
     cp /home/user/port/README.md "$from/" &&
     cp -r /home/user/port/{BRIEF.md,port_package.js,packages,audit} "$from/port/" &&
     tar -c -C /home/user/tools --exclude=./media --exclude=./slots --exclude='*.lock' --exclude=__pycache__ . | tar -x -C "$from/tools" &&
-    cp /root/.claude/projects/-home-user/*/workflows/scripts/*.js "$from/workflows/" ||
+    cp /root/.claude/projects/-home-user/*/workflows/scripts/*.js "$from/workflows/" &&
+    (cd /home/user/tmp && find deblur/lab -type f \( -name '*.py' -o -name '*.md' -o -name '*.wgsl' \) -size -200k -print0 |
+      tar -c --null -T - | tar -x -C "$from") ||                                    # the experiments for Camera-Shake Deblur
     { say "notes: NOT COPIED, next round again"; return; }
   tree=$(cd "$from" && export GIT_DIR=$(git -C /home/user/wt/aa rev-parse --absolute-git-dir) GIT_WORK_TREE=$from GIT_INDEX_FILE=$state/notes.index &&
     git add -A && git write-tree) || return
