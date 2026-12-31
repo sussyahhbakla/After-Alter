@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, HashMap};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicUsize, Ordering::SeqCst};
 use std::sync::{Mutex, RwLock};
 use std::time::{Duration, Instant};
 
@@ -36,6 +37,8 @@ static SEARCH: RwLock<Search> = RwLock::new(Search {
 /// folders of the other computer are there as well.
 static SEEN: Mutex<BTreeMap<Option<PathBuf>, Vec<PathMapping>>> = Mutex::new(BTreeMap::new());
 static ASKED: Mutex<Asked> = Mutex::new(Asked(None));
+/// Goes up when more is known of where footage is: what was answered before is asked again.
+static LEARNED: AtomicUsize = AtomicUsize::new(0);
 /// Where files were found last, by the paths that were asked for, and where that is without
 /// symbolic links.
 static FOUND: Mutex<BTreeMap<String, [PathBuf; 2]>> = Mutex::new(BTreeMap::new());
@@ -58,6 +61,7 @@ pub fn remember_in(list: &Path) {
 /// too. Writes a file: not on the UI thread.
 pub fn remember(found: &PathMapping) {
     SEARCH.write().unwrap().remember(found);
+    LEARNED.fetch_add(1, SeqCst);
     *ASKED.lock().unwrap() = Asked(None);
 }
 
@@ -65,6 +69,8 @@ pub fn remember(found: &PathMapping) {
 /// known), if it is in another place on this one. `project`: where the project is that says so.
 /// Blocks on the disks.
 pub fn elsewhere(original: &str, size: u64, project: Option<&Path>) -> Option<PathBuf> {
+    // (Before all else: other threads learn more while this one looks.)
+    let learned = LEARNED.load(SeqCst);
     let search = {
         let search = SEARCH.read().unwrap();
         if search.places.is_none() && search.found.is_empty() {
@@ -75,10 +81,11 @@ pub fn elsewhere(original: &str, size: u64, project: Option<&Path>) -> Option<Pa
     let project = project.map(Path::to_owned);
     let key = (project.clone(), original.to_owned(), size);
     let known = Asked::now(&ASKED, |asked| asked.files.get(&key).cloned());
-    if let Some(known) = known
-        && known.as_deref().is_none_or(Path::is_file)
+    if let Some((when, file)) = known
+        && when == learned
+        && file.as_deref().is_none_or(Path::is_file)
     {
-        return known;
+        return file;
     }
     let seen = (SEEN.lock().unwrap().get(&project).cloned()).unwrap_or_default();
     let found = search.find(original, size, &seen, &ASKED);
@@ -91,7 +98,8 @@ pub fn elsewhere(original: &str, size: u64, project: Option<&Path>) -> Option<Pa
         found.insert(original.to_owned(), [path.clone(), real]);
     }
     let found = found.map(|(path, _)| path);
-    Asked::now(&ASKED, |asked| asked.files.insert(key, found.clone()));
+    let answer = (learned, found.clone());
+    Asked::now(&ASKED, |asked| asked.files.insert(key, answer));
     found
 }
 
@@ -111,7 +119,7 @@ fn saw(project: Option<PathBuf>, original: &str, path: &Path) {
         tracing::info!("footage from {} is in {}", folder.from, folder.to);
         seen.push(folder);
         // What was not found before may have been changed since.
-        Asked::now(&ASKED, |a| a.files.retain(|_, file| file.is_some()));
+        LEARNED.fetch_add(1, SeqCst);
     }
 }
 
@@ -266,7 +274,9 @@ struct Answers {
     since: Instant,
     /// Folders by the path asked for, as the disk spells them; `None`: not there.
     folders: HashMap<PathBuf, Option<PathBuf>>,
-    files: HashMap<(Option<PathBuf>, String, u64), Option<PathBuf>>,
+    /// Files by the project, the path and the length asked for, and how much was known then
+    /// ([`LEARNED`]).
+    files: HashMap<(Option<PathBuf>, String, u64), (usize, Option<PathBuf>)>,
 }
 
 impl Asked {
@@ -413,22 +423,35 @@ mod tests {
     #[cfg(target_os = "linux")]
     #[test]
     fn a_changed_file_is_known_by_others_from_its_disk() {
-        static DISKS: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+        static DISKS: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
         let files = [
             ("A/film/same.mov", "1234"),
             ("A/film/changed.mov", "12345678"),
+            ("A/film/late.mov", "12345678"),
             ("A/film/twice.mov", "1"),
             ("B/film/twice.mov", "12"),
             ("B/film/other.mov", "1"),
             ("A/DCIM/100CANON/MVI_0001.MP4", "1234"),
             ("A/DCIM/100CANON/MVI_0002.MP4", "1234"),
+            ("C/film/moved.mov", "1234"),
         ];
-        let dir = DISKS.get_or_init(|| disks(&files)).path();
+        let disks = disks(&files);
+        let dir = disks.path();
+        DISKS.set(dir.to_owned()).unwrap();
+        let list = dir.join("found.json");
         look_also(|original| {
+            // While one thread looks for these two, another finds the first of the project, and
+            // the user a folder.
+            if original == r"W:\film\late.mov" {
+                elsewhere(r"W:\film\same.mov", 4, Some(Path::new("/three.aep")));
+            }
+            if let (r"W:\film\moved.mov", Some(dir)) = (original, DISKS.get()) {
+                remember(&mapping("W:/film/", &dir.join("C/film")));
+            }
             let rest = original
                 .strip_prefix(r"W:\")
                 .map(|rest| rest.replace('\\', "/"));
-            let on = |disk| Some(DISKS.get()?.path().join(disk).join(rest.as_ref()?));
+            let on = |disk| Some(DISKS.get()?.join(disk).join(rest.as_ref()?));
             ["A", "B"].into_iter().filter_map(on).collect()
         });
         let find_in = |project: &str, name: &str, size| {
@@ -459,6 +482,12 @@ mod tests {
         // The length goes before that. From then on it can be either disk.
         assert_eq!(find("twice.mov", 2), Some("B/film/twice.mov".into()));
         assert_eq!(find("twice.mov", 5), None);
+        // What was found while this one was looked for counts from the next question on.
+        let late = || find_in("/three.aep", r"film\late.mov", 4);
+        assert_eq!((late(), late()), (None, Some("A/film/late.mov".into())));
+        remember_in(&list);
+        assert_eq!(find("moved.mov", 4), None);
+        assert_eq!(find("moved.mov", 4), Some("C/film/moved.mov".into()));
     }
 
     /// Kept for the next start, the last found first, and once for each folder.
