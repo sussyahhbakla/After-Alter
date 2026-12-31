@@ -20,18 +20,22 @@ use std::os::unix::process::{CommandExt as _, ExitStatusExt as _};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 use winit::event::{ElementState, Ime, WindowEvent};
 use winit::raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
 use winit::window::Window;
 use x11rb::connection::Connection as _;
+use x11rb::protocol::Event;
 use x11rb::protocol::xproto::{
     AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConfigureWindowAux,
-    ConnectionExt as _, CreateGCAux, EventMask, PropMode,
+    ConnectionExt as _, CreateGCAux, EventMask, PropMode, Rectangle,
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
+
+use bae_ui::theme::color::PANEL;
 
 use crate::i18n::tr;
 
@@ -81,13 +85,7 @@ impl FileDialog {
     }
 
     pub fn set_parent(mut self, parent: &Window) -> Self {
-        let handle = parent.window_handle().ok().map(|handle| handle.as_raw());
-        let window = match handle {
-            Some(RawWindowHandle::Xlib(handle)) => handle.window.try_into().ok(),
-            Some(RawWindowHandle::Xcb(handle)) => Some(handle.window.get()),
-            _ => None,
-        };
-        self.owner = window.map(|window| Owner {
+        self.owner = of_x11(parent).map(|window| Owner {
             window,
             screens: parent
                 .available_monitors()
@@ -145,11 +143,12 @@ impl FileDialog {
     fn shown(self, wanted: Wanted) -> Vec<PathBuf> {
         let open = Open::over(self.owner.as_ref());
         let dialog = self.with_a_title(wanted);
-        let session = std::env::var_os("WAYLAND_DISPLAY").unwrap_or_default();
-        let desktop = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+        let said = |name| std::env::var(name).unwrap_or_default();
+        let [display, session, desktop] =
+            ["WAYLAND_DISPLAY", "XDG_SESSION_TYPE", "XDG_CURRENT_DESKTOP"].map(said);
         let kdialogs = || dialog.by_kdialog(wanted, &open);
-        let portals = || dialog.by_the_portal(wanted);
-        match portal_falls_behind(dialog.owner.is_some(), &session, &desktop) {
+        let portals = || dialog.by_the_portal(wanted, &open);
+        match portal_falls_behind(dialog.owner.is_some(), &display, &session, &desktop) {
             true => first_to_come([&kdialogs, &portals]),
             false => first_to_come([&portals, &kdialogs]),
         }
@@ -170,17 +169,21 @@ impl FileDialog {
 
     /// What the user chose in the portal's dialog, nothing if they closed it. `None`: it did not
     /// come.
-    fn by_the_portal(&self, wanted: Wanted) -> Option<Vec<PathBuf>> {
+    fn by_the_portal(&self, wanted: Wanted, open: &Open) -> Option<Vec<PathBuf>> {
         let (dialog, asked) = (self.for_the_portal(), Instant::now());
-        let chosen: Vec<_> = match wanted {
-            Wanted::File => dialog.pick_file().into_iter().collect(),
-            Wanted::Files => dialog.pick_files().unwrap_or_default(),
-            Wanted::Folder => dialog.pick_folder().into_iter().collect(),
-            Wanted::NewFile => dialog.save_file().into_iter().collect(),
-        };
-        // (rfd tells only the log when it could show none.)
-        let came = !chosen.is_empty() || asked.elapsed() > AT_ONCE && desktop_has_one();
-        came.then_some(chosen)
+        let (chosen, is_left) = open.is_left_for(|| -> Vec<_> {
+            match wanted {
+                Wanted::File => dialog.pick_file().into_iter().collect(),
+                Wanted::Files => dialog.pick_files().unwrap_or_default(),
+                Wanted::Folder => dialog.pick_folder().into_iter().collect(),
+                Wanted::NewFile => dialog.save_file().into_iter().collect(),
+            }
+        });
+        if !chosen.is_empty() || came(is_left, asked.elapsed(), desktop_has_one) {
+            return Some(chosen);
+        }
+        tracing::warn!("no dialog from the desktop in {:.1?}", asked.elapsed());
+        None
     }
 
     /// In the folder asked for or what is left of it: `zenity`, which rfd takes where there is no
@@ -189,7 +192,11 @@ impl FileDialog {
         let asked = self.directory.iter().cloned().collect();
         // (An empty one is none.)
         let folder = one_there(asked).unwrap_or_default();
-        self.portal.clone().set_directory(folder)
+        let portal = self.portal.clone().set_directory(&folder);
+        match beside_folders(folder.join(&self.name)).file_name() {
+            Some(name) if !self.name.is_empty() => portal.set_file_name(name.to_string_lossy()),
+            _ => portal,
+        }
     }
 
     /// The same in `kdialog`'s.
@@ -201,7 +208,7 @@ impl FileDialog {
         let is_there = |process| open.look_after(process);
         let chosen = self.shown_by(program, wanted, &start, COMES_WITHIN, is_there)?;
         if let Some(first) = chosen.first() {
-            places.note(&self.kind(wanted), folder_of(first, wanted));
+            places.note(&self.kind(wanted), &folder_of(first, wanted));
         }
         Some(chosen)
     }
@@ -237,43 +244,75 @@ impl FileDialog {
         comes_within: Duration,
         is_there: impl Fn(u32) -> bool,
     ) -> Option<Vec<PathBuf>> {
-        let command = self.command(program, wanted, start);
-        let (ended, said, complained) = match run(command, comes_within, is_there) {
-            Ok(done) => done,
-            Err(error) => {
-                tracing::warn!("kdialog shows no dialog: {error}");
-                return None;
-            }
+        let show = |asks| {
+            let shown = run(self.command(program, asks), comes_within, &is_there);
+            let shown = shown.inspect_err(|error| tracing::warn!("kdialog shows nothing: {error}"));
+            shown.ok()
         };
-        let chosen = answer(ended, &said, |path| match wanted {
-            Wanted::NewFile => path.parent().is_some_and(Path::is_dir),
-            _ => path.exists(),
-        });
-        if chosen.is_none() {
+        // (More often than anybody chooses what is not here: BAE does not hang on a `kdialog` that
+        // gives nothing else.)
+        for _ in 0..20 {
+            let (ended, said, complained) = show(self.arguments(wanted, start))?;
+            let answer = answer(ended, &said, |path| match wanted {
+                Wanted::NewFile => path.parent().is_some_and(Path::is_dir),
+                _ => path.exists(),
+            });
+            if let Answer::Chosen(chosen) = answer {
+                return Some(chosen);
+            }
             let complained = String::from_utf8_lossy(&complained);
             let complained = complained.trim().lines().next_back().unwrap_or_default();
-            tracing::warn!("no answer from kdialog ({ended}): {complained}");
+            tracing::warn!("no file from kdialog ({ended}): {complained}");
+            if answer == Answer::NoDialog || std::env::var_os("BAE_WAS").is_some() {
+                return None;
+            }
+            let began = Instant::now();
+            let (ended, ..) = show(self.not_here())?;
+            match ended.code() {
+                // Read. The dialog comes again.
+                Some(_) if began.elapsed() > AT_ONCE => {}
+                Some(_) => return None,
+                // Ended by somebody, like the dialog when the desktop does.
+                None => return Some(Vec::new()),
+            }
         }
-        chosen
+        None
     }
 
     /// `program`, to be a window of X11's if it is to belong to one.
-    fn command(&self, program: &OsStr, wanted: Wanted, start: &Path) -> Command {
+    fn command(&self, program: &OsStr, asks: Vec<OsString>) -> Command {
         let mut command = Command::new(program);
-        command.args(self.arguments(wanted, start));
+        command.args(asks);
         if self.owner.is_some() {
             command.env("QT_QPA_PLATFORM", "xcb");
         }
         command
     }
 
-    fn arguments(&self, wanted: Wanted, start: &Path) -> Vec<OsString> {
+    /// What every window of `kdialog`'s is told: whose it is, and what it is called.
+    fn beginning(&self) -> Vec<OsString> {
         let mut all: Vec<OsString> = Vec::new();
         if let Some(owner) = &self.owner {
             all.extend(["--attach".into(), owner.window.to_string().into()]);
         }
         all.push(format!("--title={}", self.title).into());
         all.push(format!("--icon={ICON}").into());
+        all
+    }
+
+    /// Says why there is no folder from the dialog, which looked as if it had taken one.
+    fn not_here(&self) -> Vec<OsString> {
+        let why = tr(
+            "BAE cannot use that: it is not on this computer. “Network”, “Trash” and “Recent” are \
+             lists of KDE's.\n\nChoose one of your folders, or one of a server that is mounted.",
+        );
+        let mut all = self.beginning();
+        all.extend(["--sorry".into(), why.into()]);
+        all
+    }
+
+    fn arguments(&self, wanted: Wanted, start: &Path) -> Vec<OsString> {
+        let mut all = self.beginning();
         let asks: &[&str] = match wanted {
             Wanted::File => &["--getopenfilename"],
             Wanted::Files => &["--multiple", "--separate-output", "--getopenfilename"],
@@ -282,15 +321,24 @@ impl FileDialog {
         };
         all.extend(asks.iter().map(Into::into));
         // (With the "/" at the end it is the folder it starts in, not a name in the one above.)
-        let name = match wanted {
-            Wanted::NewFile => self.name.as_str(),
-            _ => "",
+        let place = match wanted {
+            Wanted::NewFile if !self.name.is_empty() => beside_folders(start.join(&self.name)),
+            _ => start.join(""),
         };
-        all.extend(["--".into(), start.join(name).into()]);
+        all.extend(["--".into(), place.into()]);
         if wanted != Wanted::Folder && !self.filters.is_empty() {
             all.push(patterns(&self.filters).into());
         }
         all
+    }
+}
+
+/// The number of a window of X11's.
+pub(super) fn of_x11(window: &Window) -> Option<u32> {
+    match window.window_handle().ok()?.as_raw() {
+        RawWindowHandle::Xlib(handle) => handle.window.try_into().ok(),
+        RawWindowHandle::Xcb(handle) => Some(handle.window.get()),
+        _ => None,
     }
 }
 
@@ -317,6 +365,15 @@ pub(super) fn none_came() -> Option<&'static str> {
     })
 }
 
+/// Whether there was a dialog that gave nothing `after` such a time. rfd says the same when the
+/// desktop could not show one, at once or much later: then the keyboard never left BAE's window.
+/// (`None`: nobody could see that.)
+fn came(is_left: Option<bool>, after: Duration, can_come: impl Fn() -> bool) -> bool {
+    is_left
+        .filter(|_| !std::env::var_os("BAE_WAS").is_some())
+        .unwrap_or_else(|| after > AT_ONCE && can_come())
+}
+
 /// Whether rfd can show a dialog: the desktop's portal has one for files, or there is `zenity`.
 fn desktop_has_one() -> bool {
     let nothing = || Stdio::null();
@@ -339,17 +396,33 @@ fn desktop_has_one() -> bool {
     portal.map_or(true, |ended| ended.success()) || is_installed("zenity")
 }
 
+/// `place` for a new file, or the next one after it (as Increment and Save counts) if that is a
+/// folder. A dialog goes into it and asks for a name there, which is the inside of a project that
+/// is still a folder, or of what was collected before.
+fn beside_folders(place: PathBuf) -> PathBuf {
+    if std::env::var_os("BAE_WAS").is_some() {
+        return place;
+    }
+    let asked = place.clone();
+    let look = move || match asked.is_dir() {
+        true => crate::files::incremented(&asked),
+        false => asked,
+    };
+    within(LOOKS_WITHIN, look).unwrap_or(place)
+}
+
 fn is_installed(program: &str) -> bool {
     let folders = std::env::var_os("PATH").unwrap_or_default();
     std::env::split_paths(&folders).any(|folder| folder.join(program).is_file())
 }
 
 /// Whether the portal's dialog would be a window of Wayland's in front of one `of_x11`, on a
-/// desktop that has a better one.
-fn portal_falls_behind(of_x11: bool, wayland: &OsStr, desktop: &str) -> bool {
+/// desktop that has a better one. (Without a `display` of Wayland's for BAE the session is still
+/// the one it is.)
+fn portal_falls_behind(of_x11: bool, display: &str, session: &str, desktop: &str) -> bool {
     let mut names = desktop.split(':');
     let is_kde = names.any(|name| name.eq_ignore_ascii_case("KDE"));
-    of_x11 && !wayland.is_empty() && is_kde
+    of_x11 && is_kde && (!display.is_empty() || session == "wayland" && !std::env::var_os("BAE_WAS").is_some())
 }
 
 /// The kinds of files as KDE reads them, "Movies (.mov) (*.mov *.mp4)|All Files (*)": what is
@@ -449,18 +522,30 @@ fn note() -> io::Result<File> {
     }
 }
 
-/// What was chosen, going by how the dialog's program `ended` and what it `said`: nothing if the
-/// dialog was closed, or its program was ended by somebody. `None`: there was no dialog, or it gave
-/// something that is no file here (a folder of a server that is not mounted).
-fn answer(ended: ExitStatus, said: &[u8], is_one: impl Fn(&Path) -> bool) -> Option<Vec<PathBuf>> {
+/// What `kdialog`'s dialog gave.
+#[derive(Debug, PartialEq, Eq)]
+enum Answer {
+    /// Nothing if the dialog was closed, or its program was ended by somebody.
+    Chosen(Vec<PathBuf>),
+    /// Something that is no file here: "Network", "Trash", a server that is not mounted.
+    NotHere,
+    NoDialog,
+}
+
+/// Going by how the dialog's program `ended` and what it `said`.
+fn answer(ended: ExitStatus, said: &[u8], is_one: impl Fn(&Path) -> bool) -> Answer {
     match (ended.code(), ended.signal()) {
         (Some(0), _) => {
             let mut chosen = paths(said);
             chosen.retain(|path| is_one(path));
-            Some(chosen).filter(|chosen| !chosen.is_empty())
+            match chosen.is_empty() {
+                false => Answer::Chosen(chosen),
+                true if said.trim_ascii().is_empty() => Answer::NoDialog,
+                true => Answer::NotHere,
+            }
         }
-        (Some(1), _) | (_, Some(libc::SIGTERM | libc::SIGKILL)) => Some(Vec::new()),
-        _ => None,
+        (Some(1), _) | (_, Some(libc::SIGTERM | libc::SIGKILL)) => Answer::Chosen(Vec::new()),
+        _ => Answer::NoDialog,
     }
 }
 
@@ -483,30 +568,58 @@ fn paths(said: &[u8]) -> Vec<PathBuf> {
     all.map(|path| path.components().collect()).collect()
 }
 
-fn folder_of(chosen: &Path, wanted: Wanted) -> &Path {
-    match wanted {
+/// Where the next dialog starts. That is not the inside of a project of BAE's which is still a
+/// folder: a new one would be saved in it.
+fn folder_of(chosen: &Path, wanted: Wanted) -> PathBuf {
+    let folder = match wanted {
         Wanted::Folder => chosen,
         _ => chosen.parent().unwrap_or(chosen),
+    };
+    if std::env::var_os("BAE_WAS").is_some() {
+        return folder.to_owned();
+    }
+    let project = crate::files::save_target(folder);
+    match (crate::files::is_bae_project_dir(&project), project.parent()) {
+        (true, Some(above)) => above.to_owned(),
+        _ => folder.to_owned(),
     }
 }
 
-/// The first of `folders` that is there, or what is left of it.
+/// The first of `folders` that is there, or what is left of it. (All are looked for at once: one
+/// on a disk that does not answer takes the time of no other.)
 fn one_there(folders: Vec<PathBuf>) -> Option<PathBuf> {
-    let look = move || folders.iter().find_map(|f| there(f, Path::is_dir));
-    within(LOOKS_WITHIN, look).flatten()
+    let looks = folders.into_iter();
+    let looks = looks.map(|folder| answer_of(move || there(&folder, Path::is_dir)));
+    first_told(looks.collect())
+}
+
+fn first_told(looks: Vec<Receiver<Option<PathBuf>>>) -> Option<PathBuf> {
+    let began = Instant::now();
+    looks.into_iter().find_map(|told| {
+        let left = LOOKS_WITHIN.saturating_sub(began.elapsed());
+        told.recv_timeout(left).ok().flatten()
+    })
 }
 
 /// `folder`, or the next one above it that `is_one`, if it was deleted. Of a disk that is not there
 /// any more nothing is near: above it are only the folders of other disks.
 fn there(folder: &Path, is_one: impl Fn(&Path) -> bool) -> Option<PathBuf> {
-    let near = folder.ancestors().take(3).find(|folder| is_one(folder))?;
-    let disks = ["/", "/mnt", "/media", "/run/media"].map(Path::new);
-    let of_disks = |one: &Path| {
-        one.parent()
-            .is_some_and(|above| disks[2..].contains(&above))
-    };
-    let is_near = near == folder || !disks.contains(&near) && !of_disks(near);
-    is_near.then(|| near.to_owned())
+    let far = if std::env::var_os("BAE_WAS").is_some() { 3 } else { usize::MAX };
+    let near = folder.ancestors().take(far).find(|folder| is_one(folder))?;
+    let everybodys = [
+        "/",
+        "/home",
+        "/mnt",
+        "/run",
+        "/run/user",
+        "/media",
+        "/run/media",
+    ];
+    // (Below these it is one of each user.)
+    let users = ["/run/user", "/media", "/run/media"].map(Path::new);
+    let is_near = !everybodys.map(Path::new).contains(&near)
+        && !near.parent().is_some_and(|above| users.contains(&above));
+    (near == folder || is_near).then(|| near.to_owned())
 }
 
 /// What `look` finds, if it does in time: a disk on another computer can take minutes to say that
@@ -515,12 +628,16 @@ fn within<T: Send + 'static>(
     time: Duration,
     look: impl FnOnce() -> T + Send + 'static,
 ) -> Option<T> {
+    answer_of(look).recv_timeout(time).ok()
+}
+
+/// Where to wait for what `look` finds, on a thread of its own.
+fn answer_of<T: Send + 'static>(look: impl FnOnce() -> T + Send + 'static) -> Receiver<T> {
     let (tell, told) = std::sync::mpsc::channel();
-    std::thread::Builder::new()
-        .name("bae-dialog-folder".into())
-        .spawn(move || tell.send(look()))
-        .ok()?;
-    told.recv_timeout(time).ok()
+    let thread = std::thread::Builder::new().name("bae-dialog-folder".into());
+    // (Where there is none nobody tells, and nobody waits.)
+    drop(thread.spawn(move || tell.send(look())));
+    told
 }
 
 /// The last folder of each [`FileDialog::kind`], and "": of any. A file, or nowhere.
@@ -567,10 +684,22 @@ struct Open {
     server: Option<Server>,
     /// What each of BAE's windows takes part in, to be told again.
     protocols: Vec<(u32, Vec<u32>)>,
-    /// The dialog's window, once it is there.
-    dialog: Cell<Option<u32>>,
+    pictures: Vec<Picture>,
+    /// The windows there were before the dialog.
+    before: Vec<u32>,
+    /// The dialog's process and its window, once that is there.
+    dialog: Cell<Option<(u32, u32)>>,
     /// The window that had the keyboard when it was looked last.
     active: Cell<u32>,
+}
+
+/// What a window of BAE's shows where it has to be drawn again: BAE paints nothing while a dialog
+/// is open, and one that was minimised or made larger came back empty.
+struct Picture {
+    window: u32,
+    /// As large as the window can get. (The server puts one that is smaller there side by side.)
+    picture: u32,
+    pen: u32,
 }
 
 /// The X server, asked about the window `owner` of BAE's.
@@ -588,61 +717,107 @@ impl Open {
     fn over(owner: Option<&Owner>) -> Self {
         let server = owner.and_then(|owner| Server::reached(owner.clone()));
         let mut protocols = Vec::new();
+        let mut pictures = Vec::new();
         for (server, window) in server.iter().flat_map(|s| s.windows().map(move |w| (s, w))) {
             let all = server.numbers(window, server.atoms.WM_PROTOCOLS);
             let ping = server.atoms._NET_WM_PING;
             if all.contains(&ping) {
                 let others: Vec<_> = all.iter().copied().filter(|p| *p != ping).collect();
                 server.set_protocols(window, &others);
-                server.keep_picture(window);
+                pictures.extend(server.picture_for(window));
                 protocols.push((window, all));
             }
         }
         Open {
+            before: server.iter().flat_map(Server::all_windows).collect(),
             server,
             protocols,
+            pictures,
             dialog: Cell::default(),
             active: Cell::default(),
         }
     }
 
-    /// Whether the dialog is there by now: a window of `process`, or another's that belongs to
-    /// BAE's. (Nobody knows without the server: then it is taken to be.) It stays in front of BAE
-    /// for as long as this is asked.
+    /// Whether the dialog of `process` is there by now. (Nobody knows without the server: then it
+    /// is taken to be.) It stays in front of BAE for as long as this is asked.
     fn look_after(&self, process: u32) -> bool {
         let Some(server) = &self.server else {
             return true;
         };
-        if let Some(dialog) = self.dialog.get() {
+        if let Some((_, dialog)) = self.dialog.get().filter(|(whose, _)| *whose == process) {
             self.keep_in_front(server, dialog);
             return true;
         }
-        let all = server.numbers(server.root, server.atoms._NET_CLIENT_LIST);
-        let mut others = all.into_iter().filter(|window| !server.is_baes(*window));
-        let dialog = others.find(|window| {
-            server.numbers(*window, server.atoms._NET_WM_PID) == [process]
-                || server.numbers(*window, AtomEnum::WM_TRANSIENT_FOR.into())
-                    == [server.owner.window]
-        });
+        let dialog = the_dialog(
+            &server.all_windows(),
+            &self.before,
+            |window| server.numbers(window, server.atoms._NET_WM_PID) == [process],
+            |window| {
+                let owner = server.numbers(window, AtomEnum::WM_TRANSIENT_FOR.into());
+                owner == [server.owner.window] && !server.is_baes(window)
+            },
+        );
         if let Some(dialog) = dialog {
             server.tie(dialog);
             server.center(dialog);
+            // (What BAE painted last may have come only after the first time: that was still with
+            // the menu that the dialog was chosen from.)
+            for picture in &self.pictures {
+                server.take(picture);
+            }
+            self.dialog.set(Some((process, dialog)));
         }
-        self.dialog.set(dialog);
         dialog.is_some()
+    }
+
+    /// What `shown` gives, and whether the keyboard went from BAE to another window meanwhile.
+    /// (`None`: nobody knows, or BAE did not have it.)
+    fn is_left_for<T>(&self, shown: impl FnOnce() -> T) -> (T, Option<bool>) {
+        let server = self.server.as_ref();
+        let server = server.filter(|server| server.is_baes(server.active()) && server.tells_news());
+        let given = shown();
+        let is_left = server.map(|server| {
+            // (Its answer comes behind all the news there were before.)
+            server.active();
+            let news = || server.connection.poll_for_event().ok().flatten();
+            std::iter::from_fn(news).any(|news| match news {
+                Event::PropertyNotify(news) => news.atom == server.atoms._NET_ACTIVE_WINDOW,
+                _ => false,
+            })
+        });
+        (given, is_left)
     }
 
     /// Hands the keyboard on to `dialog` where a window of BAE's gets it. KDE does that for the one
     /// the dialog belongs to, but not for a floating panel: a click into that put it over the
     /// dialog, and BAE, which waits for the answer, looked as if it hung again.
     fn keep_in_front(&self, server: &Server, dialog: u32) {
-        let active = server.numbers(server.root, server.atoms._NET_ACTIVE_WINDOW);
-        let active = active.first().copied().unwrap_or_default();
+        let active = server.active();
         // (Once each time: it does not fight with a desktop that will not.)
         if self.active.replace(active) != active && server.is_baes(active) {
             server.activate(dialog);
         }
     }
+}
+
+/// Which of the windows there are `now` is the dialog: one `of_its_process`, or one of another that
+/// belongs to BAE's and came after those there were `before`. (A plug-in's window does, too.)
+fn the_dialog(
+    now: &[u32],
+    before: &[u32],
+    of_its_process: impl Fn(u32) -> bool,
+    is_baes_own: impl Fn(u32) -> bool,
+) -> Option<u32> {
+    if std::env::var_os("BAE_WAS").is_some() {
+        let is_one = |window: &&u32| of_its_process(**window) || is_baes_own(**window);
+        return now.iter().find(is_one).copied();
+    }
+    let own = now.iter().find(|window| of_its_process(**window));
+    let new = || {
+        let mut new = now.iter().filter(|window| !before.contains(window));
+        new.find(|window| is_baes_own(**window))
+    };
+    own.or_else(new).copied()
 }
 
 impl Drop for Open {
@@ -671,10 +846,27 @@ impl Server {
         })
     }
 
+    fn all_windows(&self) -> Vec<u32> {
+        self.numbers(self.root, self.atoms._NET_CLIENT_LIST)
+    }
+
     /// BAE's windows, the floating ones too.
     fn windows(&self) -> impl Iterator<Item = u32> {
-        let all = self.numbers(self.root, self.atoms._NET_CLIENT_LIST);
+        let all = self.all_windows();
         all.into_iter().filter(|window| self.is_baes(*window))
+    }
+
+    /// Whether it says from now on what changes on the desktop, as which window has the keyboard.
+    fn tells_news(&self) -> bool {
+        let news = ChangeWindowAttributesAux::new().event_mask(EventMask::PROPERTY_CHANGE);
+        let asked = self.connection.change_window_attributes(self.root, &news);
+        asked.is_ok_and(|asked| asked.check().is_ok())
+    }
+
+    /// The window with the keyboard. (0: one of Wayland's, or none.)
+    fn active(&self) -> u32 {
+        let active = self.numbers(self.root, self.atoms._NET_ACTIVE_WINDOW);
+        active.first().copied().unwrap_or_default()
     }
 
     /// (The numbers a program gives its windows begin alike.)
@@ -740,23 +932,42 @@ impl Server {
         self.set(window, self.atoms.WM_PROTOCOLS, AtomEnum::ATOM, protocols);
     }
 
-    /// Has `window` come back with the picture it has now if it is minimised: BAE paints none while
-    /// a dialog is open, and it came back empty.
-    fn keep_picture(&self, window: u32) -> Option<()> {
+    /// Has `window` keep the picture it has now.
+    fn picture_for(&self, window: u32) -> Option<Picture> {
         let x11 = &self.connection;
         let now = x11.get_geometry(window).ok()?.reply().ok()?;
-        let (width, height) = (now.width, now.height);
+        let [width, height] = largest([now.width, now.height], &self.owner.screens);
         let (picture, pen) = (x11.generate_id().ok()?, x11.generate_id().ok()?);
-        let quiet = CreateGCAux::new().graphics_exposures(0);
         x11.create_pixmap(now.depth, picture, window, width, height)
             .ok()?;
+        let empty = u32::from_be_bytes(PANEL.to_array()).rotate_right(8);
+        let quiet = CreateGCAux::new().graphics_exposures(0).foreground(empty);
         x11.create_gc(pen, picture, &quiet).ok()?;
-        x11.copy_area(window, picture, pen, 0, 0, 0, 0, width, height)
+        let all = Rectangle {
+            width,
+            height,
+            ..Default::default()
+        };
+        x11.poly_fill_rectangle(picture, pen, &[all]).ok()?;
+        // (Both go with the connection.)
+        let picture = Picture {
+            window,
+            picture,
+            pen,
+        };
+        self.take(&picture)?;
+        Some(picture)
+    }
+
+    /// Takes the `picture` again. (Without a compositor what lies behind another window stays as it
+    /// was in it.)
+    fn take(&self, picture: &Picture) -> Option<()> {
+        let x11 = &self.connection;
+        let (window, to) = (picture.window, picture.picture);
+        let now = x11.get_geometry(window).ok()?.reply().ok()?;
+        x11.copy_area(window, to, picture.pen, 0, 0, 0, 0, now.width, now.height)
             .ok()?;
-        self.set_background(window, picture);
-        // (The window has it now.)
-        x11.free_gc(pen).ok()?;
-        x11.free_pixmap(picture).ok()?;
+        self.set_background(window, to);
         Some(())
     }
 
@@ -775,6 +986,18 @@ impl Server {
             tracing::debug!("the X server refuses: {error}");
         }
     }
+}
+
+/// The size of a window that is so large `now`, or of one on any of the screens.
+fn largest(now: [u16; 2], screens: &[Area]) -> [u16; 2] {
+    if std::env::var_os("BAE_WAS").is_some() {
+        return now;
+    }
+    let of_screens = |axis: usize| {
+        let sizes = screens.iter().map(move |screen| screen[axis].len());
+        sizes.filter_map(|size| u16::try_from(size).ok())
+    };
+    [0, 1].map(|axis| of_screens(axis).fold(now[axis], u16::max))
 }
 
 fn area((left, top): (i32, i32), (width, height): (u32, u32)) -> Area {
@@ -821,14 +1044,18 @@ pub(super) fn events_come(window: Option<&Window>) {
 }
 
 /// Whether `event` is a click, a key or the like from when a dialog was open: as with the dialogs
-/// of other systems, BAE does not hear of those. (It does of what was let go, and that a window is
-/// to be closed: nothing is lost by that, BAE asks about what is not saved.)
+/// of other systems, BAE does not hear of those, nor of a window that was to be closed then: BAE
+/// was gone when the project had just been saved. (It hears of what was let go.)
 pub(super) fn is_of_meanwhile(event: &WindowEvent) -> bool {
     MEANWHILE.get() > 0
         && match event {
             WindowEvent::MouseInput { state, .. } => *state == ElementState::Pressed,
             WindowEvent::KeyboardInput { event, .. } => event.state == ElementState::Pressed,
-            WindowEvent::MouseWheel { .. } | WindowEvent::Ime(Ime::Commit(_)) => true,
+            WindowEvent::MouseWheel { .. }
+            | WindowEvent::Ime(Ime::Commit(_))
+            | WindowEvent::CloseRequested => {
+                *event != WindowEvent::CloseRequested || !std::env::var_os("BAE_WAS").is_some()
+            }
             _ => false,
         }
 }
@@ -871,15 +1098,18 @@ mod tests {
 
     #[test]
     fn kdialog_is_for_a_window_of_x11s_on_kdes_wayland() {
-        let wayland = OsStr::new("wayland-0");
-        assert!(portal_falls_behind(true, wayland, "KDE"));
-        assert!(portal_falls_behind(true, wayland, "cachyos:KDE"));
+        let display = "wayland-0";
+        assert!(portal_falls_behind(true, display, "wayland", "KDE"));
+        assert!(portal_falls_behind(true, display, "", "cachyos:KDE"));
+        // (Started with `WAYLAND_DISPLAY=`, to be sure that it is one of X11's.)
+        assert!(portal_falls_behind(true, "", "wayland", "KDE"));
         // A window of Wayland's, an X11 session, another desktop: the portal's dialog stays in
         // front, or nothing is known that does.
-        assert!(!portal_falls_behind(false, wayland, "KDE"));
-        assert!(!portal_falls_behind(true, OsStr::new(""), "KDE"));
-        assert!(!portal_falls_behind(true, wayland, "GNOME"));
-        assert!(!portal_falls_behind(true, wayland, ""));
+        assert!(!portal_falls_behind(false, display, "wayland", "KDE"));
+        assert!(!portal_falls_behind(true, "", "x11", "KDE"));
+        assert!(!portal_falls_behind(true, "", "", "KDE"));
+        assert!(!portal_falls_behind(true, display, "wayland", "GNOME"));
+        assert!(!portal_falls_behind(true, display, "wayland", ""));
     }
 
     #[test]
@@ -954,6 +1184,7 @@ mod tests {
         assert_eq!(shown(&new, Wanted::File, folder), None);
         let chosen = shown(&says(&format!("{here}/\n")), Wanted::Folder, folder).unwrap();
         assert_eq!(chosen[0].as_os_str(), folder.as_os_str());
+        // (One that gives nothing else, and no box either, is none.)
         let nowhere = says("smb://server/films\n");
         assert_eq!(shown(&nowhere, Wanted::Folder, folder), None);
 
@@ -969,6 +1200,40 @@ mod tests {
             assert_eq!(shown(&failed, Wanted::File, folder), None, "{script}");
         }
         assert_eq!(shown(&folder.join("none"), Wanted::File, folder), None);
+    }
+
+    /// KDE's dialog for folders lists "Network", "Trash" and "Recent", too, which are none for BAE.
+    /// It took the portal's then, and that fell behind BAE.
+    #[test]
+    fn what_is_no_folder_here_is_said_and_the_dialog_comes_again() {
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path();
+        let notes = folder.join("notes");
+        let here = folder.display();
+        let kdialog = |the_box: &str| {
+            let script = format!(
+                "for last; do :; done\n\
+                 case \"$*\" in\n\
+                 *--sorry*) echo \"$last\" >> '{here}/notes'; {the_box};;\n\
+                 *) echo dialog >> '{here}/notes'\n\
+                 case $(grep -c dialog '{here}/notes') in\n\
+                 1) echo remote:/;; 2) echo trash:/;; *) echo '{here}/';; esac;;\n\
+                 esac"
+            );
+            stand_in(folder, &script)
+        };
+        let read = kdialog("sleep 0.4");
+        let chosen = shown(&read, Wanted::Folder, folder);
+        assert_eq!(chosen, Some(vec![folder.to_owned()]));
+        let said = std::fs::read_to_string(&notes).unwrap();
+        assert_eq!(said.matches("dialog").count(), 3, "{said}");
+        assert_eq!(said.matches("not on this computer").count(), 2, "{said}");
+        // Ended with the desktop, while the box was open: nothing chosen, and nothing comes after.
+        std::fs::remove_file(&notes).unwrap();
+        let ended = kdialog("sleep 0.4; kill -TERM $$");
+        assert_eq!(shown(&ended, Wanted::Folder, folder), Some(Vec::new()));
+        let said = std::fs::read_to_string(&notes).unwrap();
+        assert_eq!(said.matches("dialog").count(), 1, "{said}");
     }
 
     /// Nothing keeps BAE from coming back: not a dialog that never comes, nor a program that the
@@ -1025,7 +1290,8 @@ mod tests {
             libc::pthread_sigmask(libc::SIG_BLOCK, &all, std::ptr::null_mut());
         }
         let says = |dialog: FileDialog| {
-            let command = dialog.command(program.as_os_str(), Wanted::File, folder.path());
+            let asks = dialog.arguments(Wanted::File, folder.path());
+            let command = dialog.command(program.as_os_str(), asks);
             let (_, said, _) = run(command, COMES_WITHIN, |_| true).unwrap();
             String::from_utf8(said).unwrap()
         };
@@ -1058,6 +1324,17 @@ mod tests {
         assert_eq!(first([Some(Vec::new()), file()]), (Vec::new(), 1, false));
         assert_eq!(first([None, None]), (Vec::new(), 2, true));
         assert_eq!(none_came(), None, "said once");
+    }
+
+    /// rfd says the same of a dialog that was closed and of one that the desktop could not show.
+    #[test]
+    fn a_dialog_of_the_desktops_that_never_had_the_keyboard_did_not_come() {
+        let [soon, late] = [100, 25_000].map(Duration::from_millis);
+        assert!(!came(Some(false), late, || true));
+        assert!(came(Some(true), soon, || false), "closed quickly");
+        // Where nobody sees the keyboard go it is as it was.
+        assert!(came(None, late, || true));
+        assert!(!came(None, soon, || true) && !came(None, late, || false));
     }
 
     #[test]
@@ -1106,23 +1383,136 @@ mod tests {
         assert!(portals(gone).contains("starting_directory: None"));
     }
 
+    /// A name that is a folder already (a project of an older BAE, collected files): `kdialog` went
+    /// into it, and what was typed there was saved in it, or over it.
+    #[test]
+    fn a_new_file_is_offered_beside_a_folder_of_its_name() {
+        let folder = tempfile::tempdir().unwrap();
+        let folder = folder.path();
+        for there in ["Old.bae", "Film folder", "Film folder 2", "Shot_v09.bae"] {
+            std::fs::create_dir(folder.join(there)).unwrap();
+        }
+        std::fs::write(folder.join("One.bae"), "").unwrap();
+        for (name, offered) in [
+            ("Old.bae", "Old 2.bae"),
+            ("Film folder", "Film folder 3"),
+            ("Shot_v09.bae", "Shot_v10.bae"),
+            // KDE's dialog asks whether a file is to be replaced.
+            ("One.bae", "One.bae"),
+            ("New.bae", "New.bae"),
+            // The folder itself, to begin in.
+            ("", ""),
+        ] {
+            let dialog = a_dialog().set_file_name(name).set_directory(folder);
+            let place = dialog.arguments(Wanted::NewFile, folder).pop().unwrap();
+            assert_eq!(place, folder.join(offered).into_os_string(), "{name}");
+            let portals = format!("{:?}", dialog.for_the_portal());
+            let offered = format!("file_name: Some({offered:?})");
+            assert!(portals.contains(&offered), "{name}: {portals}");
+        }
+        let open = a_dialog().set_file_name("Old.bae");
+        let place = open.arguments(Wanted::File, folder).pop().unwrap();
+        assert_eq!(place, folder.join("").into_os_string());
+    }
+
+    /// The next dialog did start in the project then, where nobody wants to save another.
+    #[test]
+    fn the_inside_of_a_project_is_no_folder_to_come_back_to() {
+        let folder = tempfile::tempdir().unwrap();
+        let films = folder.path();
+        let old = films.join("Old.bae");
+        bae_model::Project::new().save_as_folder(&old).unwrap();
+        std::fs::create_dir(films.join("Footage")).unwrap();
+        for (chosen, wanted, next) in [
+            ("Old.bae/project.json", Wanted::File, films.to_owned()),
+            ("Old.bae/New.bae", Wanted::NewFile, films.to_owned()),
+            (
+                "Old.bae/sublayers/New.bae",
+                Wanted::NewFile,
+                films.to_owned(),
+            ),
+            ("Old.bae", Wanted::Folder, films.to_owned()),
+            ("New.bae", Wanted::NewFile, films.to_owned()),
+            ("Footage/a.mov", Wanted::File, films.join("Footage")),
+            ("Footage", Wanted::Folder, films.join("Footage")),
+        ] {
+            assert_eq!(folder_of(&films.join(chosen), wanted), next, "{chosen}");
+        }
+    }
+
+    /// A window of BAE's is made larger while a dialog is open: what the server puts there is
+    /// BAE's last picture once, not side by side.
+    #[test]
+    fn the_picture_that_is_kept_is_as_large_as_a_window_can_get() {
+        let screens = [area((0, 0), (1600, 1000)), area((1600, 100), (1080, 1920))];
+        assert_eq!(largest([1200, 700], &screens), [1600, 1920]);
+        // One that is larger than the screens, or whose screens nobody knows, has its own size.
+        assert_eq!(largest([3000, 700], &screens), [3000, 1920]);
+        assert_eq!(largest([1200, 700], &[]), [1200, 700]);
+    }
+
+    /// Whose window it is counts first, and then only a new one: a plug-in's may be there already
+    /// and belong to BAE's as well.
+    #[test]
+    fn a_window_that_was_there_before_is_not_the_dialog() {
+        let (plug_ins, dialogs, wrapped) = (7, 8, 9);
+        let find = |now: &[u32], of_its_process: &[u32]| {
+            let is_baes_own = |window| [plug_ins, dialogs, wrapped].contains(&window);
+            let of_its_process = |window| of_its_process.contains(&window);
+            the_dialog(now, &[1, plug_ins], of_its_process, is_baes_own)
+        };
+        assert_eq!(find(&[1, plug_ins], &[]), None);
+        assert_eq!(find(&[1, plug_ins, 3], &[]), None);
+        assert_eq!(find(&[1, plug_ins, 3, dialogs], &[dialogs]), Some(dialogs));
+        // One that `kdialog` leaves to another process.
+        assert_eq!(find(&[1, plug_ins, wrapped], &[]), Some(wrapped));
+        assert_eq!(find(&[1, wrapped, dialogs], &[dialogs]), Some(dialogs));
+    }
+
+    /// A disk that does not answer takes the time of no other: the folder of the last dialog is
+    /// there when the one asked for is on a computer that is away.
+    #[test]
+    fn all_folders_are_looked_for_at_once() {
+        let folder = tempfile::tempdir().unwrap();
+        let films = folder.path().to_owned();
+        let deep = films.join("a/b/c/d/e/f");
+        assert_eq!(one_there(vec![deep.clone()]), Some(films.clone()));
+        let (_silent, never) = std::sync::mpsc::channel();
+        let began = Instant::now();
+        let looks = vec![never, answer_of(move || Some(films))];
+        assert_eq!(first_told(looks).as_deref(), Some(folder.path()));
+        assert!(began.elapsed() < LOOKS_WITHIN * 3);
+        assert_eq!(first_told(Vec::new()), None);
+    }
+
     #[test]
     fn of_a_folder_that_is_gone_the_one_above_is_left_but_not_that_of_its_disk() {
         let there = |folder: &str, left: &str| {
             let near = there(Path::new(folder), |one| one == Path::new(left));
             near.map(|near| near.display().to_string())
         };
-        let films = "/home/me/Films/2026/One";
-        for left in [films, "/home/me/Films/2026", "/home/me/Films"] {
+        let films = "/home/me/Films/2026/One/Two";
+        for left in [
+            films,
+            "/home/me/Films/2026/One",
+            "/home/me/Films/2026",
+            "/home/me/Films",
+            "/home/me",
+        ] {
             assert_eq!(there(films, left).as_deref(), Some(left));
         }
-        assert_eq!(there(films, "/home/me"), None);
+        let films = "/run/media/me/Disk/Films/One";
+        assert!(there(films, "/run/media/me/Disk").is_some());
         for (gone, left) in [
             ("/run/media/me/Disk/Films", "/run/media/me"),
+            ("/run/media/me/Disk/Films/One", "/run/media/me"),
             ("/run/media/me/Disk", "/run/media"),
+            ("/run/media/me/Disk", "/run"),
+            ("/run/user/1000/gvfs/films", "/run/user/1000"),
             ("/media/me/Disk", "/media/me"),
             ("/mnt/disk/Films", "/mnt"),
-            ("/disk/Films", "/"),
+            ("/home/you/Films", "/home"),
+            ("/disk/Films/One/Two", "/"),
         ] {
             assert_eq!(there(gone, left), None, "{gone}");
             // Who was in that one itself comes back to it.
@@ -1168,11 +1558,13 @@ mod tests {
         assert!(is_of_meanwhile(&press));
         events_come(None);
         assert!(is_of_meanwhile(&press));
+        // The X of a window too: whoever has saved the project goes on with it.
+        assert!(is_of_meanwhile(&WindowEvent::CloseRequested));
         // What was let go, and what is of the window itself, it hears of.
         assert!(!is_of_meanwhile(&click(ElementState::Released)));
         assert!(!is_of_meanwhile(&WindowEvent::Focused(true)));
-        assert!(!is_of_meanwhile(&WindowEvent::CloseRequested));
         events_come(None);
         assert!(!is_of_meanwhile(&press));
+        assert!(!is_of_meanwhile(&WindowEvent::CloseRequested));
     }
 }

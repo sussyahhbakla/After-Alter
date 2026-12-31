@@ -1985,7 +1985,8 @@ impl Shell {
                                 AlertButton::new(tr("Save Anyway")).key('A'),
                                 AlertButton::new(tr("Cancel")).cancel().default(),
                             ],
-                        ),
+                        )
+                        .read_first(true),
                         then: vec![reply(true), reply(false)],
                     });
                     self.request_redraw();
@@ -2078,8 +2079,9 @@ impl Shell {
                 Err(error) => {
                     let message = files::save_error(&done.target, &error);
                     tracing::error!("{message}");
-                    self.workspace
-                        .alert(PendingAlert::new(Alert::ok(AlertKind::Error, message)));
+                    // (The save dialog may have closed a moment ago.)
+                    let alert = Alert::ok(AlertKind::Error, message).read_first(true);
+                    self.workspace.alert(PendingAlert::new(alert));
                 }
             }
             if let Some(menu) = &mut self.menu {
