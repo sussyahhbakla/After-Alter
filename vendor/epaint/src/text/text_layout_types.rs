@@ -874,6 +874,9 @@ pub struct RowVisuals {
     ///
     /// The glyph vertices comes after backgrounds (if any), but before any underlines and strikethrough.
     pub glyph_vertex_range: Range<usize>,
+
+    /// BAE: the first of the four vertices of each glyph that is a picture (`text::pictures`).
+    pub pictures: Vec<u32>,
 }
 
 impl Default for RowVisuals {
@@ -883,6 +886,7 @@ impl Default for RowVisuals {
             mesh_bounds: Rect::NOTHING,
             glyph_index_start: 0,
             glyph_vertex_range: 0..0,
+            pictures: Vec::new(),
         }
     }
 }

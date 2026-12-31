@@ -37,15 +37,18 @@ pub fn known() -> Option<&'static Pictures> {
     PICTURES.get()
 }
 
-/// What a picture is tinted with. A white of its own: a color set for the whole of a text later on is
-/// for its letters.
-pub const WHITE: Color32 = Color32::from_rgb(255, 255, 254);
+/// What a picture is tinted with in the triangles for the screen, as opaque as the text it is in. Until
+/// then it has the color of the text, and all that happens to that: another one while the mouse is on
+/// it or the text is selected, paler where nothing can be changed.
+///
+/// It is a white of its own, for those who give the colors of a finished picture of the interface
+/// another look: see [`is_white`].
+pub fn white(alpha: u8) -> Color32 {
+    Color32::from_rgba_premultiplied(alpha, alpha, alpha.saturating_sub(1), alpha)
+}
 
-/// The tint of a picture in a text of that color: as opaque as the text is.
-pub(super) fn tint(text: Color32) -> Color32 {
-    if text == Color32::PLACEHOLDER || text.is_opaque() {
-        WHITE
-    } else {
-        WHITE.gamma_multiply_u8(text.a())
-    }
+/// Whether a color is [`white`], and what is drawn with it therefore a picture, if it is of the text's
+/// texture at all.
+pub fn is_white(color: Color32) -> bool {
+    color == white(color.a())
 }

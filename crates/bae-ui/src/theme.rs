@@ -590,12 +590,13 @@ pub fn apply_appearance(prims: &mut [egui::ClippedPrimitive]) {
             && mesh.texture_id == egui::TextureId::default()
         {
             for v in &mut mesh.vertices {
+                // Glyphs sample the font atlas; shapes use its white texel.
+                let glyph = v.uv != egui::epaint::WHITE_UV;
                 // (Emoji have their own colors in every skin.)
-                if v.color == egui::epaint::text::pictures::WHITE {
+                if glyph && egui::epaint::text::pictures::is_white(v.color) {
                     continue;
                 }
-                // Glyphs sample the font atlas; shapes use its white texel.
-                let text = accessible && v.uv != egui::epaint::WHITE_UV;
+                let text = accessible && glyph;
                 if let Some((from, was_text, to)) = last
                     && from == v.color
                     && was_text == text

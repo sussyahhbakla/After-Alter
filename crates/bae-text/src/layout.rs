@@ -1252,11 +1252,11 @@ pub(crate) fn shape_text_varied(
     variations: &[Vec<parley::FontVariation>],
 ) -> TextLayout {
     let emoji = fonts.emoji_of(doc);
-    let drawn = as_drawn(fonts, doc, &emoji);
+    let (drawn, resized) = as_drawn(fonts, doc, &emoji);
     // (What is not installed is not, whatever is drawn for it.)
     let font = fonts.resolve(&doc.style.font);
     let doc = &*drawn;
-    let out = shape_as_styled(fonts, doc, &emoji, individual_chars, variations);
+    let out = shape_as_styled(fonts, doc, &emoji, &resized, individual_chars, variations);
     if out.faux.is_empty() {
         return TextLayout { font, ..out };
     }
@@ -1272,7 +1272,7 @@ pub(crate) fn shape_text_varied(
     TextLayout {
         faux: out.faux,
         font,
-        ..shape_as_styled(fonts, &doc, &emoji, individual_chars, variations)
+        ..shape_as_styled(fonts, &doc, &emoji, &resized, individual_chars, variations)
     }
 }
 
@@ -1283,7 +1283,7 @@ fn as_drawn<'a>(
     fonts: &mut FontSystem,
     doc: &'a TextDocument,
     emoji: &[Lent],
-) -> Cow<'a, TextDocument> {
+) -> (Cow<'a, TextDocument>, Vec<Resized>) {
     let mut drawn = with_faux_as_drawn(fonts, doc);
     let mut names: Vec<&str> = vec![&doc.style.font];
     names.extend(doc.runs.iter().map(|r| r.style.font.as_str()));
@@ -1296,11 +1296,10 @@ fn as_drawn<'a>(
             others.push((name, other));
         }
     }
+    let mut resized = Vec::new();
     if !others.is_empty() {
         let drawn = drawn.to_mut();
-        if doc.line_orientation != bae_model::LineOrientation::Vertical {
-            as_large(fonts, drawn, &others, emoji);
-        }
+        resized = as_large(fonts, drawn, &others, emoji);
         let runs = drawn.runs.iter_mut().map(|r| &mut r.style);
         for style in std::iter::once(&mut drawn.style).chain(runs) {
             if let Some((_, other)) = others.iter().find(|(name, _)| *name == style.font) {
@@ -1312,8 +1311,12 @@ fn as_drawn<'a>(
             }
         }
     }
-    drawn
+    (drawn, resized)
 }
+
+/// Characters, in their order, and how much larger they are set than in their missing font: a column
+/// gives an upright one as much room as that would.
+type Resized = (Range<usize>, f64);
 
 /// Makes the characters that `others` stand in for as large as their missing fonts have them. What
 /// comes from yet another font stays as it is, and so do the lines and the spaces set by hand.
@@ -1322,7 +1325,7 @@ fn as_large(
     doc: &mut TextDocument,
     others: &[(&str, StandIn)],
     emoji: &[Lent],
-) {
+) -> Vec<Resized> {
     let mut chars: Vec<char> = doc.text.chars().collect();
     for (at, _) in emoji {
         // (No font has it.)
@@ -1342,19 +1345,38 @@ fn as_large(
             resized.extend(own.into_iter().map(|range| (range, other.size)));
         }
     }
-    for (range, [wide, high]) in resized {
+    let column = doc.line_orientation == bae_model::LineOrientation::Vertical;
+    for (range, [wide, high]) in &resized {
         if range.start == 0 {
             doc.first_kerning /= high;
         }
-        doc.edit_styles(range, |style| {
-            let leading = style.leading.filter(|n| *n > 0.);
-            style.leading = Some(leading.unwrap_or(AUTO_LEADING * style.font_size));
-            style.font_size *= high;
-            style.horizontal_scale *= wide / high;
-            style.tracking /= wide;
-            style.kerning /= wide;
-        });
+        let on_side = |i: usize| {
+            column && vertical::on_its_side(chars[i], chars[i].is_whitespace(), doc.style_at(i))
+        };
+        let sides: Vec<_> = range.clone().map(|i| (i, on_side(i))).collect();
+        for part in sides.chunk_by(|a, b| a.1 == b.1) {
+            let (from, on_side) = part[0];
+            doc.edit_styles(from..from + part.len(), |style| {
+                let leading = style.leading.filter(|n| *n > 0.);
+                style.leading = Some(leading.unwrap_or(AUTO_LEADING * style.font_size));
+                style.font_size *= high;
+                // (Down a column goes the width of a letter that lies on its side. What is set by hand
+                // goes by the size there, and by the horizontal scale.)
+                let (scale, by_hand) = if on_side {
+                    (&mut style.vertical_scale, high)
+                } else {
+                    (&mut style.horizontal_scale, wide)
+                };
+                *scale *= wide / high;
+                style.tracking /= by_hand;
+                style.kerning /= by_hand;
+            });
+        }
     }
+    resized
+        .into_iter()
+        .map(|(range, [_, high])| (range, high))
+        .collect()
 }
 
 /// Which of `chars`, of the characters `range`, `face` has a glyph for, blanks with them.
@@ -1428,6 +1450,7 @@ fn shape_as_styled(
     fonts: &mut FontSystem,
     doc: &TextDocument,
     emoji: &[Lent],
+    resized: &[Resized],
     individual_chars: bool,
     variations: &[Vec<parley::FontVariation>],
 ) -> TextLayout {
@@ -1471,7 +1494,7 @@ fn shape_as_styled(
         from = end;
     }
     if out.vertical() {
-        vertical::compose(&mut out, doc);
+        vertical::compose(&mut out, doc, resized);
     } else {
         align_in_box(&mut out, &doc.text_box);
     }
