@@ -1381,7 +1381,7 @@ fn append_entries(
 /// keys never: the menu would take them from text fields; nor a plain Esc: the
 /// menu would take it before an open menu or popup, a text field or a drag
 /// sees it; the keymap still runs the command when nothing else wants Esc).
-fn shell_chord(keymap: &Keymap, invocation: &Invocation) -> Option<Chord> {
+pub(super) fn shell_chord(keymap: &Keymap, invocation: &Invocation) -> Option<Chord> {
     keymap
         .chord_for_invocation(invocation)
         .filter(|ch| !ch.is_typing_key() && **ch != Chord::key(egui::Key::Escape))

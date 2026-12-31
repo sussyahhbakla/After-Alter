@@ -16,8 +16,8 @@ use winit::window::Window;
 use x11rb::connection::{Connection as _, RequestConnection as _};
 use x11rb::errors::ReplyError;
 use x11rb::protocol::xproto::{
-    Atom, AtomEnum, ClientMessageEvent, ConnectionExt as _, EventMask, KeyButMask, PropMode,
-    StackMode, Window as Number,
+    Atom, AtomEnum, ChangeWindowAttributesAux, ClientMessageEvent, ConnectionExt as _, EventMask,
+    KeyButMask, PropMode, StackMode, Window as Number,
 };
 use x11rb::reexports::x11rb_protocol::{parse_display::parse_display, xauth::get_auth};
 use x11rb::rust_connection::{DefaultStream, PollMode, RustConnection, Stream};
@@ -256,6 +256,21 @@ pub(super) fn color_title(window: &Window, scheme: Option<&Path>) {
             None => connection.delete_property(window, property)?,
         };
         told.check()
+    });
+}
+
+/// Has `window`, not shown yet, come in `color`: a menu would be black until its first picture is
+/// there.
+pub(super) fn fill(window: &Window, color: egui::Color32) {
+    let Some(window) = number(window) else { return };
+    let [red, green, blue, _] = color.to_array();
+    let pixel = u32::from_be_bytes([0, red, green, blue]);
+    let filled = ChangeWindowAttributesAux::new().background_pixel(pixel);
+    ask(|server| {
+        (server
+            .connection
+            .change_window_attributes(window, &filled)?)
+        .check()
     });
 }
 
