@@ -43,6 +43,7 @@ pub(crate) const MENU_ZH: &[(&str, &str)] = &[
     ("Import", "导入"),
     ("File...", "文件..."),
     ("Multiple Files...", "多个文件..."),
+    ("Folder...", "文件夹..."),
     ("From Libraries...", "从 Libraries 中..."),
     ("Import Adobe Premiere Project...", "导入 Adobe Premiere 项目..."),
     ("After Effects Project...", "After Effects 项目..."),

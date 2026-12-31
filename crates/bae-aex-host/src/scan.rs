@@ -82,7 +82,7 @@ pub fn ae_in_folder(folder: &Path) -> Option<PathBuf> {
     let itself = cfg!(windows) && folder.join("AfterFX.exe").is_file();
     match itself {
         true => Some(folder.to_owned()),
-        false => at("").is_there().then(|| folder.join(INNER)),
+        false => at("").is_there().then(|| at("").program()),
     }
 }
 
@@ -150,10 +150,21 @@ impl AfterEffects {
 
     /// What of its folder holds the program, its plug-ins and its presets.
     fn program(&self) -> PathBuf {
+        if let Some(windows) = self.windows_program() {
+            return windows;
+        }
         let inner = self.app.join(INNER);
         // (A copy may have them right in its folder.)
         let copied = cfg!(windows) && !inner.is_dir() && self.app.join(PROGRAM).is_file();
         if copied { self.app.clone() } else { inner }
+    }
+
+    /// The same on Linux, where that is Windows' After Effects: on a disk of Windows, or in a
+    /// Wine. What is in the folder says so, for Linux has none of its own.
+    fn windows_program(&self) -> Option<PathBuf> {
+        let inner = [self.app.join("Support Files"), self.app.clone()];
+        let mut inner = inner.into_iter().filter(|_| cfg!(target_os = "linux"));
+        inner.find(|inner| inner.join(PROGRAM).is_file())
     }
 
     /// Its own plug-ins, and those installed for it alone.
@@ -163,6 +174,9 @@ impl AfterEffects {
 
     /// Whether the program is there: an uninstalled one can leave its folder behind.
     fn is_there(&self) -> bool {
+        if self.windows_program().is_some() {
+            return true;
+        }
         if cfg!(windows) {
             return self.program().join(PROGRAM).is_file();
         }
@@ -214,7 +228,7 @@ pub fn camera_lut_folders(added: Vec<PathBuf>) -> impl Iterator<Item = PathBuf> 
 }
 
 fn camera_folder(ae: AfterEffects) -> Option<PathBuf> {
-    let inside = if cfg!(windows) {
+    let inside = if cfg!(windows) || ae.windows_program().is_some() {
         ae.program()
     } else {
         let mut name = ae.app.file_name()?.to_owned();
@@ -1136,6 +1150,54 @@ mod folder_tests {
             ("Format/MP4.aex", true),
         ] {
             assert_eq!(with_adobes_own(&plug_ins.join(file)), own, "{file}");
+        }
+    }
+
+    /// What was installed on another computer is known by what is in the folder: Windows' by its
+    /// program, that of a Mac by its application.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn an_after_effects_of_another_computer_is_known_by_what_is_in_it() {
+        let root = tempfile::tempdir().unwrap();
+        let put = |file: &str| {
+            let file = root.path().join(file);
+            std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+            std::fs::write(file, "").unwrap();
+        };
+        for file in [
+            "Windows/Support Files/AfterFX.exe",
+            "copied/AfterFX.exe",
+            "Adobe After Effects 2026/Adobe After Effects 2026.app/Contents/MacOS/After Effects",
+            "removed/Support Files/Presets/a.ffx",
+            "mine/Support Files/a.jsx",
+        ] {
+            put(file);
+        }
+        let known = |folder: &str| {
+            let found = ae_in_folder(&root.path().join(folder))?;
+            let inner = found.strip_prefix(root.path()).unwrap();
+            Some(inner.components().collect::<PathBuf>())
+        };
+        for (folder, inner) in [
+            ("Windows", "Windows/Support Files"),
+            ("Windows/Support Files", "Windows/Support Files"),
+            ("copied", "copied"),
+            ("Adobe After Effects 2026", "Adobe After Effects 2026"),
+        ] {
+            assert_eq!(known(folder).as_deref(), Some(Path::new(inner)), "{folder}");
+        }
+        for folder in ["removed", "mine", "none", ""] {
+            assert_eq!(known(folder), None, "{folder}");
+        }
+        let luts = |folder: &str| camera_folder(AfterEffects::at(root.path().join(folder)));
+        let mac = "Adobe After Effects 2026";
+        for (folder, inner) in [
+            ("Windows", "Windows/Support Files".to_owned()),
+            ("copied", "copied".to_owned()),
+            (mac, format!("{mac}/{mac}.app/Contents")),
+        ] {
+            let inner = root.path().join(inner).join("Lumetri/LUTs/Technical");
+            assert_eq!(luts(folder), Some(inner), "{folder}");
         }
     }
 

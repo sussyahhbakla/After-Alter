@@ -50,6 +50,25 @@ pub struct Contents {
     pub open: bool,
 }
 
+/// The name of the newest After Effects whose settings are here. `None`: not known yet, `ctx`
+/// is drawn again once it is.
+#[cfg(target_os = "linux")]
+pub fn newest(ctx: &egui::Context) -> Option<Option<String>> {
+    use bae_host::ae_prefs::on_other_disks;
+    static ASKED: std::sync::OnceLock<Option<window::Aside<Option<String>>>> =
+        std::sync::OnceLock::new();
+    let find = || on_other_disks().into_iter().next().map(|ae| ae.name);
+    match ASKED.get_or_init(|| window::aside(ctx, find)) {
+        Some(told) => (told.lock().unwrap_or_else(|e| e.into_inner())).clone(),
+        None => Some(None),
+    }
+}
+#[cfg(not(target_os = "linux"))]
+pub fn newest(_: &egui::Context) -> Option<Option<String>> {
+    let all = bae_host::ae_prefs::on_this_computer();
+    Some(all.into_iter().next().map(|ae| ae.name))
+}
+
 /// Reads what `ae` has. Takes a while with many plug-ins: not on the UI thread.
 pub fn contents(ae: &AfterEffects) -> Contents {
     let (values, unread) = ae.read();
@@ -70,10 +89,7 @@ pub fn contents(ae: &AfterEffects) -> Contents {
     };
     let mut recent = Vec::new();
     for (path, at) in values.recent_projects() {
-        let path = PathBuf::from(path);
-        if path.is_file() {
-            recent.push((path, at));
-        }
+        recent.extend(ae.file(&path).map(|path| (path, at)));
     }
     let mut contents = Contents {
         place,
