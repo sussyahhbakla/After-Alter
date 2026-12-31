@@ -5978,6 +5978,60 @@ mod native_tests {
         );
     }
 
+    /// With Ctrl / Command as the button goes up the panel stays a window of its own over the main
+    /// one. The key is often let go right after the button, in the same frame: the panel docked.
+    #[test]
+    fn let_go_with_command_a_panel_floats_over_the_main_window() {
+        let stays = |last: &[&str]| {
+            WINDOWS.with(|w| w.borrow_mut().clear());
+            BUILT.with(|b| b.borrow_mut().clear());
+            let ctx = context();
+            let mut host = Host(Vec::new());
+            let mut dock = Dock::new(layout());
+            pass(&ctx, &mut dock, &mut host, Vec::new());
+            let from = tab_of(&ctx, &dock, "effect_controls");
+            let (comp, main) = zones_of(&dock, "composition");
+            let to = comp.center.center();
+            let point = |pos: Pos2, down| {
+                let pos = pos + main;
+                crate::dock::set_pointer(&ctx, Some(ScreenPointer { pos, down }));
+            };
+            let held = Event::ModifiersChanged(Modifiers::COMMAND);
+            let press = vec![Event::PointerMoved(from), button(from, true), held];
+            pass(&ctx, &mut dock, &mut host, press);
+            for t in [0.2, 0.6, 1.0, 1.0] {
+                let at = from + (to - from) * t;
+                point(at, true);
+                pass(&ctx, &mut dock, &mut host, vec![Event::PointerMoved(at)]);
+            }
+            point(to, false);
+            let mut modifiers = Modifiers::COMMAND;
+            let let_go = last.iter().map(|what| match *what {
+                "key" => {
+                    modifiers = Modifiers::NONE;
+                    Event::ModifiersChanged(modifiers)
+                }
+                _ => Event::PointerButton {
+                    pos: to,
+                    button: PointerButton::Primary,
+                    pressed: false,
+                    modifiers,
+                },
+            });
+            let let_go = let_go.collect();
+            pass(&ctx, &mut dock, &mut host, let_go);
+            crate::dock::set_pointer(&ctx, None);
+            pass(&ctx, &mut dock, &mut host, Vec::new());
+            assert!(!dragging(&ctx));
+            !dock.layout.floating.is_empty()
+        };
+        assert!(stays(&["button"]));
+        assert!(stays(&["button", "key"]));
+        assert!(!stays(&["key", "button"]));
+        // The window did not hear of the button, as where a window opened under the pointer.
+        assert!(stays(&[]));
+    }
+
     /// Two screens: the main one, and one to its left and above it (negative
     /// coordinates on the desktop), as with a second monitor placed so.
     const LEFT: Rect = Rect {

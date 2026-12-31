@@ -685,6 +685,16 @@ impl Floats {
         self.windows.values_mut().find(|f| f.window.has_focus())
     }
 
+    /// Tells every floating window what only `heard` was told.
+    #[cfg(target_os = "linux")]
+    pub fn tell_others(&mut self, heard: WindowId, event: &winit::event::WindowEvent) {
+        for f in self.windows.values_mut() {
+            if f.window.id() != heard {
+                let _ = f.state.on_window_event(&f.window, event);
+            }
+        }
+    }
+
     /// Drops every window (a new GPU device: the dock makes them again).
     pub fn clear(&mut self) -> Vec<(ViewportId, Arc<Window>)> {
         self.windows.drain().map(|(id, f)| (id, f.window)).collect()

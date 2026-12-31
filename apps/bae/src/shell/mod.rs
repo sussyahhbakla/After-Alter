@@ -5669,6 +5669,29 @@ fn feed_event(
         };
         let _ = state.on_window_event(window, &moved);
     }
+    // On X11 the window of a panel that is pulled out opens under the pointer, which leaves this
+    // one for it. The button that went down here goes up here all the same.
+    #[cfg(target_os = "linux")]
+    if let WindowEvent::MouseInput {
+        device_id,
+        state: button,
+        ..
+    } = *event
+        && !state.is_pointer_in_window()
+        && let Some(position) = x11::pointer_in(window)
+    {
+        let moved = WindowEvent::CursorMoved {
+            device_id,
+            position,
+        };
+        let _ = state.on_window_event(window, &moved);
+        if !button.is_pressed() {
+            let before = state.egui_input().events.len();
+            let response = state.on_window_event(window, event);
+            let _ = state.on_window_event(window, &WindowEvent::CursorLeft { device_id });
+            return (response, before);
+        }
+    }
     let before = state.egui_input().events.len();
     // egui reads the clipboard itself when a paste shortcut is pressed.
     #[cfg(not(windows))]
@@ -6169,6 +6192,15 @@ impl ApplicationHandler<UserEvent> for Shell {
         {
             let console = bae_ui_motion::quick_apply_console_is_open(self.app.resources());
             look_for_control_space(&event, view, &self.workspace, console, &self.proxy);
+        }
+        // X11 tells only the window with the keyboard which of Ctrl, Shift and Alt are down. The
+        // one under the pointer has to know, too, and the main one, whose shortcuts they are.
+        #[cfg(target_os = "linux")]
+        if matches!(event, WindowEvent::ModifiersChanged(_)) {
+            if view.window.id() != id {
+                let _ = view.egui_state.on_window_event(&view.window, &event);
+            }
+            self.floats.borrow_mut().tell_others(id, &event);
         }
         if view.native && view.window.id() != id {
             self.float_event(event_loop, id, event);
