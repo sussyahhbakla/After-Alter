@@ -270,8 +270,8 @@ pub fn hold_other_crashes() {
     let _ = ENDING.set(std::thread::current().id());
 }
 
-/// What a crash says to the user, after everything was saved.
-pub type Farewell = fn(&[EmergencyOutcome]);
+/// What a crash says to the user, after everything was saved: its message, and what was.
+pub type Farewell = fn(&str, &[EmergencyOutcome]);
 
 static FAREWELL: Mutex<Option<Farewell>> = Mutex::new(None);
 
@@ -286,10 +286,11 @@ fn handle_panic(info: &PanicHookInfo<'_>) {
         .location()
         .map(|l| format!("{}:{}:{}", l.file(), l.line(), l.column()))
         .unwrap_or_else(|| "<unknown>".into());
-    let outcomes = report_end(payload_str(info.payload()), &location);
+    let message = payload_str(info.payload());
+    let outcomes = report_end(message, &location);
     let farewell = FAREWELL.try_lock().ok().and_then(|f| *f);
     if let Some(farewell) = farewell {
-        farewell(&outcomes);
+        farewell(message, &outcomes);
     }
 }
 
@@ -513,7 +514,8 @@ mod tests {
         });
         let _failing = register_emergency_save("failing", || Err("disk full".into()));
         static SAID: AtomicU64 = AtomicU64::new(0);
-        fn farewell(outcomes: &[EmergencyOutcome]) {
+        fn farewell(message: &str, outcomes: &[EmergencyOutcome]) {
+            assert_eq!(message, "boom for the crash test");
             SAID.store(outcomes.len() as u64, Ordering::SeqCst);
         }
         set_farewell(Some(farewell));

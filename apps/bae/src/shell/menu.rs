@@ -239,7 +239,7 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
             .order(100 + order)
             .checked_when(move |cx| cx.panel_open(&open))
     };
-    vec![
+    let mut items = vec![
         (
             "shell.help.check_updates",
             MenuItemSpec::new(&["Help"], "Check for Updates...", crate::updates::CHECK)
@@ -362,7 +362,11 @@ pub fn extra_items() -> Vec<(&'static str, MenuItemSpec)> {
                 .at(vec![MenuPos::new(0, 1), MenuPos::new(0, 0).sorted()])
                 .checked_when(|cx| cx.workspace == "agent"),
         ),
-    ]
+    ];
+    if !bae_platform::SELF_UPDATE {
+        items.retain(|(id, _)| *id != "shell.help.check_updates");
+    }
+    items
 }
 
 /// A registry snapshot shares unchanged specs, including their callbacks.
