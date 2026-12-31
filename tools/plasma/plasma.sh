@@ -121,6 +121,7 @@ start)
   [[ -d $BASE/usr ]] || die "the base $BASE is missing"
   bae="${bae:+$(realpath "$bae")}" tree="$(realpath "$tree")"
 
+  echo "$$ $(born $$)" >"$state/start.pid"   # stop ends a start that still waits
   "$0" stop   # what a start that failed may have left
   mkdir -p "$state/home"
   [[ $fresh ]] && { rm -rf "$state/home" "$state/logs"; mkdir -p "$state/home" "$state/logs"; }
@@ -158,6 +159,7 @@ start)
   for _ in $(seq 60); do [[ -d "$group/$manager" ]] && user true 2>/dev/null && break; sleep 0.5; done
   if user /opt/testbed/windows.py --wait-desktop 90; then
     fit "$scale"
+    rm -f "$state/start.pid"
     echo "Plasma is up on ${size}, scale $scale, state in $state"
   else
     say "the desktop did not come within 90 s; plasma.sh log session, plasma.sh shot say more"; exit 1
@@ -225,7 +227,10 @@ windows) user /opt/testbed/windows.py "$@" ;;
 key) for k in "$@"; do pointer key "$k"; pause 0.2; done ;;
 down) pointer keydown "${1:?a key}" ;;
 up) pointer keyup "${1:?a key}" ;;
-type) pointer type --delay 40 "${1:?text}" ;;
+type)
+  [[ ${1:?text} == *[!\ -~]* ]] && die "type knows what a US keyboard has. For the rest: printf %s 'TEXT' | plasma.sh sh wl-copy, then key ctrl+v"
+  pointer type --delay 40 "$1"
+  ;;
 move) go "$1" "$2" ;;
 press) pointer mousedown "${1:-1}" ;;
 release) pointer mouseup "${1:-1}" ;;
@@ -291,6 +296,8 @@ print(f"{sum(r[0] for r in rows)} MB in {len(rows)} processes: " + ", ".join(f"{
 E
   ;;
 stop)
+  starter=""; [[ -s "$state/start.pid" ]] && read -r starter _ <"$state/start.pid"
+  [[ $starter == "$PPID" ]] || end start
   if first="$(system)"; then
     # The journal is read while its writer lives.
     ( enter timeout 20 journalctl -b --no-pager -o short-precise ) >"$state/logs/session.txt" 2>&1 || true

@@ -3,35 +3,56 @@
 `plasma.sh` starts a real Arch system (its own systemd, a normal user `tester`, a full Plasma session on Wayland with XWayland) on a screen that exists only in memory, and works it like a user does. `plasma.sh` without a word prints all commands.
 
 ```sh
-export STATE=/home/user/tmp/<yours>/plasma          # one folder per session, two sessions do not see each other
-export BAE=/home/user/tmp/bae-release               # the program to try; TREE=<checkout> gives its menu entry and icon
+export STATE=/home/user/tmp/<yours>/plasma       # one folder per session; two sessions do not see each other
+export BAE=/home/user/tmp/bae-release            # the program to try; TREE=<checkout> gives its menu entry and icon
 P=/home/user/tools/plasma/plasma.sh
 
-$P start --size 1920x1080 --scale 1.5 --fresh       # waits for a place of window-slot, then about 10 s
-$P no-hdr                                           # before the first native start of BAE, see below
-$P put some.aep movie.mp4 Documents                 # files into the user's home
-$P run bae /home/tester/Documents/some.aep          # native Wayland        (run --x11 bae ... : through XWayland)
-$P windows; $P shot /tmp/a.png; $P log              # what KWin knows, a picture, what BAE said
+$P start --size 1920x1080 --scale 1.5 --fresh    # waits for a place of window-slot, then takes about 12 s
+$P no-hdr                                        # before BAE is started natively, see below
+$P put some.aep movie.mp4 Documents              # files into the user's home
+$P run bae /home/tester/Documents/some.aep       # native Wayland;  run --x11 bae ...  goes through XWayland
+$P windows; $P shot a.png; $P log                # what KWin knows, a picture, what BAE said
 $P stop
 ```
 
 ## What you must know
 
-- **BAE's native window is black here until `no-hdr`.** With "HDR previews" on (the default) BAE hands KWin half-float pictures without alpha, and KWin draws that one format black when it has no graphics card. This is the bed's fault and says nothing about real computers. Through XWayland the window is right either way.
-- **Places are pixels of the picture**, at every scale: what you read off a `shot` or in `windows` is what `click` and `drag` want.
-- **Scale:** only `start --scale` and `plasma.sh scale 1.25`. System Settings and `kscreen-doctor` say "applied" and do nothing here, and `kscreen-doctor -o` always says 1. The true one: `plasma.sh sh /opt/testbed/windows.py --scale`. Take a size the scale divides evenly (1920x1080 for 1.25, 1.5 and 2).
-- **`type` knows what is on a US keyboard.** For anything else: `printf %s 'Grüße' | plasma.sh sh wl-copy`, then `key ctrl+v`.
-- **Drops from Dolphin:** `drag` from the file to the target is enough. For a picture in the middle: `move`, `press`, some `move`s, `shot`, `release`.
-- **Log-out:** the start menu, or `sh qdbus6 org.kde.Shutdown /Shutdown org.kde.Shutdown.logout`. Kate with unsaved text is asked and asks back, so the way of a well-behaved program can be compared. `login` brings the desktop back with the programs that were open. `log session` has the journal, also after `stop` (`logs/session.txt`).
-- **Sound:** a silent device `loudspeaker`. What was played: `sh parec -d loudspeaker.monitor --file-format=wav /home/tester/heard.wav`.
-- **Start BAE as from the menu:** `key super`, `type`, `key Return`; or `sh gtk-launch io.github.felixdad.bae`. `run` gives it the same surroundings and keeps its messages for `log`.
-- `run` counts as "a program with a window": the session holds one of the two places from `start` to `stop`. `--no-slot` takes none and refuses to run BAE. **Always `stop`.**
-- The user's home stays in `$STATE/home` until `start --fresh`, everything else of the system is new at each start. `root pacman -U file.pkg.tar.zst` works for a package, there is no network.
+- **BAE's native window is black here until `no-hdr`.** With "HDR previews" on (the default) BAE hands KWin half-float pictures without alpha, and KWin without a graphics card draws that one format black. It is this bed's fault and says nothing about real computers. Through XWayland the window is right either way.
+- **The session holds one of the two places of window-slot from `start` to `stop`: always `stop`.** `--no-slot --bare` takes none, for looking at Plasma alone; BAE is refused there.
+- **Places are pixels of the picture** at every scale: what you read off a `shot` or in `windows` is what `click` and `drag` want.
+- **Scale:** `start --scale` or, while it runs, `plasma.sh scale 1.25`. System Settings and `kscreen-doctor` say "applied" and do nothing here, and `kscreen-doctor -o` always says 1; the true one is `sh /opt/testbed/windows.py --scale`. Use a size that the scale divides evenly (1920x1080 for 1.25, 1.5 and 2). `Xft.dpi` is set by Plasma itself.
+- **BAE draws slowly** (software Vulkan): wait a second or two before a `shot`.
+- **Text:** `type` knows what a US keyboard has. The rest: `printf %s 'Grüße' | $P sh wl-copy`, then `$P key ctrl+v`.
+- **Drops from Dolphin:** one `drag` from the file to the target. For a picture in the middle: `move`, `press`, a few `move`s, `shot`, `release`.
+- **Alt+Tab:** `down alt`, `key Tab`, `shot`, `up alt`. Icons and names are there, the small previews are not.
+- **From the menu:** `key super`, `type bae`, `key Return`. BAE's messages are then in `log session -t bae`.
+- **Log-out:** the start menu, or `sh qdbus6 org.kde.Shutdown /Shutdown org.kde.Shutdown.logout`. Kate with unsaved text is asked, asks back, and the log-out waits: that is the way of a well-behaved program. `login` brings the desktop back, with the programs that were open. The journal is in `log session`, after `stop` in `$STATE/logs/session.txt`.
+- **Sound:** a silent loudspeaker. What was played: `sh timeout 9 parec -d loudspeaker.monitor --file-format=wav /home/tester/heard.wav`, the file is then `$STATE/home/heard.wav`.
+- **A finished package:** `start --bare` (with a place), `put bae.pkg.tar.zst Documents`, `root pacman -U --noconfirm --assume-installed kdialog=26.12 /home/tester/Documents/bae.pkg.tar.zst` (the image has no kdialog). The system itself is new at every start; only the home stays, until `start --fresh`.
+- The checkout (`TREE`) can be read inside under its own path. There is no network.
+
+## Seen in passing with bae-release
+
+Natively the title bar has the general Wayland icon, not BAE's (its app id is `bae`, the menu entry is `io.github.felixdad.bae`); the task bar has the right one, and through XWayland both are right. Drops from Dolphin: not taken natively, taken through XWayland, blanks and umlauts too. Through XWayland a running BAE does not follow a change of the scale; started at 1.5 it is right and sharp both ways. A 440 Hz tone played in BAE arrives at the loudspeaker, with gaps; the machine was fully loaded, the cause was not looked for. Log-out with unsaved work in BAE was not tried.
 
 ## What differs from the owner's computer
 
-LIMITS
+- Arch's packages of 21 December 2026, not CachyOS' builds, kernel, theme and settings. Plasma and KWin 6.8.4, Frameworks 6.33.0, Qt 6.12.1, XWayland 26.1.0, Mesa 26.3.2.
+- No graphics card: KWin draws with OpenGL in software, BAE with Ubuntu's software Vulkan (Mesa 25.2.8). Nothing here speaks about speed, drivers, HDR or hardware video.
+- KWin runs inside another compositor: one screen, 60 Hz, no scale from System Settings. No login screen, no lock screen, no password.
+- No X11 session: Plasma 6.8 has none any more (`start --x11` says so).
+- Sound goes through a PulseAudio server; `pipewire-pulse` and `pipewire-alsa` are not in the image, so playing into PipeWire itself cannot be tried. PipeWire and WirePlumber run.
+- Not there: kdialog, Gwenview, Spectacle, Plasma's volume and network applets, NetworkManager, UDisks2, RealtimeKit. There: Dolphin, Kate, KWrite, Konsole, Discover, Chromium, System Settings, `qdbus6`, `wl-copy`, `xprop`, `ffmpeg`, `python3` with `gi`.
+- The clock in the task bar can be a minute late; the pictures are not.
 
 ## How it is put together
 
-BUILD
+Xvfb (picture, keys and mouse by `import` and `xdotool`), in it sway 1.9, in that KWin, in that the programs. Under KWin a complete Arch root, in namespaces of its own (mounts, processes, network, control groups), fenced in like a container. It is an overlay of folders in `/home/user/plasma` over `arch-desktop`, which nobody writes to; `make-root.sh` made them and explains each. What is special:
+
+- sway, because a nested KWin takes its scale only from the compositor around it; Weston 13 tells none, and Ubuntu's KWin 5.27 lacks a protocol that 6.8 wants.
+- `outer/for-kwin.c` corrects two faults of sway that KWin trips over: the picture stood still for ever, and a click could land where the pointer was before.
+- `nested/`: KWin's library as the image's makers build it from the same 6.8.4. Arch's own ends without a graphics card.
+- `bed/` is laid over the system at every start: units for the login and the loudspeaker, the scripts behind `run` and `windows`.
+- A change of these files counts from the next `start`. Replace them in one step (write beside, then `mv`): others may be running them.
+
+Memory: 0.8 GB for the session (1920x1080), with BAE 2.7 GB after its start and 4.2 GB after some work. Disk: 2.6 GB. `make-root.sh` was not run again from the download on after its last changes (it needs 5 GB for a while): `own` and `outer` were, `unpack`, `newer` and `nested` on small imitations.

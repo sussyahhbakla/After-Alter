@@ -15,8 +15,10 @@ mkdir -p "$up" "$work" "$M" "$home"
 cp -r --no-preserve=ownership "$here/bed/." "$up/"
 mkdir -p "$up/etc/systemd/user/plasma-kwin_wayland.service.d"
 cat >"$up/etc/systemd/user/plasma-kwin_wayland.service.d/bed.conf" <<E
-# KWin draws into a window of the outer compositor instead of a graphics card.
+# KWin draws into a window of the outer compositor instead of a graphics card. Its own small windows (the one of
+# Alt+Tab) would stay empty without a card's memory: Qt draws them in software.
 [Service]
+Environment=QT_QUICK_BACKEND=software
 ExecStart=
 ExecStart=/usr/bin/kwin_wayland_wrapper --xwayland --wayland-display /run/bed/outer --width ${size%x*} --height ${size#*x} --scale $scale --no-lockscreen
 E
