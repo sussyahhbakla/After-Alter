@@ -23,8 +23,8 @@ Contents: 1 In short. 2 What was checked and corrected. 3 Files several people n
    frozen (shell-2), and at log-out nobody asks about unsaved work any more (shell-3).
 2. **There is one blocker, gpu-1.** On a graphics card without Resizable BAR the program can crash at its start while other
    programs use the card, and a large picture can end a render.
-3. **Not everything new is on git** (section 10). At 10:07 UTC the seven engineers had changed 75 files and committed none, and the script that
-   sends their branches to GitHub sends commits only. Besides, GitHub opens on `main`, which still holds the abandoned C++ program.
+3. **On git** (section 10): since 10:12 UTC everything is saved to the private repository every five minutes, finished or not. One thing is left: GitHub
+   opens on `main`, and `main` is still the abandoned C++ program.
 4. All blocker and major entries were opened in the source. None had to be dropped. Eleven contradictions between the notes are settled in
    section 2, and section 5 lists what fell between the areas.
 5. What nobody can settle on this machine: real graphics cards, sound devices, a pen, two screens. Section 7 has a list of ten minutes for the owner's
@@ -38,7 +38,7 @@ kdialog) were not opened again: they are the auditors' reading or their trials.
 
 | Notes | They say | Settled, and why |
 | --- | --- | --- |
-| gpu-5, media-3 | size of the card = sum of the DEVICE_LOCAL heaps, or the largest one | **The sum.** `sold_as` (`crates/bae-gpu/src/level.rs`) forgives 5 %. A 4 GB AMD card without Resizable BAR shows 3.75 GB as its largest heap and would fall to the lowest level. NVIDIA's extra 246 MB never reach the next step (4, 8, 12, 24 GB). For use and budget (gpu-6) leave the small window out |
+| gpu-5, media-3 | size of the card = sum of the DEVICE_LOCAL heaps, or the largest one | **The sum.** `sold_as` (`crates/bae-gpu/src/level.rs`) forgives 5 %. As far as I know AMD's driver, a 4 GB card without Resizable BAR shows 3.75 GB as its largest heap: 6 % less, so it would fall to the lowest level. NVIDIA's extra 246 MB never reach the next step (4, 8, 12, 24 GB). For use and budget (gpu-6) leave the small window out |
 | ui-13, windowing-5 | ask X11 for the pointer during a drag, or take the place from the drag's own messages | **windowing-5.** During a drag from a Wayland program XWayland's pointer stands still (tried) |
 | shell.md, windowing-5 | dropped files land in the right place, or the wrong panel lights up | Both are true: it lands right because KWin hands the pointer back at the drop. While dragging, the wrong panel lights up |
 | ui-2 and ae-content-7, windowing-5 | build Wayland's own file drops first, or repair X11's | X11's first: that is what everybody gets |
@@ -51,7 +51,7 @@ kdialog) were not opened again: they are the auditors' reading or their trials.
 | ui-11, ui-12, shell-21, media-14 | the same entries under two owners | One owner each, see section 4 |
 
 Two questions the notes left open have an answer now: the market's catalogue is fetched only on a click once the updater is off (`distribution.md` 1.1 and 1.3), and
-turned phone videos, colour tags and frame rates are read correctly on Linux (`crates/bae-media/src/component.rs:88-200`).
+turned phone videos, colour tags and frame rates are taken from the file on Linux too (read in `crates/bae-media/src/component.rs:88-200`, not tried).
 
 ## 3. Files several people need
 
@@ -64,6 +64,7 @@ The owner of a file decides what it looks like. Others make small edits there, o
 | `assets/linux/io.github.felixdad.bae.desktop` | window, desktop, at this moment | desktop's file, with `StartupWMClass=io.github.felixdad.bae`. Right only together with window's app id |
 | `Cargo.toml`, `Cargo.lock` | window (x11rb), media (cpal's feature), footage (encoding_rs), input (arboard's feature, `vendor/winit`), panels (wry) | At a conflict take the lock file of `cachyos` and let one build add the missing lines. Never `cargo update` |
 | `crates/bae-platform/src/lib.rs` | desktop, footage, session | one line per new module |
+| `apps/bae/src/main.rs` | desktop; session needs its first line (blocking the signals, before any thread exists) | desktop first |
 | `crates/bae-platform/src/process.rs` | session; gpu needs one call for priorities (`:342-356`) | gpu's code goes into the new file `thread_priority_linux.rs` |
 | `crates/bae-platform/src/crash.rs` | desktop (`Farewell`), then session | in this order |
 | `crates/bae-gpu/src/context.rs` | desktop (texts, list of backends), gpu | small, by hand |
@@ -79,8 +80,8 @@ The owner of a file decides what it looks like. Others make small edits there, o
 ## 4. The packages
 
 Six run already (window, gpu, fonts, media, footage, desktop). The names are those of the sheets in `/home/user/port/packages`. Where a sheet is a second
-step on the same files, it is step 2 here: `frames` of gpu, `hwvideo` of media, `drops` of input. `plasma`, `deblur` and `manual` run beside these and come from no
-note.
+step on the same files, it is step 2 here: `frames` of gpu, `hwvideo` of media, `drops` of input. That makes ten packages with files of their own. `plasma`, `deblur` and
+`manual` run beside these and come from no note.
 
 | Package | Entries | Weight | Size | After |
 | --- | --- | --- | --- | --- |
@@ -276,15 +277,15 @@ must not take the program along. `BAE_HW_DECODE=0` switches it off, the preferen
 | Entry | Do |
 | --- | --- |
 | distribution-1 (= shell-10) | `SELF_UPDATE` is false on Linux, at the five places of `distribution.md` 1.3. Where there is no updater, `mod.rs:6385` tells the market service `set(playing \|\| busy, false)`, or a plug-in is swapped during a render |
-| distribution-2 | `package_linux` (`xtask/src/dist.rs:482-520`) forgets `market/`: 13 plug-ins, 10 effects, 34 presets |
+| distribution-2 | `package_linux` (`xtask/src/dist.rs:482-520`) forgets `market/`: 13 plug-ins (10 effects and 3 packs with 34 presets) |
 | shell-9 (= distribution-4, gpu-13) | `message::say`: kdialog, else zenity, else notify-send, always also on standard error. The text names `vulkan-radeon`, `vulkan-intel`, `nvidia-utils`, `vulkan-swrast` |
 | distribution-5, 6 (= shell-19) | Files given at the start go through the same door as later ones; `.ffx` is a preset, `.baeplugin` goes to the installer. File types with `.aepx` (its reader is in now) and icons as PNG |
 | distribution-7, 8, 9, 10, 11, 12, 13 | as in the note: `--icf=all` only with lld; default program through `xdg-mime`; Report a Problem stays on this computer; readable crash reports; a closed pipe is no crash |
-| new: open files | Raise `RLIMIT_NOFILE` from the soft to the hard limit at the start of `main`. Desktops give 1024; the media library alone keeps up to 64 files open (`crates/bae-media/src/library.rs:66`) with several readers each. This container has 20000, so no test here sees it |
+| new: open files | Raise `RLIMIT_NOFILE` from the soft to the hard limit at the start of `main`. Desktops usually give 1024 (general knowledge, `bae report` will show it); the media library alone keeps up to 64 files open (`crates/bae-media/src/library.rs:66`) with several readers each. This container has 20000, so no test here sees it |
 | new: `bae report` | The facts of section 7 as text, in the window (Report a Problem) and on the command line. No names, no paths inside the home folder |
 
 **Packages it needs, one list for everybody.** Needed: `glibc`, `libgcc`, `fontconfig`, `alsa-lib`, `vulkan-icd-loader`, `vulkan-driver`, `wayland`, `xorg-xwayland`, `libx11`, `libxcb`, `libxcursor`, `libxi`, `libxkbcommon`, `libxkbcommon-x11`, `dbus`, `xdg-desktop-portal`, `xdg-utils`, `kdialog`, `hicolor-icon-theme`, `noto-fonts`, `ttf-liberation`, `curl`, `tar`,
-`xz`, `ffmpeg` (no version: a fixed one would block the owner's whole system update). Optional: `xdg-desktop-portal-kde`, `pipewire-pulse`, `pipewire-alsa`, `noto-fonts-emoji`, `noto-fonts-cjk`, `ttf-dejavu`, `ttf-carlito`, `ttf-caladea`, `libheif`, `libsm`, `webkit2gtk-4.1` with `glib-networking` and `gsettings-desktop-schemas` (panels). Names are from the notes; look
+`xz`, `ffmpeg` (no version: a fixed one would block the owner's whole system update). Optional: `xdg-desktop-portal-kde`, `pipewire-pulse`, `pipewire-alsa`, `noto-fonts-emoji`, `noto-fonts-cjk`, `ttf-dejavu` (needed, if fonts ships no signs of its own), `ttf-carlito`, `ttf-caladea`, `libheif`, `libsm` and `libice` (shell-3, second part), `webkit2gtk-4.1` with `glib-networking` and `gsettings-desktop-schemas` (panels). Names are from the notes; look
 each up in the Arch image before using it.
 
 **Tests.** `distribution.md` 1.3: a stand-in `curl`, 65 s, no request. `bae plugin list` from the unpacked archive says 13. Install, start by the menu entry's command, remove, in the Arch root. No Vulkan driver: a stand-in `kdialog` gets the text.
@@ -362,7 +363,7 @@ each up in the Arch image before using it.
 
 | What | Why it matters | Who |
 | --- | --- | --- |
-| Work not on git, `main` old | section 10 | coordinator |
+| `main` is old | GitHub shows the owner the abandoned program | coordinator (section 10) |
 | XWayland without `session` | dialogs behind the window, nobody asks at log-out | coordinator: one release |
 | Open files | 1024 by default on a desktop, 20000 in this container | desktop |
 | Release build | `panic = "abort"`: crash recovery, lost card and signals are tested only with unwinding builds | tests |
@@ -379,7 +380,7 @@ each up in the Arch image before using it.
 
 ## 6. Order, merging, release
 
-1. **Commit now**, in every worktree, finished or not (section 10).
+1. **Start `session` now**, with shell-7, shell-2 and shell-13, not after `frames`: the first version waits for it.
 2. Merge fonts, footage, media, gpu step 1 as they become ready: they hardly overlap.
 3. Merge desktop and window, who is first; the other rebases `mod.rs`, `workspace.rs` and the `.desktop` file.
 4. session on top. Then the second round at the same time: gpu step 2, media step 2, input, panels, tests.
@@ -438,15 +439,21 @@ the result; let the computer sleep and wake it; log out with an unsaved change, 
 
 ## 10. Git
 
-The owner asked: "make sure you're putting all this new stuff on GIT". State at 10:07 UTC, repository checked: private.
+The owner asked: "make sure you're putting all this new stuff on GIT". Looked up at 10:13 UTC; the repository is private.
 
-| On GitHub | Not on GitHub |
+| Branch on GitHub | Holds |
 | --- | --- |
-| `cachyos` at 31c3e2f: the port, `check.py`, all eight notes (`windowing.md` in an older form) | The work of window, gpu, fonts, media, footage, desktop, deblur: 75 changed or new files, no commit |
-| `upstream`, `paused-first-version` | The sheets, `BRIEF.md` and the tools under `/home/user/tools` |
-| `main` at b925334: **the old C++ program, and the page GitHub opens on** | |
+| `cachyos` | the port as far as it is merged, `check.py`, all eight notes |
+| `backup/<package>` | what each engineer has, committed or not, every five minutes (`/home/user/tools/backup.sh`) |
+| `backup/notes` | this plan, the sheets, the rules, the tools |
+| `upstream`, `paused-first-version` | as described in `CLAUDE.md` |
+| `main` | **still the old C++ program (b925334), and the page GitHub opens on** |
 
-- **Engineers:** commit now and after every step. `/home/user/tools/backup_push.sh` sends branches with commits every five minutes, nothing else. It ends by itself after about two hours: start it again.
-- **Coordinator:** `main` is an ancestor of `cachyos`, so a plain `git push origin cachyos:main` puts the port on the front page without force. Do it now, not at the end; `CLAUDE.md` says already that `main` is the program for CachyOS.
-- This plan and the newer `windowing.md` are on the branch `work/plan`, under `docs/linux/audit/`. Merge it into `cachyos`.
-- Large files do not belong in git (GitHub refuses more than 100 MB each). The finished package goes into a release of the private repository. Whether a session may create one was not tried.
+Left to do, by the coordinator:
+
+- `main` is an ancestor of `cachyos`, so `git push origin cachyos:main` moves it without force. Better at the first merge than at the end: `CLAUDE.md` says already that `main` is the program for
+  CachyOS, and the owner looks there first.
+- `backup.sh` ends by itself after 23 rounds, just under two hours. Start it again as long as somebody works. `backup_check.sh` compares what arrived.
+- `docs/linux/audit/windowing.md` in the tree is older than the note, and this plan is not in the tree at all. Copy both with the next commit: the `backup` branches are deleted when the port is done.
+- Engineers still commit, one topic at a time. A snapshot saves the work, but says nothing about why.
+- Files over 5 MB are left out of the snapshots on purpose, and git is no place for the finished package (GitHub refuses files over 100 MB). It goes into a release of the private repository. Whether a session may create one was not tried.
