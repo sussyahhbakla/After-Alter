@@ -62,6 +62,7 @@ use crate::ui::PendingAlert;
 
 pub mod left;
 pub mod own;
+pub use left::LeftBy;
 use left::{Left, LeftCopies};
 
 /// Folder of untitled projects' copies in the application's data folder.
@@ -105,9 +106,9 @@ pub enum Offer {
     /// The copy, made while the project's folder could not be written.
     Away(PathBuf),
     /// The copy, the last of a session that did not end normally.
-    Copy(PathBuf),
+    Copy(PathBuf, LeftBy),
     /// The project: it has the changes of such a session in its own folder.
-    Project(PathBuf),
+    Project(PathBuf, LeftBy),
 }
 
 /// Auto-save timer.
@@ -168,14 +169,15 @@ impl AutoSave {
     }
 
     /// Note the copies no project has in `file` ([`left::FILE_NAME`]) and read what
-    /// the sessions before left there. `crash`: the recovery copy of the last one.
+    /// the sessions before left there. `crash`: the recovery copy of the last one, and
+    /// how that ended.
     /// `ended_badly`: when the last one began, if it did not end normally. Call it
     /// after [`AutoSave::on_worker`].
     #[must_use]
     pub fn noted_in(
         mut self,
         file: PathBuf,
-        crash: Option<PathBuf>,
+        crash: Option<(PathBuf, LeftBy)>,
         ended_badly: Option<SystemTime>,
     ) -> Self {
         let older = self.untitled.as_deref().zip(ended_badly);
@@ -245,7 +247,7 @@ impl AutoSave {
         let back = opened && crate::collab::is_team_project(location);
         let left = self.left.of(location).filter(|_| !back);
         let left = left.filter(|l| left::made(&l.copy).is_some());
-        left.map(|l| offer_of(&l.copy)).or_else(|| {
+        left.map(offer_of).or_else(|| {
             let slots = Slots::local(self.untitled.as_deref()?, location, 1);
             let copies = slots.copies();
             let marked = copies.into_iter().rev().find(|copy| slots.is_marked(copy));
@@ -264,8 +266,8 @@ impl AutoSave {
         let left = self.left.newest()?;
         let project = left.project.as_ref();
         let project = project.filter(|p| crate::collab::is_team_project(p));
-        Some(match (offer_of(&left.copy), project) {
-            (Offer::Copy(_), Some(project)) => Offer::Project(project.clone()),
+        Some(match (offer_of(left), project) {
+            (Offer::Copy(_, by), Some(project)) => Offer::Project(project.clone(), by),
             (offer, _) => offer,
         })
     }
@@ -418,6 +420,7 @@ impl AutoSave {
             Left {
                 project: of.project,
                 copy: written.copy.clone(),
+                by: LeftBy::Last,
             },
         );
         Ok(written.copy)
@@ -495,11 +498,11 @@ fn older_version(dir: &Path, since: SystemTime) -> Option<PathBuf> {
 }
 
 /// See [`Offer`].
-fn offer_of(copy: &Path) -> Offer {
-    let copy = copy.to_owned();
+fn offer_of(left: &Left) -> Offer {
+    let copy = left.copy.clone();
     match mark(&copy).exists() {
         true => Offer::Away(copy),
-        false => Offer::Copy(copy),
+        false => Offer::Copy(copy, left.by),
     }
 }
 
@@ -569,6 +572,12 @@ pub(crate) const LEFT_COPY: &str = "Changes made while this project's folder cou
 pub(crate) const UNSAVED_COPY: &str = "BAE did not quit normally last time. Changes that were not saved are in a copy made {time}:\n\n{path}\n\nOpen the copy? It opens as a project that is not saved yet; no file is overwritten.";
 /// Asked at the start ([`Offer::Project`]).
 pub(crate) const UNSAVED_PROJECT: &str = "BAE did not quit normally last time, and “{name}” has changes that were not saved:\n\n{path}\n\nOpen the project to get them back?";
+/// The same two after a session that something else ended ([`LeftBy::Closed`]).
+pub(crate) const CLOSED_COPY: &str = "BAE was closed by the system before your changes were saved. They are in a copy made {time}:\n\n{path}\n\nOpen the copy? It opens as a project that is not saved yet; no file is overwritten.";
+pub(crate) const CLOSED_PROJECT: &str = "BAE was closed by the system before the changes to “{name}” were saved:\n\n{path}\n\nOpen the project to get them back?";
+/// And when they are not of the last session ([`LeftBy::Earlier`]).
+pub(crate) const EARLIER_COPY: &str = "Changes that were never saved are in a copy from an earlier session, made {time}:\n\n{path}\n\nOpen the copy? It opens as a project that is not saved yet; no file is overwritten.";
+pub(crate) const EARLIER_PROJECT: &str = "“{name}” has changes from an earlier session that were never saved:\n\n{path}\n\nOpen the project to get them back?";
 /// The button that ends the question for good ([`FORGET`]).
 pub(crate) const NOT_NEEDED: &str = "Not Needed";
 /// What it runs, with the `path` of the [`Offer`].
@@ -582,10 +591,24 @@ impl Offer {
         use crate::i18n::tr;
         let (text, path, open) = match self {
             Offer::Away(path) => (LEFT_COPY, path, "Open Copy"),
-            Offer::Copy(path) => (UNSAVED_COPY, path, "Open Copy"),
-            Offer::Project(path) => (UNSAVED_PROJECT, path, "Open Project"),
+            Offer::Copy(path, by) => {
+                let text = match by {
+                    LeftBy::Last => UNSAVED_COPY,
+                    LeftBy::Closed => CLOSED_COPY,
+                    LeftBy::Earlier => EARLIER_COPY,
+                };
+                (text, path, "Open Copy")
+            }
+            Offer::Project(path, by) => {
+                let text = match by {
+                    LeftBy::Last => UNSAVED_PROJECT,
+                    LeftBy::Closed => CLOSED_PROJECT,
+                    LeftBy::Earlier => EARLIER_PROJECT,
+                };
+                (text, path, "Open Project")
+            }
         };
-        let made = left::made(path).filter(|_| matches!(self, Offer::Copy(_)));
+        let made = left::made(path).filter(|_| matches!(self, Offer::Copy(..)));
         let made = made.and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok());
         let time = made.map(|t| bae_ui_collab::local_time(t.as_millis() as i64));
         let name = path.file_name().unwrap_or_default().to_string_lossy();
