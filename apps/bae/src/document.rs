@@ -183,9 +183,9 @@ pub struct Document {
     /// While shared: the local events since the last pump (the conflict
     /// tracker reads them in the same frame).
     local_events: Arc<std::sync::Mutex<Option<Vec<bae_model::StageEvent>>>>,
-    /// Closing the project gives up its unsaved changes
+    /// Closing the project gives up its unsaved changes, which are those of this state
     /// ([`Document::give_up_changes`]).
-    give_up: bool,
+    give_up: Option<ProjectState>,
     /// Edited together once the last time it was open is put away.
     share_later: Option<(ClientId, Arc<dyn Fn() + Send + Sync>)>,
     /// The named versions and branches in the file.
@@ -721,7 +721,7 @@ impl Document {
             agent_touch: None,
             local_events: Arc::default(),
             closing: links::ClosingLinks::default(),
-            give_up: false,
+            give_up: None,
             share_later: None,
             named_saved: Default::default(),
             renamed_to: None,
@@ -906,12 +906,13 @@ impl Document {
     /// The user closes the project without saving (`true`): what is not in its
     /// file goes with it (if nobody else is there by then).
     pub fn give_up_changes(&mut self, yes: bool) {
-        self.give_up = yes;
+        self.give_up = yes.then(|| self.state());
     }
 
-    /// See [`Document::give_up_changes`].
+    /// See [`Document::give_up_changes`]. Not any more once something else is changed: the project
+    /// stayed after all.
     pub fn gives_up_changes(&self) -> bool {
-        self.give_up
+        (self.give_up.as_ref()).is_some_and(|then| *then == self.state())
     }
 
     /// Named versions or branches were made, changed or deleted since the last
@@ -2638,7 +2639,7 @@ impl Document {
     /// our link let go; [`links`]).
     fn leave_place(&mut self) {
         self.share_later = None;
-        let give_up = std::mem::take(&mut self.give_up);
+        let give_up = self.give_up.take().is_some();
         let (private, dirty) = (self.is_private(), self.is_dirty());
         if let Some(sharing) = self.sharing.take()
             && let SharedPlace::Folder(place) = sharing.place

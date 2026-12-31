@@ -1,8 +1,12 @@
 # What works on CachyOS and what does not
 
-State of 31 December 2026. Being worked on: this page changes with every step. Everything here was tried on a computer **without a graphics
-card and without a real CachyOS desktop** (a virtual screen, KDE's window manager in a window of its own, software drawing). What a real card,
-a real Plasma session, a pen or a loudspeaker does is still to be seen on the owner's computer.
+State of 31 December 2026. How much of this was tried where:
+
+- **Most of it** on a virtual screen, with software drawing in place of a graphics card.
+- **Windows, file dialogs, keys, fonts, sound, log-out and the installer** also on a real Arch Linux with KDE Plasma 6.8 (CachyOS is made of the same
+  parts), but again without a graphics card.
+- **Nowhere yet:** a real graphics card and its driver, CachyOS itself, a pen, a real loudspeaker. The owner's computer shows those:
+  [the first ten minutes](first-look.md) says what to try there.
 
 ## Works
 
@@ -13,11 +17,19 @@ a real Plasma session, a pen or a loudspeaker does is still to be seen on the ow
 | Animation presets (`.ffx`) | 59 presets applied to a text and a solid layer, all without an error |
 | Effects | 300 of After Effects' 303 are there. About a thousand pictures from After Effects are compared with every change. 74 effects match almost exactly, 145 differ (many too little to see) or are random, 81 were never compared |
 | Menus | 488 of After Effects' menu commands do the same here, 7 do most of it (see below). 20 commands that open Adobe's services (Bridge, Media Encoder, Dynamic Link …) are grey |
-| Keyboard | 569 of 622 After Effects shortcuts are marked as working in the program's own table, with the Windows keys. Seven more that the table calls missing were pressed and work: 1, 2, 3, 4, 5, 6 and Ctrl+T. All can be changed in Edit > Keyboard Shortcuts |
-| Export | H.264, HEVC and ProRes movies, picture sequences |
+| Keyboard | 569 of 622 After Effects shortcuts are marked as working in the program's own table, with the Windows keys. Seven more that the table calls missing were pressed and work: 1, 2, 3, 4, 5, 6 and Ctrl+T. KDE keeps a few for itself, and the program says once which: [the manual](../user/en/linux.md#shortcuts-that-kde-uses) lists them. All can be changed in Edit > Keyboard Shortcuts |
+| Movies, pictures and sound from outside | 114 sample files (`.mp4`, `.mov`, `.mkv`, `.webm`, `.avi`, `.wmv`, `.mxf`, `.mts`, `.mp3`, `.wav` and others; H.264, HEVC, ProRes, DNxHR, CineForm, VP9, AV1 …) were compared with what `ffmpeg` makes of them. HEIC photos need the package `libheif`; the program says so |
+| Sound | It comes out of the output chosen in KDE and follows it when that changes. Tried with PipeWire and PulseAudio, without a real loudspeaker |
+| Export | H.264, HEVC, ProRes, Animation and AVI movies, animated GIF, picture sequences, and sound alone as WAV, AIFF, M4A or MP3: all 20 kinds were written, read back and compared |
+| Projects from Windows or a Mac | Footage named as `D:\Clips\a.mov` or `/Volumes/Raid/a.mov` is looked for beside the project, on the disks and shares that are mounted here, and in the folders `Videos`, `Music` and so on. Upper and lower case do not have to match |
+| Fonts | A font that is missing here is drawn with the most similar one, keeps its name, and is reported as missing. For Arial, Times New Roman, Courier New, Helvetica, Verdana, Calibri and Cambria that one has the same widths, so that no line breaks elsewhere. A font you install is there two seconds later. Emoji are in colour |
+| Windows and panels | Panels can be pulled out into windows of their own, also to a second screen, and put back. Sizes, places and scaling (100 % to 200 %) are kept |
+| File dialogs | KDE's own, in front of the program, with a question before a file is replaced |
 | Scripts | `.jsx`, `.jsxbin`, ScriptUI panels |
-| Log-out, restart, shutdown | On a real KDE Plasma 6.8 (without a graphics card): with unsaved work the program asks, and Cancel stops the log-out. Ended in any other way that it can notice (a signal, a crash of the desktop or of the graphics driver, "Log Out Anyway") it leaves a copy beside the project, and the next start offers it. With nothing unsaved the next start says nothing |
-| English manual | 21 pages, [docs/user/en](../user/en/index.md), each checked against the code by two others. They describe the program with the parts that are being built now. The program does not open them yet: F1 still leads to the original's Chinese pages |
+| Graphics memory | The program looks how much the card has left, and says so before it is full. Tried with pretended NVIDIA, AMD and Intel cards |
+| A graphics driver that stops for a moment | The window comes back with everything in it, and the Render Queue goes on. Tried with pretended cards |
+| Log-out, restart, shutdown | With unsaved work the program asks, and Cancel stops the log-out. Ended in any other way that it can notice (a signal, a crash of the desktop or of the graphics driver, "Log Out Anyway") it leaves a copy beside the project, and the next start offers it. With nothing unsaved the next start says nothing |
+| English manual | [docs/user/en](../user/en/index.md), 22 pages, each checked against the code by two others. `F1` and the Help menu open it in your browser, also without the internet |
 
 ## Does not work yet
 
@@ -29,6 +41,8 @@ a real Plasma session, a pen or a loudspeaker does is still to be seen on the ow
 | Decoding and encoding movies on the graphics card | The processor does it |
 | Some words of expressions | What came with After Effects 25 and 26 (`nextKey`, `layerByComment`, `replaceText`, newer text style settings …) ends in an error, and the property keeps its own value |
 | The Tracker panel's own keys (arrow keys, Alt+[ and Alt+]) | They do nothing; the panel itself works with the mouse |
+| HDR preview | Not through XWayland, which the program uses because panels in windows of their own need it |
+| Fonts without a free twin (Georgia, Segoe UI, Impact, Comic Sans, Montserrat …) | Drawn with one that is only similar: lines may break elsewhere. Copy the real ones into `~/.local/share/fonts` |
 
 ## Missing in the original, too
 

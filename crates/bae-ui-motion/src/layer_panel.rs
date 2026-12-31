@@ -962,7 +962,8 @@ impl LayerPanel {
         cx: &PanelContext<'_>,
         one: &EvaluatedComp,
     ) -> Option<PreviewImage> {
-        if self.gpu.is_none() && !self.gpu_tried {
+        let gone = |gpu: &mut GpuPreview| !gpu.is_current(cx.resources);
+        if self.gpu.take_if(gone).is_some() || (self.gpu.is_none() && !self.gpu_tried) {
             self.gpu_tried = true;
             self.gpu = GpuPreview::new(cx.resources, ui.ctx());
         }
