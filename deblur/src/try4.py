@@ -2,9 +2,9 @@ import sys; sys.path.insert(0, '/home/user/tmp/deblur/lab/src')
 from proto import *
 g = Gpu(); fl = Flow(g); O = '/home/user/tmp/deblur/lab/out/'
 def norm(l): return (l - l.mean()) / max(l.std(), .02) * .2 + .5
-def flows(a, b, texel, W, H):
+def flows(a, b, texel, W, H, **kw):
     p = np.stack([a, b, 0 * a, 0 * a + 1], -1)
-    f, size = fl.between(g.tex(p.shape[1], p.shape[0], p), (0, 0, W, H), float(texel)); q = unpack(g.read(f)) / texel
+    f, size = fl.between(g.tex(p.shape[1], p.shape[0], p), (0, 0, W, H), float(texel), **kw); q = unpack(g.read(f)) / texel
     return q[:, :size[0]], q[:, size[0]:], size
 def centroid(c, k): return None
 if __name__ == '__main__':

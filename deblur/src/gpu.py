@@ -89,7 +89,7 @@ class Flow:
         u.i(64, *region).i(80, *roi).u(96, *size).f(112, *data).u(128, *flags).u(144, *coarse)
         v = [(1 + i, t if t is not None else self.blank) for i, t in enumerate(imgs)] + [(5, out), (6, self.blank), (7, self.blank)]
         self.g.run(k, u.b, v, groups(threads))
-    def between(self, pair, region, texel, wanted=None, wanted_origin=(0, 0), wanted_texel=1, block=6, iters=10, glob=.5, thr=.01, max_levels=6, gate_all=False):
+    def between(self, pair, region, texel, wanted=None, wanted_origin=(0, 0), wanted_texel=1, block=6, iters=10, glob=.5, thr=.01, max_levels=6, gate_all=False, shift=0):
         g = self.g; size = pair.size[:2]; levels = [(pair, size)]
         while len(levels) < max_levels:
             prev, (pw, ph) = levels[-1]
@@ -111,7 +111,7 @@ class Flow:
                 s = 0
                 for q in range(8): s += 1 << (4 * ((q * (b - 1) + 3) // 7))
                 hits = (b, s)
-            kw = dict(size=(*size, *grid), data=(scale, glob, thr, b), flags=(2, 0, iters, int(coarser is not None)),
+            kw = dict(size=(*size, *grid), data=(scale, glob, thr, b), flags=(2, shift, iters, int(coarser is not None)),
                       coarse=(*(coarser[1] if coarser else (0, 0)), *hits), roi=roi)
             found = g.tex(grid[0] * 2, grid[1], fmt=self.fmt)
             self.call('search', [luma, coarser[0] if coarser else None, near, None], found, (grid[0] * 2, grid[1]), **kw)

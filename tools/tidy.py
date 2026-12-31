@@ -3,7 +3,7 @@
 
 When less than WANTED GB are free it deletes from the build folders of our checkouts what cargo makes again by itself
 and nobody has used lately, the oldest first, until there is room:
-  - the compiler's scratch folders (target/debug/incremental) of crates not compiled for 15 minutes,
+  - the compiler's scratch folders (target/debug/incremental) of crates not compiled for 15 minutes (8 below 12 GB, 3 below 9 GB),
   - test programs made more than 20 minutes ago, in checkouts where no cargo runs or waits (a long run of tests
     makes all its programs first and starts one after the other).
 Never what a running program uses. Deletes through the mounted folders, not under them."""
@@ -48,6 +48,12 @@ def running():
     return programs, compiled, busy
 
 
+def scratch_age():
+    """How long the compiler's scratch files of a crate must have been left alone, in seconds: less when it gets tight."""
+    f = free()
+    return 15 * 60 if f >= 12 else 8 * 60 if f >= 9 else 3 * 60
+
+
 def candidates():
     now = time.time()
     programs, compiled, busy = running()
@@ -57,6 +63,8 @@ def candidates():
         if not os.path.ismount(target):
             continue
         for folder in glob.glob(up + '/debug/incremental/*'):
+            if not os.path.isdir(folder):       # only the mark that the lower layer's folder is deleted
+                continue
             crate = os.path.basename(folder).rsplit('-', 1)[0]
             there = f'{target}/debug/incremental'
             if (os.path.realpath(there), crate) in compiled:
@@ -65,7 +73,7 @@ def candidates():
                 last = max([os.stat(folder).st_mtime] + [os.stat(s).st_mtime for s in glob.glob(folder + '/*')])
             except OSError:
                 continue
-            if now - last > 15 * 60:
+            if now - last > scratch_age():
                 yield last, name, f'{there}/{os.path.basename(folder)}', size(folder)
         checkout = os.path.dirname(target) + '/'
         if any(folder.startswith(checkout) for folder in busy):

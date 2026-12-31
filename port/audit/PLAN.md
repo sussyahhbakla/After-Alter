@@ -6,10 +6,12 @@ For this plan the source was opened, nothing was built, run or changed.
 
 - The plan says what is true, who owns which file, in what order, and what counts as done. The long recipes and ready test
   programs stay in the notes; every entry is named by its number there (`gpu-1`, `shell-2`).
+- How the numbers lead to the notes: `ae-content-N` is section N of `ae-content.md`. `distribution-N` is counted otherwise than `distribution.md`:
+  1 = 4.2 and 1.3 (updater), 2 = 4.1 (`market/`), 3 = 4.3 (app id), 4 = 4.7 (nothing appears), 5 = 4.4 (files at the start), 6 = 4.5 (file types, icons), 7 = 4.6 (`Plug-ins`), 8 to 13 = 4.8 to 4.13.
 - The rules for working on this machine are in `/home/user/port/BRIEF.md`. They are not repeated here.
 - If `plasma6.md` (the trial on a real Plasma 6) appears in this folder, it is right where it differs from the notes: they were
   made with KWin 5.27 or by reading.
-- Running Windows plug-ins (`.aex`) is another team's work and left out.
+- Running Windows plug-ins (`.aex`) is left out. It has not begun: it waits for the owner's yes (`/home/user/port/README.md`). See section 5.
 
 Contents: 1 In short. 2 What was checked and corrected. 3 Files several people need. 4 The ten packages. 5 Blind spots.
 6 Order, merging, release. 7 The owner's computer. 8 Decisions. 9 Left out. 10 Git.
@@ -23,8 +25,7 @@ Contents: 1 In short. 2 What was checked and corrected. 3 Files several people n
    frozen (shell-2), and at log-out nobody asks about unsaved work any more (shell-3).
 2. **There is one blocker, gpu-1.** On a graphics card without Resizable BAR the program can crash at its start while other
    programs use the card, and a large picture can end a render.
-3. **On git** (section 10): since 10:12 UTC everything is saved to the private repository every five minutes, finished or not. One thing is left: GitHub
-   opens on `main`, and `main` is still the abandoned C++ program.
+3. **On git** (section 10): everything is saved to the private repository every five minutes, finished or not, and GitHub's front page shows the port.
 4. All blocker and major entries were opened in the source. None had to be dropped. Eleven contradictions between the notes are settled in
    section 2, and section 5 lists what fell between the areas.
 5. What nobody can settle on this machine: real graphics cards, sound devices, a pen, two screens. Section 7 has a list of ten minutes for the owner's
@@ -45,7 +46,7 @@ kdialog) were not opened again: they are the auditors' reading or their trials.
 | ae-content-5, shell-8 | import options inside KDE's dialog, or in a box of BAE's own | **Own box.** `kdialog` (shell-2) has no such fields |
 | ui-23, shell-7 | "the system's dialog has asked already" is simply true on Linux | Only when the name was not changed afterwards. Without shell-7, ui-23 would replace a project without any question |
 | ae-content-8, ui-21 | `Folder.appData`, `commonFiles`: `~/.local/share/bae/Common`, or `/usr/share` | The first: scripts write there |
-| ae-content-15, distribution-6 | read `Plug-ins` too, or create `plugins` | The program reads both names. The package creates neither. `plugin_dirs()` (`crates/bae-platform/src/dirs.rs:244`) leaves the bundled folder out when it is the system's one: today a plug-in there is loaded twice |
+| ae-content-15, distribution-7 | read `Plug-ins` too, or create `plugins` | The program reads both names. The package creates neither. `plugin_dirs()` (`crates/bae-platform/src/dirs.rs:244`) leaves the bundled folder out when it is the system's one: today a plug-in there is loaded twice |
 | tests sheet, repository | write `check.sh` | `tools/linux/check.py` is there (31c3e2f). Go on from it |
 | gpu, coordinator | two pretended cards: `tools/linux/pretend_card/` and `tools/linux/tests/pretend_card.c` | Keep one. gpu's also pretends memory; make it able to leave the memory alone, then let `check.py` build that one |
 | ui-11, ui-12, shell-21, media-14 | the same entries under two owners | One owner each, see section 4 |
@@ -79,9 +80,23 @@ The owner of a file decides what it looks like. Others make small edits there, o
 
 ## 4. The packages
 
-Six run already (window, gpu, fonts, media, footage, desktop). The names are those of the sheets in `/home/user/port/packages`. Where a sheet is a second
-step on the same files, it is step 2 here: `frames` of gpu, `hwvideo` of media, `drops` of input. That makes ten packages with files of their own. `plasma`, `deblur` and
-`manual` run beside these and come from no note.
+Seven run already (window, gpu, fonts, media, footage, desktop, session). The names are those of the sheets in `/home/user/port/packages`. Where a sheet is a second
+step on the same files, it is step 2 here: `leaving` of session, `frames` of gpu, `hwvideo` of media, `drops` of input. That makes ten packages with files of their own. `plasma`,
+`deblur` and `manual` run beside these and come from no note.
+
+Short names in the tables below. Where the owner's list of a package names the file, that one is meant; else:
+
+| Short | Folder |
+| --- | --- |
+| `mod.rs`, `dialogs.rs`, `floating.rs`, `seen.rs`, `win_keys.rs`, `system_color.rs` | `apps/bae/src/shell` |
+| `cep.rs`, `files.rs`, `emergency.rs`, `windowless.rs`, `view_state.rs` | `apps/bae/src` |
+| `crash.rs`, `process.rs`, `sound.rs`, `clipboard.rs`, `dirs.rs` | `crates/bae-platform/src` |
+| `context.rs`, `surface.rs`, `level.rs` | `crates/bae-gpu/src` |
+| `layout.rs`, `fonts.rs`, `render.rs` (4.4), `named.rs` | `crates/bae-text/src` |
+| in 4.5: `lib.rs`, `component.rs`, `playback.rs`, `small.rs`, `audio.rs`, `wav.rs`, `prores.rs`, ...; `ffi.rs`, `install.rs`, `reader.rs`, `queue.rs`, `admission.rs` | `crates/bae-media/src`; its folder `component` |
+| `session.rs` (4.5), `render_queue.rs`, `dialogs/`, `import/`, `script_services.rs`, `footage_status.rs`, `media_browser.rs`, `frames.rs`, `graph.rs`, `viewer/` | `crates/bae-ui-motion/src` |
+| `asset.rs`, `asset/`, `ids.rs`; `disk.rs`, `relink.rs`, `aep/` | `crates/bae-model/src`; `crates/bae-interop-ae/src` |
+| `keys.rs`; `pages.rs`; `runner.rs`; `effect.rs` | `crates/bae-catalog/src`; `crates/bae-prefs/src`; `crates/bae-plugin/src/native`; `crates/bae-render/src` |
 
 | Package | Entries | Weight | Size | After |
 | --- | --- | --- | --- | --- |
@@ -91,7 +106,7 @@ step on the same files, it is step 2 here: `frames` of gpu, `hwvideo` of media, 
 | fonts | gpu-3, 4, 12, 17; ui-11, 12, 22; shell-21 | major | M | - |
 | media | media-1, 2, 4 to 8, 10 to 14; ui-15; shell-22; tests-4, 6 | major | L | - |
 | footage | ae-content-1, 2, 5, 6, 8 to 17; shell-8, 20; ui-16, 21, 24 | major | L | - |
-| desktop | distribution-1, 2, 4 to 13; gpu-13; shell-9, 10, 19, 23, 25 | major | M | - |
+| desktop | distribution-1, 2, 4 to 13; gpu-13; shell-9 (first half), 10, 19, 23, 25 | major | M | - |
 | input | ui-2, 3, 7, 9, 13, 14, 17, 19, 20, 25, 26; shell-6, 16; windowing-5, 6; ae-content-7 | major | L | window |
 | panels | ae-content-3, 4 | major | L | window |
 | tests | tests-1, 2, 3, 5, 7, 8, 9, 10 | major | M | window, desktop |
@@ -132,7 +147,8 @@ a copy of unsaved work is kept and offered at the next start.
 **Owns:** `apps/bae/src/shell/{dialogs.rs,file_dialog.rs,leaving.rs}`, `apps/bae/src/{files.rs,emergency.rs,session.rs}`, `crates/bae-platform/src/{process.rs,single_instance.rs,session_end.rs}`, `crates/bae-ui/src/{menu_bar.rs,clicks.rs}`,
 `crates/bae-plugin/src/native/runner.rs`.
 
-**Start now** with shell-7, shell-2 and shell-13: they lie in files nobody else touches. shell-3, 9, 12 and 15 need `mod.rs` and `crash.rs` as window and desktop leave them.
+**Step 1, running** (sheet `session`): shell-7, shell-2, shell-13, ui-27 and the sentence about plug-ins; they lie in files nobody else touches. **Step 2** (sheet `leaving`): shell-3, 9, 12 and 15 need `mod.rs` and `crash.rs` as
+window and desktop leave them.
 
 | Entry | Place | Do |
 | --- | --- | --- |
@@ -257,7 +273,7 @@ must not take the program along. `BAE_HW_DECODE=0` switches it off, the preferen
 | ae-content-8, ui-21 | `script_services.rs:113-150` | Folders that exist and can be written; never null |
 | ae-content-9 | `crates/bae-extendscript/src/vm.rs:388-392`, `script_services.rs:160-190` | Stay a Mac for scripts, and be one everywhere (`File.fs`). Small stand-ins for `open`, `pbcopy`, `pbpaste`, `afplay` in a private folder for `callSystem` only |
 | ae-content-10 | `script_services/text.rs:38-45`, `sockets.rs:87-103`, new `code_page_linux.rs` | `encoding_rs` (new, pure Rust) |
-| ae-content-11, 12 | `crates/bae-host/src/ae_prefs.rs:21-103`; `crates/bae-aex-host/src/scan.rs:76-250` (the other team's file: agree first) | Look for After Effects' settings on mounted Windows disks and in Wine prefixes, read only. Recognise the Windows layout by what is in the folder |
+| ae-content-11, 12 | `crates/bae-host/src/ae_prefs.rs:21-103`; `crates/bae-aex-host/src/scan.rs:76-250` (the only change in a plug-in crate: it reads folders, it starts nothing) | Look for After Effects' settings on mounted Windows disks and in Wine prefixes, read only. Recognise the Windows layout by what is in the folder |
 | ae-content-13, 14, 16, 17; ui-16 | `asset/places.rs:327-334`, `windowless.rs:46` and `mod.rs:671-680`, `crates/bae-platform/src/lib.rs:185-188`, `asset.rs:187`, `media_browser.rs:260-271`, `:429-441` | `/run/media/<user>/<label>` is a disk; relative paths become absolute once; `FileManager1.ShowItems` before `xdg-open`; `name_of` in `file_name`; translated folder names and drives in the Media Browser |
 | ae-content-15 | `dirs.rs:244`, `:317-329` | as settled in section 2 |
 
@@ -280,7 +296,8 @@ must not take the program along. `BAE_HW_DECODE=0` switches it off, the preferen
 | distribution-2 | `package_linux` (`xtask/src/dist.rs:482-520`) forgets `market/`: 13 plug-ins (10 effects and 3 packs with 34 presets) |
 | shell-9 (= distribution-4, gpu-13) | `message::say`: kdialog, else zenity, else notify-send, always also on standard error. The text names `vulkan-radeon`, `vulkan-intel`, `nvidia-utils`, `vulkan-swrast` |
 | distribution-5, 6 (= shell-19) | Files given at the start go through the same door as later ones; `.ffx` is a preset, `.baeplugin` goes to the installer. File types with `.aepx` (its reader is in now) and icons as PNG |
-| distribution-7, 8, 9, 10, 11, 12, 13 | as in the note: `--icf=all` only with lld; default program through `xdg-mime`; Report a Problem stays on this computer; readable crash reports; a closed pipe is no crash |
+| distribution-7 (with ae-content-15) | The package creates no plug-in folder, see section 2 |
+| distribution-8 to 13, shell-25 | as in the notes: `--icf=all` only with lld; default program through `xdg-mime`; Report a Problem stays on this computer; readable crash reports; a closed pipe is no crash |
 | new: open files | Raise `RLIMIT_NOFILE` from the soft to the hard limit at the start of `main`. Desktops usually give 1024 (general knowledge, `bae report` will show it); the media library alone keeps up to 64 files open (`crates/bae-media/src/library.rs:66`) with several readers each. This container has 20000, so no test here sees it |
 | new: `bae report` | The facts of section 7 as text, in the window (Report a Problem) and on the command line. No names, no paths inside the home folder |
 
@@ -302,7 +319,7 @@ each up in the Arch image before using it.
 | --- | --- | --- |
 | ui-3 (= shell-6) | `mod.rs:70`, `:3599-3606`, `:5558`, `:5578-5614`, `:6078-6088`; `win_keys.rs:160-191` | First: it is small and hits everyone. The repair exists for Windows; make its conditions `not(target_os = "macos")`, floating windows too |
 | windowing-5 (= ui-13, ae-content-7) | `WINIT/platform_impl/linux/x11/event_processor.rs:473-568`, `dnd.rs:145-172` | Copy winit 0.30.13 to `vendor/winit`. Send the place of every `XdndPosition` as a pointer move; keep a drop that comes before its list of files; skip addresses that cannot be used; decode names as bytes. Asking X11 for the pointer does not help |
-| new | the same files, `:856`, `:1830` | winit ends the program with `expect("failed to reload Xft database")` when the desktop's scale changes and that fails: make it a warning |
+| new | `event_processor.rs:1830`, called from `:856` | winit ends the program with `expect("failed to reload Xft database")` when the desktop's scale changes and that fails: make it a warning |
 | ui-9 (= shell-16) | `crates/bae-platform/src/clipboard.rs:844-884`, `frames.rs:187-194`, `viewer/mod.rs:121-160` | One clipboard object that lives as long as the program; arboard's feature `wayland-data-control` |
 | ui-14 | `clipboard.rs:844-884` | Read `application/pdf` and `image/svg+xml` from Inkscape |
 | ui-7 | `viewer/mod.rs:356-363`, `graph.rs:1893` | Smooth scrolling pans on Linux too |
@@ -363,7 +380,7 @@ each up in the Arch image before using it.
 
 | What | Why it matters | Who |
 | --- | --- | --- |
-| `main` is old | GitHub shows the owner the abandoned program | coordinator (section 10) |
+| **Windows plug-ins (`.aex`)** | The owner counts them among what must work, and nothing of it has begun. It waits for a yes only the owner can give. Until then the program has to say so plainly (4.2, last row) | coordinator asks the owner |
 | XWayland without `session` | dialogs behind the window, nobody asks at log-out | coordinator: one release |
 | Open files | 1024 by default on a desktop, 20000 in this container | desktop |
 | Release build | `panic = "abort"`: crash recovery, lost card and signals are tested only with unwinding builds | tests |
@@ -380,10 +397,10 @@ each up in the Arch image before using it.
 
 ## 6. Order, merging, release
 
-1. **Start `session` now**, with shell-7, shell-2 and shell-13, not after `frames`: the first version waits for it.
+1. `session` runs beside the first round, because the first version waits for it.
 2. Merge fonts, footage, media, gpu step 1 as they become ready: they hardly overlap.
 3. Merge desktop and window, who is first; the other rebases `mod.rs`, `workspace.rs` and the `.desktop` file.
-4. session on top. Then the second round at the same time: gpu step 2, media step 2, input, panels, tests.
+4. session step 1, then step 2 (`leaving`), on top. Then the second round at the same time: gpu step 2, media step 2, input, panels, tests.
 5. `tools/linux/check.py` after every merge, `git push` after every merge.
 
 **The first version for the owner** needs all of this:
@@ -435,25 +452,22 @@ the result; let the computer sleep and wake it; log out with an unsaved change, 
 | ui-13 | Replaced by windowing-5 |
 | ui-20 through the tablet protocol | X11 gives the pressure already |
 | A job on GitHub for the tests | Costs minutes of a private repository; the owner decides |
-| tests-9, the plug-in runner's tests | The plug-in team's |
+| tests-9, the plug-in runner's tests | Only with `.aex` plug-ins, which wait for the owner's yes |
 
 ## 10. Git
 
-The owner asked: "make sure you're putting all this new stuff on GIT". Looked up at 10:13 UTC; the repository is private.
+The owner asked: "make sure you're putting all this new stuff on GIT". Looked up at 10:17 UTC; the repository is private.
 
 | Branch on GitHub | Holds |
 | --- | --- |
-| `cachyos` | the port as far as it is merged, `check.py`, all eight notes |
+| `main`, `cachyos` | the port as far as it is merged, `check.py`, the eight notes and this plan (`docs/linux/audit`) |
 | `backup/<package>` | what each engineer has, committed or not, every five minutes (`/home/user/tools/backup.sh`) |
-| `backup/notes` | this plan, the sheets, the rules, the tools |
+| `backup/notes` | the sheets, the rules, the tools, the newest form of this plan |
 | `upstream`, `paused-first-version` | as described in `CLAUDE.md` |
-| `main` | **still the old C++ program (b925334), and the page GitHub opens on** |
 
-Left to do, by the coordinator:
+Left to do:
 
-- `main` is an ancestor of `cachyos`, so `git push origin cachyos:main` moves it without force. Better at the first merge than at the end: `CLAUDE.md` says already that `main` is the program for
-  CachyOS, and the owner looks there first.
 - `backup.sh` ends by itself after 23 rounds, just under two hours. Start it again as long as somebody works. `backup_check.sh` compares what arrived.
-- `docs/linux/audit/windowing.md` in the tree is older than the note, and this plan is not in the tree at all. Copy both with the next commit: the `backup` branches are deleted when the port is done.
+- Copy this plan into the tree once more when the port is done (the copy there is the form of 10:15 UTC): the `backup` branches are deleted then.
 - Engineers still commit, one topic at a time. A snapshot saves the work, but says nothing about why.
 - Files over 5 MB are left out of the snapshots on purpose, and git is no place for the finished package (GitHub refuses files over 100 MB). It goes into a release of the private repository. Whether a session may create one was not tried.

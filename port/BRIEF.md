@@ -95,3 +95,8 @@ and old test programs from everybody's `target` as soon as less than 14 GB are f
 - Delete your own large downloads and results in `/home/user/tmp/<your package>` when you are done with them.
 - Another job saves your checkout to the private repository every five minutes, also what is not committed. You need to do nothing for it;
   keep out of the checkout what does not belong in the repository.
+
+## The plan (added 10:18 UTC)
+
+`/home/user/port/audit/PLAN.md` is ready. Read section 2 (what is corrected in the notes), section 3 (files several people edit, and in which order they are merged), your package in section 4 (edge cases, tests, what not to do), and
+section 5 if you have not finished. Where it differs from the notes, the plan is right. Your task sheet still says which step is yours.

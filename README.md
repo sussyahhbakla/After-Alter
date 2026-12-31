@@ -19,15 +19,13 @@ workflow that runs one: `port/port_package.js`. What a helper has so far, finish
 | desktop | package for CachyOS, start menu, file types, updater off |
 | deblur | the missing effect Camera-Shake Deblur |
 | manual | English manual, step 1 (the pages) |
+| session | file dialogs in front, nothing replaced without a question (step 1; step 2 is `leaving`) |
 
-Beside them: the audit's plan (`port/audit/PLAN.md` once it is there) and a real Plasma 6 to test on
-(`port/packages/plasma.md`, `tools/plasma/`).
+Beside them a real Plasma 6 to test on (`port/packages/plasma.md`, `tools/plasma/`).
 
-Second round, in this order: `frames` (after gpu), `session` (after window and desktop), `input`, `drops`, `panels`
-(after window), `hwvideo` (after media), `tests` (after the first round), `manual` step 2 (last).
-
-Then: a package, tried on Plasma 6, an independent review, `docs/linux/STATUS.md` brought up to date, `main` moved to
-`cachyos`, a release in the private repository with install instructions.
+`port/audit/PLAN.md` puts everything together: section 4 has the packages, section 6 the order, what the first version for the owner
+needs, and how to merge. In short: the first round, then `leaving`, then a first package tried on Plasma 6; after it `frames`,
+`hwvideo`, `input`, `drops`, `panels`, `tests`, `manual` step 2, and an independent review.
 
 **Waiting for the owner's yes:** After Effects plug-ins (`.aex`) through Wine. The permission check of the session (auto
 mode) refused it; do not start it without that yes.
