@@ -9,3 +9,6 @@ such as running the program on a real Wayland desktop without a screen (`ui.md`,
 graphics card (`gpu.md`, appendix) or answering file dialogs in a test (`tests.md`, section 6).
 
 What has been done since: `../STATUS.md` and the history of the files.
+
+[PLAN.md](PLAN.md) puts the eight notes together: what was corrected in them, who does what in which order, what the first
+version needs, and a list of ten minutes for the owner's own computer.

@@ -7,6 +7,9 @@ It is a port of [BetterEffects](https://github.com/FELIXDAD/BetterEffects) ("BAE
 Apache-2.0), which its authors publish for macOS and Windows only. The program still carries that name. It has nothing to do with Adobe;
 After Effects is a trademark of Adobe.
 
+> **Still being built.** There is nothing to download yet. The steps below are how it will work once the first version is
+> here. [What works so far](docs/linux/STATUS.md).
+
 ## Install it on CachyOS
 
 1. Open the [releases of this repository](https://github.com/sussyahhbakla/After-Alter/releases) (you have to be signed in to GitHub, the
