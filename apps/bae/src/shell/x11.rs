@@ -144,6 +144,15 @@ pub(super) fn pointer() -> Option<(i16, i16, bool)> {
     })
 }
 
+/// The same in `window`, also beyond its edges or under another one.
+pub(super) fn pointer_in(window: &Window) -> Option<PhysicalPosition<f64>> {
+    let window = number(window)?;
+    ask(|server| {
+        let at = server.connection.query_pointer(window)?.reply()?;
+        Ok(PhysicalPosition::new(at.win_x.into(), at.win_y.into()))
+    })
+}
+
 /// How far the frame of `window` reaches around its content: to the left, to the right, above it
 /// (the title bar) and below, in pixels. Only where the window manager draws it without a window
 /// of its own around this one, as KWin 6 does: winit takes that for no frame most of the time
@@ -174,8 +183,8 @@ pub(super) fn corner(window: &Window) -> Option<PhysicalPosition<i32>> {
 }
 
 /// Has `window`, not shown yet, belong to `owner` as Windows has it with an owned tool window:
-/// above it, minimised and back with it, not in the task bar, with no button but the one that
-/// closes it.
+/// above it, minimised and back with it, not in the task bar, with no button that minimises it.
+/// (Nor one that maximises it, where the window manager heeds that: KWin and Openbox do not.)
 pub(super) fn belong(window: &Window, owner: &Window) {
     const FUNCTIONS_AND_DECORATIONS: u32 = 1 | 2;
     const RESIZE_MOVE_CLOSE: u32 = 2 | 4 | 32;

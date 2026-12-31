@@ -208,12 +208,23 @@ pub fn open_over_panels(ctx: &egui::Context, menu: bool) -> Vec<egui::Rect> {
     if !menu && !dialog && !egui::Popup::is_any_open(ctx) {
         return Vec::new();
     }
+    // What has just opened is not to be seen yet: it is laid out for the first time, at a size and
+    // a place that are guesses.
+    let mut just_opened = false;
     let areas: Vec<_> = ctx.memory(|m| {
         let seen = m.areas().visible_layer_ids().into_iter();
         let over = seen.filter(|l| l.order == egui::Order::Foreground && l.id != notice_id());
-        over.filter_map(|l| Some((l.id, m.area_rect(l.id)?)))
-            .collect()
+        let there = over.filter(|l| {
+            let known = m.areas().visible_last_frame(l);
+            just_opened |= !known;
+            known
+        });
+        let areas = there.filter_map(|l| Some((l.id, m.area_rect(l.id)?)));
+        areas.collect()
     });
+    if just_opened {
+        ctx.request_repaint();
+    }
     let seen = areas.into_iter().filter(|(id, _)| !see_through(ctx, *id));
     seen.map(|(_, area)| area).collect()
 }
@@ -529,7 +540,10 @@ mod tests {
         let corner = egui::pos2(100.0, 50.0);
         let shown = |list: bool, dialog: bool| {
             let mut open = Vec::new();
-            for _ in 0..3 {
+            let mut all = Vec::new();
+            // (Nothing, for two passes.)
+            for pass in 0..6 {
+                let (list, dialog) = (list && pass > 1, dialog && pass > 1);
                 let input = egui::RawInput {
                     screen_rect: Some(screen),
                     ..Default::default()
@@ -550,7 +564,11 @@ mod tests {
                     open = open_over_panels(ctx, false);
                 });
                 output.textures_delta.clear();
+                all.extend(open.iter().copied());
             }
+            // It was laid out before that, at another place: panels it does not touch went behind
+            // the window.
+            assert!(all.iter().all(|area| open.contains(area)), "{all:?}");
             open
         };
         assert_eq!(shown(false, false), []);

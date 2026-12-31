@@ -86,6 +86,8 @@ pub(super) struct NativeDrag {
     pointer: Option<Pointer>,
     /// The left button was down last frame.
     was_down: bool,
+    /// And Command / Ctrl with it.
+    command: bool,
     /// The window under the pointer.
     pub(super) over: Option<Tree>,
     /// Where a release lands, as the window under the pointer worked out.
@@ -117,11 +119,21 @@ impl Dock {
         ctx.data_mut(|d| d.insert_temp(dragging_id(), true));
         ctx.request_repaint();
         let source = drag.source;
-        let (local, down, released, command, escape) = ctx.input_for(source, |i| {
+        let let_go = |event: &egui::Event| match event {
+            egui::Event::PointerButton {
+                button: PointerButton::Primary,
+                pressed: false,
+                modifiers,
+                ..
+            } => Some(modifiers.command),
+            _ => None,
+        };
+        let (local, down, released, let_go, command, escape) = ctx.input_for(source, |i| {
             (
                 i.pointer.latest_pos(),
                 i.pointer.primary_down(),
                 i.pointer.primary_released(),
+                i.events.iter().find_map(let_go),
                 i.modifiers.command,
                 i.key_pressed(Key::Escape),
             )
@@ -145,6 +157,9 @@ impl Dock {
         };
         let released = released || (self.native.was_down && !down);
         self.native.was_down = down;
+        // The key is often let go right after the button, in the same frame.
+        let command = command || (released && let_go.unwrap_or(self.native.command));
+        self.native.command = command;
         if escape && ae::ESC_CANCELS {
             self.cancel_drag();
             self.native.pointer = None;
