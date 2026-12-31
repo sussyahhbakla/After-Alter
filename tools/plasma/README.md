@@ -18,7 +18,7 @@ $P stop
 ## What you must know
 
 - **BAE's native window is black here until `no-hdr`.** With "HDR previews" on (the default) BAE hands KWin half-float pictures without alpha, and KWin without a graphics card draws that one format black. It is this bed's fault and says nothing about real computers. Through XWayland the window is right either way.
-- **The session holds one of the two places of window-slot from `start` to `stop`: always `stop`.** `--no-slot --bare` takes none, for looking at Plasma alone; BAE is refused there.
+- **The session holds one of the two places of window-slot from `start` to `stop`: always `stop`.** When both are taken, `start` waits, for half an hour at most. `--no-slot --bare` takes none, for looking at Plasma alone; BAE is refused there.
 - **Places are pixels of the picture** at every scale: what you read off a `shot` or in `windows` is what `click` and `drag` want.
 - **Scale:** `start --scale` or, while it runs, `plasma.sh scale 1.25`. `kscreen-doctor` changes nothing here, does not complain about it either, and always says 1; the true one is `sh /opt/testbed/windows.py --scale`. System Settings has no page for screens in this image. Use a size that the scale divides evenly (1920x1080 for 1.25, 1.5 and 2). `Xft.dpi` is set by Plasma itself.
 - **BAE draws slowly** (software Vulkan): wait a second or two before a `shot`. After `--fresh` it first asks for a performance level. A project from an `.aep` counts as changed, so closing asks about it. While one BAE is open, a second `run bae` (also `--x11`) hands over to it and ends: close the first one.
@@ -33,7 +33,7 @@ $P stop
 
 ## Seen in passing with bae-release
 
-Natively the title bar and Alt+Tab have the general Wayland icon, not BAE's (its app id is `bae`, the menu entry is `io.github.felixdad.bae`); the task bar has the right one. Through XWayland title bar and task bar are right. Drops from Dolphin: not taken natively, taken through XWayland, blanks and umlauts too. Through XWayland a running BAE does not follow a change of the scale; started at 1.5 it is right and sharp both ways. A 440 Hz tone played in BAE arrives at the loudspeaker, with gaps; the machine was fully loaded, the cause was not looked for. Log-out with unsaved work in BAE was not tried.
+Natively the title bar and Alt+Tab have the general Wayland icon, not BAE's (its app id is `bae`, the menu entry is `io.github.felixdad.bae`); the task bar has the right one. Through XWayland title bar and task bar are right. Natively the window has the size of the free screen but is not maximised; through XWayland it is. Drops from Dolphin: not taken natively, taken through XWayland, blanks and umlauts too. Through XWayland a running BAE does not follow a change of the scale; started at 1.5 it is right and sharp both ways. A 440 Hz tone played in BAE arrives at the loudspeaker, with gaps; the machine was fully loaded, the cause was not looked for. Log-out with unsaved work in BAE was not tried.
 
 ## What differs from the owner's computer
 
