@@ -19,6 +19,7 @@
 mod aex_dialog;
 pub(crate) mod builtin_scripts;
 mod caps_lock;
+#[cfg(any(target_os = "macos", windows))]
 mod cep_cut;
 #[cfg(any(target_os = "macos", windows))]
 mod cep_views;
@@ -76,7 +77,7 @@ mod win_save;
 mod win_stuck;
 mod window_state;
 
-#[cfg(any(target_os = "macos", windows, target_os = "linux"))]
+#[cfg(any(target_os = "macos", windows))]
 pub(crate) use dialogs::in_a_window;
 #[cfg(not(any(target_os = "macos", windows)))]
 use plain_menu as muda;
