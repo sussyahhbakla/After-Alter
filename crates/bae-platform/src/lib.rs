@@ -33,6 +33,8 @@ pub mod disk;
 pub mod links;
 pub mod logging;
 pub mod memory;
+#[cfg(target_os = "linux")]
+pub mod mounts;
 pub mod plain_temp;
 pub mod process;
 pub mod registry;
