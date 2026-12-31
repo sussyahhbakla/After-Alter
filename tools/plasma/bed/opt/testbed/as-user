@@ -9,7 +9,7 @@ if [[ $(id -u) == 0 ]]; then
     DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus "$0" "$@"
 fi
 cd /home/tester || exit 1
-[[ -S /run/user/1000/bus ]] || { echo "nobody is logged in"; exit 1; }
+[[ -S /run/user/1000/bus ]] || { echo "nobody is logged in" >&2; exit 1; }
 app="" x11=""
 while :; do
   case "${1:-}" in

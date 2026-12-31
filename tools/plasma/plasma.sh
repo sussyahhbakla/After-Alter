@@ -136,7 +136,7 @@ start)
   { cat "$here/outer/sway.conf"; echo "output X11-1 mode $size scale $scale"; } >"$short/sway.conf"
   launch outer env -i PATH="$P/outer/usr/bin:/usr/bin:/bin" LANG=C.UTF-8 HOME="$short" XDG_RUNTIME_DIR="$short" DISPLAY="$(cat "$state/display")" \
     LD_LIBRARY_PATH="$P/outer/usr/lib/x86_64-linux-gnu" SWAYSOCK="$short/ipc" WLR_BACKENDS=x11 WLR_RENDERER=pixman \
-    LD_PRELOAD="$P/outer/frame-number.so" \
+    LD_PRELOAD="$P/outer/for-kwin.so" \
     "$P/outer/usr/bin/sway" -c "$short/sway.conf"
   for _ in $(seq 100); do [[ -S "$short/wayland-1" ]] && break; sleep 0.1; done
   [[ -S "$short/wayland-1" ]] || { tail -20 "$state/logs/outer.log"; "$0" stop; die "sway did not start"; }
