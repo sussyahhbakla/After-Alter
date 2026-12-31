@@ -210,8 +210,9 @@ pub fn pack(
 }
 
 /// Cuts movies for packaging with `bae_media`'s trimmers (AVFoundation on
-/// macOS, Media Foundation on Windows): whole keyframe groups copied, or the
-/// exact frames re-encoded (ProRes on macOS, in a QuickTime file).
+/// macOS, Media Foundation on Windows, the `ffmpeg` program on Linux): whole
+/// keyframe groups copied, or the exact frames re-encoded (ProRes on macOS, in
+/// a QuickTime file).
 #[derive(Debug, Default, Clone, Copy)]
 pub struct MediaClipTrimmer;
 
@@ -255,8 +256,10 @@ impl ClipTrimmer for MediaClipTrimmer {
             request.output.set_extension("mov");
         }
         let result = trimmer.trim(&request).map_err(|e| e.to_string())?;
+        // (The trimmer of Linux chooses the file for what it encodes again.)
+        let output = result.files.into_iter().next();
         Ok(Some(TrimmedClip {
-            output: request.output,
+            output: output.unwrap_or(request.output),
             start: result.source_range.start,
             end: result.source_range.end,
             passthrough: result.passthrough,
