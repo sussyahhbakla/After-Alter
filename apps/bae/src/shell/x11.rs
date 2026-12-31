@@ -288,6 +288,60 @@ pub(super) fn maximize(window: &Window) {
     });
 }
 
+/// Moves `window`, with its frame, as the user does it, who drags it by its tab: KWin keeps a
+/// window that a program moves within its screen. Only as far as enough of the title bar can be
+/// seen to take it by, which the task bar may hide. Whether the window manager does so.
+pub(super) fn carry(window: &Window, to: PhysicalPosition<i32>) -> bool {
+    // Its upper left corner is told, and nothing of its size, by the user.
+    const HOW: u32 = 1 | 1 << 8 | 1 << 9 | 2 << 12;
+    let (size, scale) = (window.outer_size(), window.scale_factor());
+    let Some(window) = number(window) else {
+        return false;
+    };
+    let carried = ask(|server| {
+        let atoms = &server.atoms;
+        let known = server.connection.get_property(
+            false,
+            server.root,
+            atoms._NET_SUPPORTED,
+            AtomEnum::ATOM,
+            0,
+            1024,
+        )?;
+        let shown = server.numbers(server.root, atoms._NET_CURRENT_DESKTOP, 0, 1)?;
+        let areas = server.numbers(server.root, atoms._NET_WORKAREA, 0, 4 * 64)?;
+        let (known, shown, areas) = (known.reply()?, shown.reply()?, areas.reply()?);
+        let message = atoms._NET_MOVERESIZE_WINDOW;
+        if !known.value32().into_iter().flatten().any(|m| m == message) {
+            return Ok(false);
+        }
+        // (Four for each virtual desktop.)
+        let areas: Vec<u32> = areas.value32().into_iter().flatten().collect();
+        let shown = first(&shown).unwrap_or_default() as usize;
+        let mut corner = [to.x, to.y];
+        if let Some(area) = areas.as_chunks::<4>().0.get(shown) {
+            corner = within_reach(corner, size.width, scale, *area);
+        }
+        let [x, y] = corner.map(|side| side as u32);
+        server.tell_manager(window, message, [HOW, x, y, 0, 0])?;
+        Ok(true)
+    });
+    carried == Some(true)
+}
+
+/// `corner` of a window `width` wide, or the nearest place for it that has a bit of the title bar
+/// in the `area` (its corner and its size) beside the task bar.
+fn within_reach(corner: [i32; 2], width: u32, scale: f64, area: [u32; 4]) -> [i32; 2] {
+    let [wide, high] = [60.0, 30.0].map(|points: f64| (points * scale) as i64);
+    let [left, top, area_wide, area_high] = area.map(i64::from);
+    let [x, y] = corner.map(i64::from);
+    let nearest = [
+        (x.min(left + area_wide - wide)).max(left + wide - i64::from(width)),
+        y.min(top + area_high - high).max(top),
+    ];
+    nearest.map(|side| side as i32)
+}
+
 /// Has KDE draw the title bar of `window` in the colours of the file `scheme`, without one in the
 /// desktop's own.
 pub(super) fn color_title(window: &Window, scheme: Option<&Path>) {
@@ -402,7 +456,16 @@ impl Server {
         // (As if the user asked: Openbox does not heed the program's own wish.)
         const SOURCE: u32 = 2;
         let data = [SOURCE, other, side.into(), 0, 0];
-        let message = ClientMessageEvent::new(32, window, self.atoms._NET_RESTACK_WINDOW, data);
+        self.tell_manager(window, self.atoms._NET_RESTACK_WINDOW, data)
+    }
+
+    fn tell_manager(
+        &self,
+        window: Number,
+        message: Atom,
+        data: [u32; 5],
+    ) -> Result<(), ReplyError> {
+        let message = ClientMessageEvent::new(32, window, message, data);
         let manager = EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY;
         (self
             .connection
@@ -513,6 +576,26 @@ impl Stream for InTime {
 
 #[cfg(test)]
 mod tests {
+    /// One let go over the task bar could not be taken again.
+    #[test]
+    fn a_window_goes_no_further_than_it_can_be_taken_from() {
+        // A task bar of 44 pixels below.
+        let beside = |at: [i32; 2]| super::within_reach(at, 400, 1.0, [0, 0, 1920, 1036]);
+        for free in [[200, 300], [-300, 0], [1800, 1000]] {
+            assert_eq!(beside(free), free, "over the edge is as well");
+        }
+        assert_eq!(beside([200, 1040]), [200, 1006]);
+        assert_eq!(beside([-390, -20]), [-340, 0]);
+        assert_eq!(beside([1900, 500]), [1860, 500]);
+        // The second screen, at 150 %.
+        let second = super::within_reach([1000, 1079], 400, 1.5, [1920, 0, 1920, 1080]);
+        assert_eq!(second, [1610, 1035]);
+        // Whatever the window manager says.
+        for area in [[0; 4], [u32::MAX; 4]] {
+            super::within_reach([i32::MIN, i32::MAX], u32::MAX, 1.0, area);
+        }
+    }
+
     #[test]
     fn the_icon_comes_in_every_size() {
         let mut icon = super::icon().unwrap();
