@@ -82,6 +82,14 @@ wheel)
   xdotool click --repeat "${4:-1}" --delay 60 "$button"
   ;;
 log) grep -v "^ALSA lib" "$state/said.txt" || true ;;
-stop) end bae; end manager; end screen; rm -f "$state"/{bae,manager,screen,display,number,window} ;;
+stop)
+  if running bae; then
+    # (Asked to end it would keep a copy of what is not saved beside the project, and the next start would
+    # speak of it. Here nobody wants that back.)
+    kill -9 "$(cat "$state/bae")" 2>/dev/null || true
+    rm -f "$state/home/state/"{session-running,unsaved-copies.json}
+  fi
+  end manager; end screen; rm -f "$state"/{bae,manager,screen,display,number,window}
+  ;;
 *) sed -n '2,20p' "$0" | sed 's/^# \{0,1\}//'; exit 2 ;;
 esac
