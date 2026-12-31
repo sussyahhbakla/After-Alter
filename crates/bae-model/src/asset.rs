@@ -185,7 +185,7 @@ impl AssetFile {
     }
 
     pub fn file_name(&self) -> &str {
-        self.original.rsplit('/').next().unwrap_or(&self.original)
+        name_of(&self.original)
     }
 }
 
