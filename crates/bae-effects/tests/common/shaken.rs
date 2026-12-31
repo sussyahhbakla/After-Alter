@@ -1,6 +1,8 @@
 //! A clip of a made-up scene, filmed by a camera that is jolted: what Camera-Shake Deblur is
 //! tried on. The same frame of a camera that was not is known.
 
+#![allow(dead_code)]
+
 use bae_render::IRect;
 
 use super::Pixels;

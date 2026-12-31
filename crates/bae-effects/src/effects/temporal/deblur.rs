@@ -39,7 +39,7 @@ const DRAWN: u32 = 10;
 const STATE: u32 = 11;
 const TILE: [u32; 3] = [8, 8, 1];
 /// Every pass: entry point, what it has, workgroup.
-const PASSES: [(&str, &[u32], [u32; 3]); 18] = [
+const PASSES: [(&str, &[u32], [u32; 3]); 23] = [
     ("measure", &[1, DRAWN], TILE),
     ("gather", &[1, DRAWN], TILE),
     ("decide", &[1, 2, 3, 4, 5, 6, 7, 8, 9, STATE], [1, 1, 1]),
@@ -50,6 +50,11 @@ const PASSES: [(&str, &[u32], [u32; 3]); 18] = [
     ("agree", &[1, 2, DRAWN, STATE], TILE),
     ("sum", &[2, 3, STATE], TILE),
     ("solve", &[STATE], TILE),
+    ("trace", &[1, STATE], TILE),
+    ("stroke", &[STATE], TILE),
+    ("calm", &[1, DRAWN, STATE], TILE),
+    ("nudge", &[1, 2, STATE], TILE),
+    ("settle", &[STATE], TILE),
     ("bring", &[1, DRAWN, STATE], TILE),
     ("lows", &[1, STATE], TILE),
     ("even", &[STATE], TILE),
@@ -319,11 +324,11 @@ impl Grids {
         }
     }
 
-    /// Bytes of `state`: its head, the fields of the smear, and what is known of those of the
-    /// motion of two frames.
+    /// Bytes of `state`: its head, the fields of the smear, and what is known of these and of
+    /// those of the motion from two frames.
     fn state(&self) -> u64 {
         let [x, y] = self.motions.map(u64::from);
-        16 * (66 + 12 * 2 * x * y)
+        16 * (2 + 64 + 2 * (4 * 64 + 12 * x * y))
     }
 }
 
@@ -333,6 +338,8 @@ const REACH: [f32; 2] = [4., 1.];
 const KNOWN: f32 = 2.;
 /// How many of these cells off a vector counts half, from one fit to the next (0: all count).
 const ODD: [f32; 5] = [0., 4., 2., 1., 0.5];
+/// Steps the smear takes to where the frames differ least, and then the motion.
+const CLOSER: usize = 3;
 
 struct Work<'a> {
     target: &'a mut dyn EffectTarget,
@@ -523,9 +530,18 @@ impl<'a> Work<'a> {
             false => self.draw("halve", &[&small], beside(cells))?,
         };
         let gate = self.draw("gate", &[], finer.map(|n| n.div_ceil(8)))?;
+        let motions = [self.track(&small, &gate, 0)?, self.track(&small, &gate, 1)?];
+        for _ in 0..CLOSER {
+            for source in 0..2 {
+                self.u.u32(372, source);
+                let fields = grids.smears.map(|n| 8 * n);
+                self.run("trace", &[&compared], None, fields)?;
+            }
+            self.run("stroke", &[], None, grids.smears)?;
+        }
         let fits = [
-            self.fit(&small, &compared, &gate, 0)?,
-            self.fit(&small, &compared, &gate, 1)?,
+            self.fit(&small, &compared, &motions[0], 0)?,
+            self.fit(&small, &compared, &motions[1], 1)?,
         ];
         let fits = self.draw("soften", &[&fits[0], &fits[1]], cells)?;
         for source in 0..2 {
@@ -544,18 +560,17 @@ impl<'a> Work<'a> {
         Ok(out)
     }
 
-    /// Where the `source`th of the frames that mend lies on this one, and how far it can be
-    /// trusted in each cell.
-    fn fit(
+    /// The motion from this frame to the `source`th of those that mend, as the flow has it: its
+    /// vectors, and the smooth fields that fit them best.
+    fn track(
         &mut self,
         small: &GpuImage,
-        compared: &GpuImage,
         gate: &GpuImage,
         source: u32,
     ) -> Result<GpuImage, RenderError> {
         let Grids {
             steps,
-            cells: [cells, finer],
+            cells: [_, finer],
             motions,
             ..
         } = self.grids;
@@ -586,6 +601,30 @@ impl<'a> Work<'a> {
                 self.run("sum", &[&motion, &sure], None, motions.map(|n| 8 * n))?;
                 self.run("solve", &[], None, motions)?;
             }
+        }
+        Ok(motion)
+    }
+
+    /// Where that frame lies on this one to a part of a cell (`motion` says it roughly), and how
+    /// far it can be trusted in each cell.
+    fn fit(
+        &mut self,
+        small: &GpuImage,
+        compared: &GpuImage,
+        motion: &GpuImage,
+        source: u32,
+    ) -> Result<GpuImage, RenderError> {
+        let Grids {
+            cells: [cells, finer],
+            motions,
+            ..
+        } = self.grids;
+        self.u.u32(372, source);
+        let pair = self.draw("pair", &[small], finer)?;
+        let calm = self.draw("calm", &[&pair], finer)?;
+        for _ in 0..CLOSER {
+            self.run("nudge", &[&calm, motion], None, motions.map(|n| 8 * n))?;
+            self.run("settle", &[], None, motions)?;
         }
         let [w, h] = cells;
         let brought = self.draw_for("bring", compared, [2 * w, h], cells)?;

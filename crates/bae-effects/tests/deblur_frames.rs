@@ -235,18 +235,18 @@ fn every_resolution_and_depth() {
     };
     let full = RenderRequest::full();
     for depth in [BitDepth::Bpc8, BitDepth::Bpc16, BitDepth::Float32] {
-        check(&|_| {}, RenderRequest { depth, ..full }, 2.8);
+        check(&|_| {}, RenderRequest { depth, ..full }, 3.6);
     }
     for (resolution, better) in [
-        (Resolution::Half, 2.8),
-        (Resolution::Third, 2.1),
-        (Resolution::Quarter, 1.5),
+        (Resolution::Half, 3.2),
+        (Resolution::Third, 2.5),
+        (Resolution::Quarter, 1.8),
     ] {
         check(&|_| {}, RenderRequest { resolution, ..full }, better);
     }
-    check(&|shown| shown.scale = 0.6, full, 3.3);
-    check(&|shown| shown.scale = 1.7, full, 3.5);
-    check(&|shown| shown.above = true, full, 2.8);
+    check(&|shown| shown.scale = 0.6, full, 4.6);
+    check(&|shown| shown.scale = 1.7, full, 4.6);
+    check(&|shown| shown.above = true, full, 3.6);
 }
 
 /// A part of the frame is what it is in all of it.

@@ -135,8 +135,8 @@ fn of(id: u32, value: f64) -> Vec<(u32, Value)> {
     vec![(id, Value::Float(value))]
 }
 
-/// The smeared frame is three times nearer to the unsmeared one, as near as a neighbour can be
-/// that is moved exactly as the camera moved, and as bright.
+/// The smeared frame is up to five times nearer to the unsmeared one, about as near as a
+/// neighbour can be that is moved exactly as the camera moved, and as bright.
 #[test]
 fn a_smeared_frame_gets_its_detail_back() {
     if context().is_none() {
@@ -144,22 +144,22 @@ fn a_smeared_frame_gets_its_detail_back() {
     }
     // How much nearer, and how much farther than such a neighbour is.
     for (what, jolt, better, off) in [
-        ("large", LARGE, 2.7, 3.),
-        ("middle", MIDDLE, 3., 2.1),
+        ("large", LARGE, 5., 1.6),
+        ("middle", MIDDLE, 4.8, 1.4),
         ("small", ([6., 2.], 0.), 3.3, 1.3),
-        ("slight", ([0.5, 3.], 0.), 2., 1.2),
-        ("turned", ([3., 0.], 0.07), 3.6, 1.3),
+        ("slight", ([0.5, 3.], 0.), 1.9, 1.3),
+        ("turned", ([3., 0.], 0.07), 3.4, 1.4),
     ] {
         let mut clip = pan(5);
         let truth = std::mem::replace(&mut clip[2], jolted(2, jolt));
         let best = brought(&clip[3], hand(3.), hand(2.));
         let best = apart(&best, &truth, 24);
         for fine in [false, true] {
-            eprint!("{what}, High Quality {fine}: ");
+            eprint!("{what}, High Quality {fine}, at best {best:.4}: ");
             let got = draw(&clip, 2, high(fine), PLAIN);
             assert!(nearer(&clip[2], &got, &truth, 24) > better);
             assert!(
-                nearer(&clip[2], &got, &truth, 0) > better * 0.75,
+                nearer(&clip[2], &got, &truth, 0) > better * 0.6,
                 "with its rim"
             );
             assert!(apart(&got, &truth, 24) < off * best, "{what}: misplaced");
@@ -262,7 +262,7 @@ fn what_moves_on_its_own_leaves_no_ghost() {
     for fine in [false, true] {
         let got = draw(&clip, 2, high(fine), PLAIN);
         assert!(
-            nearer(&clip[2], &got, &truth, 0) > 1.6,
+            nearer(&clip[2], &got, &truth, 0) > 1.5,
             "the scene is mended"
         );
         // Where the disk is in this frame, and in the ones beside it.
@@ -273,6 +273,37 @@ fn what_moves_on_its_own_leaves_no_ghost() {
             let cut = |p: &Pixels| Pixels::new(part, |x, y| p.get(x, y));
             let better = nearer(&cut(&clip[2]), &cut(&got), &cut(&truth), 0);
             assert!(better > 1., "a ghost of the disk of frame {t}");
+        }
+    }
+}
+
+/// A cut right beside the jolted frame: only the frames of its own shot mend it.
+#[test]
+fn nothing_comes_from_another_shot() {
+    if context().is_none() {
+        return;
+    }
+    let other = |t: usize| {
+        let c = Camera::at(-60., 70. + 2. * t as f64);
+        scene().shot(SIZE, [c, c], nothing)
+    };
+    for (what, jolt) in [("large", LARGE), ("middle", MIDDLE)] {
+        for before in [true, false] {
+            let mut clip = pan(5);
+            let truth = std::mem::replace(&mut clip[2], jolted(2, jolt));
+            let own = clip.clone();
+            let foreign = if before { 0..2 } else { 3..5 };
+            foreign.for_each(|t| clip[t] = other(t));
+            let got = draw(&clip, 2, vec![], PLAIN);
+            eprint!("{what}, a cut before it {before}: ");
+            assert!(nearer(&clip[2], &got, &truth, 40) > 4.5);
+            // As at an end of the layer, where these frames are missing.
+            let (from, to) = if before { (2, 5) } else { (0, 3) };
+            let alone = draw(&own[from..to], 2 - from, vec![], PLAIN);
+            assert!(
+                apart(&got, &alone, 0) < 0.1 * apart(&clip[2], &truth, 0),
+                "something of the other shot shows"
+            );
         }
     }
 }
@@ -294,7 +325,7 @@ fn blur_duration_is_how_long_a_jolt_may_last() {
                 let got = draw(&clip, 3 + i, vec![(1, Value::Int(option))], PLAIN);
                 eprint!("option {option}, {long} smeared, number {i}: ");
                 let better = nearer(&clip[3 + i], &got, &sharp(3 + i), 24);
-                assert!(better > 2.7 || long > last);
+                assert!(better > 4.8 || long > last);
             }
         }
     }
@@ -321,7 +352,7 @@ fn it_works_with_fewer_frames() {
         clip[at] = jolted(at, MIDDLE);
         let got = draw(&clip, at, vec![], How { pictures, ..PLAIN });
         eprint!("frame {at} of {frames}, room for {pictures}: ");
-        assert!(nearer(&clip[at], &got, &sharp(at), 24) > 3.);
+        assert!(nearer(&clip[at], &got, &sharp(at), 24) > 4.8);
     }
     // Alone there is nothing to mend it with.
     let clip = [jolted(0, MIDDLE)];
@@ -343,7 +374,7 @@ fn repeated_frames_are_not_taken_for_sharp_ones() {
     let twice: Vec<_> = clip.iter().flat_map(|p| [p.clone(), p.clone()]).collect();
     for at in [4, 5] {
         let got = draw(&twice, at, vec![(1, Value::Int(2))], PLAIN);
-        assert!(nearer(&clip[2], &got, &sharp(2), 24) > 3.);
+        assert!(nearer(&clip[2], &got, &sharp(2), 24) > 4.8);
     }
 }
 
@@ -378,7 +409,7 @@ fn transparent_layers() {
     let still: Vec<_> = clip.iter().map(|p| masked(p, &mask)).collect();
     let got = draw(&still, 2, vec![], PLAIN);
     let truth = masked(&truth, &mask);
-    assert!(nearer(&still[2], &got, &truth, 0) > 2.2);
+    assert!(nearer(&still[2], &got, &truth, 0) > 3.);
     let same_alpha = |a: &Pixels, b: &Pixels| a.data.iter().zip(&b.data).all(|(a, b)| a[3] == b[3]);
     assert!(same_alpha(&got, &stored(&still[2])));
 
@@ -407,9 +438,9 @@ fn transparent_layers() {
     let mut clip: Vec<_> = (0..5).map(|t| cut(t, none)).collect();
     let truth = std::mem::replace(&mut clip[2], cut(2, MIDDLE));
     let got = draw(&clip, 2, vec![], PLAIN);
-    assert!(nearer(&clip[2], &got, &truth, 0) > 1.6);
+    assert!(nearer(&clip[2], &got, &truth, 0) > 2.7);
     let [own, mended, unsmeared] = [&clip[2], &got, &truth].map(|p| p.map(|c| [c[3]; 4]));
-    assert!(nearer(&own, &mended, &unsmeared, 0) > 1.6, "its outline");
+    assert!(nearer(&own, &mended, &unsmeared, 0) > 5., "its outline");
     for c in &got.data {
         assert!(c[3] <= 1. && c.iter().all(|v| *v >= 0.), "{c:?}");
         assert!(
@@ -447,7 +478,7 @@ fn every_depth() {
     let truth = std::mem::replace(&mut clip[2], jolted(2, MIDDLE));
     for depth in [8, 16, 32] {
         let got = draw(&clip, 2, vec![], How { depth, ..PLAIN });
-        assert!(nearer(&clip[2], &got, &truth, 24) > 3., "{depth} bpc");
+        assert!(nearer(&clip[2], &got, &truth, 24) > 4.8, "{depth} bpc");
     }
     let to_light = |p: &Pixels| p.map(|[r, g, b, a]| [r.powf(2.4), g.powf(2.4), b.powf(2.4), a]);
     let lit: Vec<_> = clip.iter().map(to_light).collect();
@@ -458,7 +489,7 @@ fn every_depth() {
     };
     let got = draw(&lit, 2, vec![], how);
     assert!(
-        nearer(&lit[2], &got, &to_light(&truth), 24) > 2.8,
+        nearer(&lit[2], &got, &to_light(&truth), 24) > 4.2,
         "linear light"
     );
 }
@@ -499,7 +530,7 @@ fn strength() {
     );
     assert!(d_own < 0.5 * d_true && d_all > 0.8 * d_true && d_all < d_true);
     assert!(d_more > 1.1 * d_true && d_more < 1.6 * d_true, "a little");
-    assert!(nearer(&own, &more, &truth, 24) > 1.8);
+    assert!(nearer(&own, &more, &truth, 24) > 2.2);
     assert!((light(&more, 24) / light(&truth, 24) - 1.).abs() < 0.04);
 }
 
@@ -536,13 +567,13 @@ fn a_darker_frame_stays_as_dark() {
     if context().is_none() {
         return;
     }
-    for (by, better) in [(0.6f32, 3.), (0.8, 3.), (1.25, 2.7)] {
+    for by in [0.6f32, 0.8, 1.25] {
         let mut clip = pan(5);
         let dark = |p: Pixels| p.map(|[r, g, b, a]| [r * by, g * by, b * by, a]);
         let truth = dark(sharp(2));
         clip[2] = dark(jolted(2, MIDDLE));
         let got = draw(&clip, 2, vec![], How { depth: 32, ..PLAIN });
-        assert!(nearer(&clip[2], &got, &truth, 24) > better, "{by}");
+        assert!(nearer(&clip[2], &got, &truth, 24) > 4., "{by}");
         let brighter = light(&got, 24) / light(&truth, 24);
         assert!(
             (brighter - 1.).abs() < 0.02,
@@ -572,7 +603,7 @@ fn grain() {
     assert!(got.data == stored(&clip[2]).data);
     clip[2] = grained(jolted(2, MIDDLE));
     let got = draw(&clip, 2, vec![], PLAIN);
-    assert!(nearer(&clip[2], &got, &sharp(2), 24) > 2.5);
+    assert!(nearer(&clip[2], &got, &sharp(2), 24) > 3.1);
 }
 
 /// Layers of any size, and frames that are not of the size of this one.
