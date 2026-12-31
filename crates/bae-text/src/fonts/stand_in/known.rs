@@ -46,6 +46,8 @@ const FONTS: &[Row] = &[
     // Windows, the Mac, Office.
     ("arial|liberationsans|arimo|albany", Sans, "Liberation Sans, Arimo, Albany, Albany AMT", "Nimbus Sans, TeX Gyre Heros, FreeSans", [566, 585, 716]),
     ("arialblack|arialblk", Sans, "", "Archivo Black", [669, 0, 716]),
+    // (This one has Chinese, Japanese and Korean, too.)
+    ("arialunicode|arialunicodems", Sans, "", "Liberation Sans, Arimo, Nimbus Sans, TeX Gyre Heros, Noto Sans CJK SC", [566, 0, 716]),
     ("arialnarrow|liberationsansnarrow", Sans, "Liberation Sans Narrow, Nimbus Sans Narrow, TeX Gyre Heros Cn", "Liberation Sans, Arimo, Nimbus Sans, TeX Gyre Heros", [464, 480, 716]),
     ("arialrounded", Sans, "", "Varela Round, Nunito, Fredoka, Quicksand", [0, 0, 0]),
     ("helvetica|nimbussans|texgyreheros", Sans, "Nimbus Sans, TeX Gyre Heros, Nimbus Sans L, Liberation Sans, Arimo", "FreeSans", [566, 585, 718]),

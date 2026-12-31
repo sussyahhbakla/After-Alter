@@ -1,16 +1,23 @@
-"""Generates bitmaps.ttf, outlines.ttf and colors.ttf: tiny original glyphs for the tests of fonts that
-carry bitmaps (`python3 generate_bitmaps.py`, needs fontTools).
+"""Generates bitmaps.ttf, outlines.ttf, colors.ttf and emoji.ttf: tiny original glyphs for the tests of
+fonts that carry bitmaps (`python3 generate_bitmaps.py`, needs fontTools).
 
 bitmaps.ttf has black and white bitmaps at 12 and 16 pixels, as fonts for Chinese, Japanese and Korean
 have them for small text: byte-aligned at 12, bit-aligned at 16. "A" and "B" have outlines as well, "C"
 has bitmaps only, "D" an outline only. outlines.ttf is the same without the bitmaps. In colors.ttf "A" is
-a picture in two colours (COLR), "B" an outline."""
+a picture in two colours (COLR), "B" an outline.
+
+emoji.ttf has pictures and no outlines at all, as the emoji font of a Linux (CBDT): 20 by 16 pixels for
+an em of 16, from 1 pixel right of the origin and 14 above the line to 2 below it. The smiley is red, yellow,
+blue and green, from its left upper quarter to its right lower one, with two transparent pixels around;
+the heart is half transparent; a digit 1 in a keycap is grey. The digit alone is empty."""
+import struct
+import zlib
 from pathlib import Path
 
 from fontTools.fontBuilder import FontBuilder
 from fontTools.pens.ttGlyphPen import TTGlyphPen
 from fontTools.ttLib import newTable
-from fontTools.ttLib.tables import E_B_D_T_, E_B_L_C_
+from fontTools.ttLib.tables import C_B_D_T_, E_B_D_T_, E_B_L_C_
 from fontTools.ttLib.tables.BitmapGlyphMetrics import SmallGlyphMetrics
 
 SHAPES = {
@@ -47,6 +54,22 @@ def font(name, only=None):
     return builder
 
 
+def strike_of(ppem, depth, ascender, width):
+    """Bitmaps for one size, without the glyphs."""
+    strike = E_B_L_C_.Strike()
+    table = strike.bitmapSizeTable
+    table.colorRef = 0
+    table.ppemX = table.ppemY = ppem
+    table.bitDepth, table.flags = depth, 1
+    table.hori, table.vert = E_B_L_C_.SbitLineMetrics(), E_B_L_C_.SbitLineMetrics()
+    for line in (table.hori, table.vert):
+        line.ascender, line.descender, line.widthMax = ascender, 0, width
+        line.caretSlopeNumerator, line.caretSlopeDenominator, line.caretOffset = 1, 0, 0
+        line.minOriginSB = line.minAdvanceSB = line.maxBeforeBL = line.minAfterBL = 0
+        line.pad1 = line.pad2 = 0
+    return strike
+
+
 def bitmaps(font, sizes):
     """Black squares with a white middle, one for each of the letters A, B and C."""
     data, index = newTable("EBDT"), newTable("EBLC")
@@ -73,17 +96,7 @@ def bitmaps(font, sizes):
                                     for at in range(0, len(bits), 8))
             glyphs[letter] = glyph
         data.strikeData.append(glyphs)
-        strike = E_B_L_C_.Strike()
-        table = strike.bitmapSizeTable
-        table.colorRef = 0
-        table.ppemX = table.ppemY = ppem
-        table.bitDepth, table.flags = 1, 1
-        table.hori, table.vert = E_B_L_C_.SbitLineMetrics(), E_B_L_C_.SbitLineMetrics()
-        for line in (table.hori, table.vert):
-            line.ascender, line.descender, line.widthMax = side, 0, ppem
-            line.caretSlopeNumerator, line.caretSlopeDenominator, line.caretOffset = 1, 0, 0
-            line.minOriginSB = line.minAdvanceSB = line.maxBeforeBL = line.minAfterBL = 0
-            line.pad1 = line.pad2 = 0
+        strike = strike_of(ppem, 1, side, ppem)
         part = E_B_L_C_.eblc_sub_table_classes[1](b"", font)
         del part.data
         part.names, part.imageFormat, part.indexFormat = letters, image_format, 1
@@ -91,6 +104,66 @@ def bitmaps(font, sizes):
         strike.indexSubTables = [part]
         index.strikes.append(strike)
     font["EBDT"], font["EBLC"] = data, index
+
+
+def png(width, height, kind, rows, *parts):
+    """A PNG of 8 bits, whose colours are of that kind; `parts`: what goes before the pixels."""
+    def part(name, data):
+        return struct.pack(">I", len(data)) + name + data + struct.pack(">I", zlib.crc32(name + data))
+    pixels = zlib.compress(b"".join(b"\0" + bytes(row) for row in rows), 9)
+    return b"\x89PNG\r\n\x1a\n" + part(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, kind, 0, 0, 0)) + b"".join(
+        part(name, bytes(data)) for name, data in parts) + part(b"IDAT", pixels) + part(b"IEND", b"")
+
+
+def emoji():
+    width, height, ppem = 20, 16, 16
+    smile = [[0 if min(x, width - 1 - x, y, height - 1 - y) < 2 else 1 + (x >= width // 2) + 2 * (y >= height // 2)
+              for x in range(width)] for y in range(height)]
+    colors = [0, 0, 0, 255, 0, 0, 255, 255, 0, 0, 0, 255, 0, 255, 0]
+    images = {
+        "smile": png(width, height, 3, smile, (b"PLTE", colors), (b"tRNS", [0])),
+        "heart": png(width, height, 6, [[200, 0, 100, 128] * width] * height),
+        "keycap": png(width, height, 0, [[128] * width] * height),
+    }
+    builder = FontBuilder(1000, isTTF=True)
+    glyphs = [".notdef", "one", "uni20E3", *images]
+    builder.setupGlyphOrder(glyphs)
+    builder.setupCharacterMap({ord("1"): "one", 0x20E3: "uni20E3", 0x1F600: "smile", 0x2764: "heart"})
+    builder.setupGlyf({glyph: TTGlyphPen(None).glyph() for glyph in glyphs})
+    builder.setupHorizontalMetrics({g: (1250, 0) for g in glyphs})
+    builder.setupHorizontalHeader(ascent=950, descent=-250)
+    name = "BAEFixtureEmoji"
+    builder.setupNameTable(dict(familyName=name, styleName="Regular", psName=name, fullName=name,
+                                uniqueFontIdentifier=name))
+    builder.setupOS2(sTypoAscender=950, sTypoDescender=-250, usWinAscent=950, usWinDescent=250)
+    builder.setupPost()
+    builder.addOpenTypeFeatures("feature ccmp { sub one uni20E3 by keycap; } ccmp;")
+    font = builder.font
+    font["head"].created = font["head"].modified = 3840000000
+    font.recalcTimestamp = False
+    data, index = newTable("CBDT"), newTable("CBLC")
+    data.version = index.version = 3.0
+    pictures = {}
+    for glyph, image in images.items():
+        picture = C_B_D_T_.cbdt_bitmap_format_17(b"", font)
+        del picture.data
+        picture.metrics = SmallGlyphMetrics()
+        picture.metrics.height, picture.metrics.width = height, width
+        picture.metrics.BearingX, picture.metrics.BearingY, picture.metrics.Advance = 1, 14, width
+        picture.imageData = image
+        pictures[glyph] = picture
+    data.strikeData = [pictures]
+    strike = strike_of(ppem, 32, height, width)
+    part = E_B_L_C_.eblc_sub_table_classes[1](b"", font)
+    del part.data
+    part.names, part.imageFormat, part.indexFormat = list(images), 17, 1
+    part.firstGlyphIndex, part.lastGlyphIndex = font.getGlyphID("smile"), font.getGlyphID("keycap")
+    strike.indexSubTables = [part]
+    index.strikes = [strike]
+    font["CBDT"], font["CBLC"] = data, index
+    for outlines in ("glyf", "loca"):
+        del font[outlines]
+    return builder
 
 
 if __name__ == "__main__":
@@ -103,3 +176,4 @@ if __name__ == "__main__":
     builder.setupCPAL([[(1.0, 0.0, 0.0, 1.0), (0.0, 0.0, 1.0, 1.0)]])
     builder.setupCOLR({"A": [("B", 0), ("D", 1)]})
     builder.save(here.with_name("colors.ttf"))
+    emoji().save(here.with_name("emoji.ttf"))

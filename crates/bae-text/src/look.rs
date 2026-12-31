@@ -139,13 +139,18 @@ fn judge(run: &GlyphRun, glyph: u32) -> Look {
     }
 }
 
-/// Whether the renderer can draw it: with colours, as a picture has. (It takes no grey PNG.)
+/// Whether it can be drawn: with colours, as a picture has. (Vello takes no grey PNG, on Linux
+/// [`crate::picture`] does.)
 fn is_picture(bitmap: &BitmapGlyph<'_>) -> bool {
-    /// Where a PNG says of which kind its colours are, and the kinds: RGB, a palette, RGBA.
+    /// Where a PNG says of which kind its colours are, and the kinds: RGB, a palette, RGBA; grey.
     const KIND: usize = 25;
     match &bitmap.data {
         BitmapData::Bgra(_) => true,
-        BitmapData::Png(png) => matches!(png.get(KIND), Some(2 | 3 | 6)),
+        BitmapData::Png(png) => match png.get(KIND) {
+            Some(2 | 3 | 6) => true,
+            Some(0 | 4) => crate::picture::HERE,
+            _ => false,
+        },
         BitmapData::Mask(_) => false,
     }
 }
