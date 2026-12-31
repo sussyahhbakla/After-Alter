@@ -10,6 +10,7 @@ import glob
 import json
 import os
 import pathlib
+import resource
 import shutil
 import signal
 import subprocess
@@ -21,6 +22,8 @@ import urllib.request
 bae, project, out, only = sys.argv[1], pathlib.Path(sys.argv[2]), pathlib.Path(sys.argv[3]), sys.argv[4:]
 shutil.rmtree(out, ignore_errors=True)
 out.mkdir(parents=True)
+# (Nobody wants the memory of the ones that crash in a file.)
+resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
 failed = 0
 
 
@@ -272,7 +275,22 @@ def crash(desk):
     step("it is told as one", "last-crash.txt" in desk.left(), desk.left())
 
 
-for part in (nothing_unsaved, unsaved, no_screen, hangs, dialog, early, stopped, twice, crash):
+def library(desk):
+    # (What a graphics driver does that touches memory it must not. None of the program's code runs then.)
+    program = desk.start(desk.film)
+    desk.works("Not Saved")
+    program.send_signal(signal.SIGSEGV)
+    ends("a crash in a library", program, [-signal.SIGSEGV], 10)
+    step("there is a copy", len(desk.copies()) == 1, desk.copies())
+    step("it is told as a crash", "last-crash.txt" in desk.left(), desk.left())
+    program = desk.run(desk.film)
+    until(lambda: "window system:" in (desk.folder / "said-2.txt").read_text())
+    program.send_signal(signal.SIGSEGV)
+    ends("one while it starts", program, [-signal.SIGSEGV], 10)
+    step("a box says so", "stopped while it was starting" in desk.boxes() and "SIGSEGV" in desk.boxes(), desk.boxes())
+
+
+for part in (nothing_unsaved, unsaved, no_screen, hangs, dialog, early, stopped, twice, crash, library):
     if only and not any(part.__name__.startswith(name) for name in only):
         continue
     print(f"-- {part.__name__}", flush=True)

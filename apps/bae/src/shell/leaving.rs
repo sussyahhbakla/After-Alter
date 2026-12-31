@@ -132,7 +132,7 @@ pub(super) fn wait_put_away() {
 }
 
 /// Without the thread that stands still.
-fn end_all_the_same() -> ! {
+pub(super) fn end_all_the_same() -> ! {
     if let Some(rest) = rest() {
         // (That may stand still, too.)
         let (done, is_done) = std::sync::mpsc::channel::<()>();

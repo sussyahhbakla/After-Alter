@@ -551,6 +551,7 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     #[cfg(target_os = "linux")]
     if global.smoke_test.is_none() {
         no_start_linux::begins();
+        ends_linux::watch_libraries();
         // (For what is said before the window comes.)
         crate::i18n::apply_setting(prefs.current().str(bae_prefs::keys::LANGUAGE));
     }
