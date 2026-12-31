@@ -229,6 +229,9 @@ impl<S: tracing::Subscriber> tracing_subscriber::Layer<S> for WarnOnce {
         event: &tracing::Event<'_>,
         _: tracing_subscriber::layer::Context<'_, S>,
     ) -> bool {
+        if GIVEN_UP.load(Ordering::Relaxed) {
+            return false;
+        }
         if *event.metadata().level() != tracing::Level::WARN {
             return true;
         }
@@ -273,9 +276,35 @@ pub fn current_log_file() -> Option<PathBuf> {
         .and_then(|sink| sink.lock().as_ref().map(|s| s.current_path()))
 }
 
+/// Nobody waits for the log any more ([`last_lines`]).
+static GIVEN_UP: AtomicBool = AtomicBool::new(false);
+
+/// For a process that is being ended while another of its threads may stand still, or have crashed,
+/// in the middle of a line: a terminal that was stopped with Ctrl+S never takes the rest of it.
+/// `writes` is done on a thread of its own. If that does not come back soon, nothing is logged any
+/// more, and nobody waits for the log.
+pub fn last_lines(writes: impl FnOnce() + Send + 'static) {
+    const WITHIN: Duration = Duration::from_secs(1);
+    if GIVEN_UP.load(Ordering::Acquire) {
+        return;
+    }
+    let (done, is_done) = mpsc::channel();
+    let thread = std::thread::Builder::new().name("bae-last-lines".into());
+    let writes = thread.spawn(move || {
+        writes();
+        let _ = done.send(());
+    });
+    if writes.is_ok() && is_done.recv_timeout(WITHIN).is_err() {
+        GIVEN_UP.store(true, Ordering::Release);
+    }
+}
+
 /// Blocks (up to one second) until all queued log lines are written to disk.
 /// Safe to call from a panic hook.
 pub fn flush() {
+    if GIVEN_UP.load(Ordering::Acquire) {
+        return;
+    }
     let sender = SINK
         .get()
         .and_then(|sink| sink.lock().as_ref().map(|s| s.sender.clone()));
@@ -728,5 +757,70 @@ mod tests {
         sender.send(Message::Shutdown).unwrap();
         let mut state = sink.state;
         state.thread.take().unwrap().join().unwrap();
+    }
+
+    /// What the next test starts, in a process of its own.
+    #[test]
+    #[cfg(target_os = "linux")]
+    #[ignore = "nobody reads what it says"]
+    fn is_ended_while_a_thread_has_the_log() {
+        let reports = std::env::var_os("BAE_TEST_REPORTS").expect("set by the next test");
+        crate::crash::install(crate::crash::CrashConfig::new(reports.into()));
+        let _log = init(&LogOptions::default()).unwrap();
+        static LINES: AtomicU64 = AtomicU64::new(0);
+        std::thread::spawn(|| {
+            loop {
+                tracing::info!("a line");
+                LINES.fetch_add(1, Ordering::Relaxed);
+            }
+        });
+        // Until one of them does not come back.
+        let mut before = 0;
+        loop {
+            std::thread::sleep(Duration::from_millis(300));
+            let now = LINES.load(Ordering::Relaxed);
+            if now == before && now > 0 {
+                break;
+            }
+            before = now;
+        }
+        crate::crash::report_closed("it is ended");
+        tracing::error!("one more line");
+        // SAFETY: nothing but the end of the process.
+        unsafe { libc::_exit(3) };
+    }
+
+    /// As in a terminal that was stopped with Ctrl+S.
+    #[test]
+    #[cfg(target_os = "linux")]
+    fn an_end_does_not_wait_for_a_log_that_nobody_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut program = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--ignored", "--nocapture", "--exact"])
+            .arg("logging::tests::is_ended_while_a_thread_has_the_log")
+            .env("BAE_TEST_REPORTS", dir.path())
+            .env(LOG_ENV, "info")
+            .stdout(std::process::Stdio::null())
+            .stderr(std::process::Stdio::piped())
+            .spawn()
+            .unwrap();
+        let mut left = Duration::from_secs(30);
+        let ended = loop {
+            if let Some(ended) = program.try_wait().unwrap() {
+                break ended.code();
+            }
+            if left.is_zero() {
+                program.kill().unwrap();
+                program.wait().unwrap();
+                break None;
+            }
+            let pause = Duration::from_millis(50);
+            std::thread::sleep(pause);
+            left = left.saturating_sub(pause);
+        };
+        assert_eq!(ended, Some(3), "it waited for the log");
+        let report = crate::crash::take_previous_crash(dir.path()).expect("a report");
+        let report = fs::read_to_string(report).unwrap();
+        assert!(report.contains("\nmessage:\nit is ended\n"), "{report}");
     }
 }
