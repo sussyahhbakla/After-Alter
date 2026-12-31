@@ -822,6 +822,7 @@ impl FontSystem {
 
     /// The emoji in `doc` that BAE has to say the font of.
     #[cfg(not(target_os = "linux"))]
+    #[allow(clippy::needless_pass_by_ref_mut)]
     pub(crate) fn emoji_of(
         &mut self,
         _doc: &bae_model::TextDocument,
@@ -832,6 +833,7 @@ impl FontSystem {
     /// The system's sans serif, for what a font lacks. On Linux the system lists every font there is
     /// under that name: one with some emoji in black and white and a Japanese one come before those
     /// for emoji and for Chinese. There it is the first alone.
+    #[cfg_attr(not(target_os = "linux"), allow(clippy::needless_pass_by_ref_mut))]
     pub(crate) fn sans_serif(&mut self) -> FontFamilyName<'static> {
         #[cfg(target_os = "linux")]
         if let Some(family) = self.first_of(fontique::GenericFamily::SansSerif) {

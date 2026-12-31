@@ -25,7 +25,7 @@ use egui::ViewportId;
 use winit::event_loop::{ActiveEventLoop, EventLoop};
 use winit::raw_window_handle::{HasDisplayHandle as _, RawDisplayHandle};
 
-use super::{Proxy, Shell, UserEvent, dialogs, leaving, no_start_linux};
+use super::{Proxy, Shell, UserEvent, dialogs, leaving, no_start_linux, only_one_linux};
 use crate::document::ProjectState;
 use crate::emergency;
 
@@ -234,6 +234,8 @@ pub(super) fn watch_libraries() {
         }
         no_start_linux::library_crashes();
         crash::report_fault(&fault);
+        // (The system writes away what BAE had in memory now, and that may be a long preview.)
+        only_one_linux::makes_room();
     });
     if let Err(error) = listens {
         tracing::warn!("a crash in a library takes what is not saved with it: {error}");

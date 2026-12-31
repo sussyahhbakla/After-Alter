@@ -452,7 +452,7 @@ mod tests {
     fn a_report_says_what_is_known() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path();
-        let said = known(path).text();
+        let said = known(path).text().replace('\\', "/");
         for part in [
             bae_platform::VERSION,
             "Test Card (Vulkan, test 1.0)",

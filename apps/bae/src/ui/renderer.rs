@@ -1100,6 +1100,51 @@ mod tests {
         assert_eq!(gpu.uncaptured_error_count(), 0);
     }
 
+    /// A panel gives its picture away in its own pass, which comes after this. In a package that
+    /// ended the program when the graphics card was lost.
+    #[test]
+    fn a_picture_of_the_device_before_is_not_shown() {
+        let context = || {
+            let desc = bae_gpu::GpuContextDescriptor {
+                validation: false,
+                ..bae_gpu::GpuContextDescriptor::default().with_env()
+            };
+            GpuContext::new_headless(desc)
+        };
+        let (Ok(before), Ok(now)) = (context(), context()) else {
+            return;
+        };
+        let texture = |gpu: &GpuContext| {
+            gpu.device().create_texture(&wgpu::TextureDescriptor {
+                label: Some("test"),
+                size: wgpu::Extent3d::default(),
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: wgpu::TextureFormat::Rgba8Unorm,
+                usage: wgpu::TextureUsages::TEXTURE_BINDING,
+                view_formats: &[],
+            })
+        };
+        let registry = ViewportTextureRegistry::new();
+        let id = registry.create("viewer");
+        let show = |gpu| registry.publish(id, &texture(gpu), wgpu::FilterMode::Linear);
+        let mut renderer = UiRenderer::new(&now, wgpu::TextureFormat::Bgra8Unorm);
+        let mut shown = || {
+            renderer.sync_viewports(&now, &registry);
+            registry.display_handle(id).is_some()
+        };
+        show(&before).unwrap();
+        assert!(!shown());
+        show(&now).unwrap();
+        assert!(shown());
+        registry.take_out_all();
+        assert!(!shown());
+        show(&now).unwrap();
+        assert!(shown());
+        assert_eq!(now.uncaptured_error_count(), 0);
+    }
+
     /// HDR output drawing windows of two sizes in turn (the main window and
     /// a floating panel window): one UI texture each, kept, not made again
     /// every frame; still grey in both.

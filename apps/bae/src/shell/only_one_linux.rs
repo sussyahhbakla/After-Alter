@@ -5,21 +5,32 @@
 //! too; or it ends, and still writes a project. A moment later it can be reached, or this start is
 //! the one. If it hangs the user has to hear of it.
 
+use std::fs::File;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
-use std::sync::mpsc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock, mpsc};
 use std::time::{Duration, Instant};
 
 use bae_platform::SingleInstance;
 use bae_platform::single_instance::{ANSWERS_WITHIN, SingleInstanceError, forward};
-use winit::event_loop::EventLoopProxy;
 
 use super::ends_linux::OpenDialog;
 use super::{INSTANCE, UserEvent, no_start_linux};
 
 /// How long one takes that begins, or that ends.
 const TAKES: Duration = Duration::from_secs(15);
+
+/// What says that this BAE is the one.
+static LOCK: OnceLock<File> = OnceLock::new();
+
+/// All is saved, and this process only has to end: from now on another start is the one.
+pub(super) fn makes_room() {
+    if let Some(lock) = LOCK.get() {
+        let _ = lock.unlock();
+    }
+}
 
 /// `Ok`: this start is the one (`None`: nobody can tell). `Err`: another one has the `files`, or
 /// the user knows why not.
@@ -30,7 +41,12 @@ pub(super) fn begins(state: &Path, files: &[PathBuf]) -> Result<Option<SingleIns
     let until = Instant::now() + TAKES;
     loop {
         let process = match SingleInstance::acquire(state, INSTANCE) {
-            Ok(this) => return Ok(Some(this)),
+            Ok(this) => {
+                if let Ok(lock) = this.lock() {
+                    let _ = LOCK.set(lock);
+                }
+                return Ok(Some(this));
+            }
             Err(SingleInstanceError::AlreadyRunning { pid }) => pid,
             Err(error) => {
                 tracing::warn!("single-instance check skipped: {error}");
@@ -56,21 +72,78 @@ pub(super) fn begins(state: &Path, files: &[PathBuf]) -> Result<Option<SingleIns
     }
 }
 
-/// Whether the window took the files that were sent to it just now. Another start waits for that.
-pub(super) fn window_answers(window: &EventLoopProxy<UserEvent>) -> bool {
-    // (It answers once the dialog is closed, and the user has that before them.)
-    if OpenDialog::is_there() {
-        return true;
+/// Files of another start, which waits to hear that the window has them.
+pub(super) struct Offer {
+    files: Vec<PathBuf>,
+    stands: Arc<AtomicBool>,
+    taken: mpsc::Sender<()>,
+}
+
+impl Offer {
+    /// `None`: too late. The other start sends them again, or has told the user that BAE does not
+    /// answer: they are not opened twice, nor when nobody expects it any more.
+    pub(super) fn take(self) -> Option<Vec<PathBuf>> {
+        let stands = self.stands.swap(false, Ordering::AcqRel);
+        // (If it still waits.)
+        let _ = self.taken.send(());
+        stands.then_some(self.files)
     }
-    let (answer, answers) = mpsc::channel();
-    // (Where its loop is over nobody has the other end any more.)
-    let _ = window.send_event(UserEvent::Answer(answer));
-    answers.recv_timeout(ANSWERS_WITHIN).is_ok()
+}
+
+/// Whether the window takes `files`, which `sends` brings to it.
+pub(super) fn window_takes(files: Vec<PathBuf>, sends: impl Fn(UserEvent) -> bool) -> bool {
+    // (It takes them once the dialog is closed, and the user has that before them.)
+    if OpenDialog::is_there() {
+        return sends(UserEvent::OpenFiles(files));
+    }
+    takes_within(ANSWERS_WITHIN, files, |offer| {
+        sends(UserEvent::Offered(offer))
+    })
+}
+
+fn takes_within(time: Duration, files: Vec<PathBuf>, sends: impl Fn(Offer) -> bool) -> bool {
+    let (taken, is_taken) = mpsc::channel();
+    let stands = Arc::new(AtomicBool::new(true));
+    let offer = Offer {
+        files,
+        stands: stands.clone(),
+        taken,
+    };
+    // (Where the window's loop is over nobody has the other end any more.)
+    sends(offer) && (is_taken.recv_timeout(time).is_ok() || !stands.swap(false, Ordering::AcqRel))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A script may keep the window busy for longer than another start waits.
+    #[test]
+    fn files_are_opened_once_or_not_at_all() {
+        let film = vec![PathBuf::from("/a/Film.bae")];
+        let window = |busy: u64| {
+            let (sent, offers) = mpsc::channel::<Offer>();
+            let opens = std::thread::spawn(move || {
+                let offer = offers.recv().unwrap();
+                std::thread::sleep(Duration::from_millis(busy));
+                offer.take()
+            });
+            let took = takes_within(Duration::from_millis(500), film.clone(), |offer| {
+                sent.send(offer).is_ok()
+            });
+            (took, opens.join().unwrap())
+        };
+        assert_eq!(window(0), (true, Some(film.clone())));
+        assert_eq!(window(1500), (false, None));
+        // Its loop is over.
+        assert!(!takes_within(Duration::from_secs(60), film.clone(), |_| {
+            false
+        }));
+        assert!(!takes_within(Duration::from_secs(60), film, |offer| {
+            drop(offer);
+            true
+        }));
+    }
 
     #[test]
     fn a_second_start_waits_for_one_that_begins_or_ends() {

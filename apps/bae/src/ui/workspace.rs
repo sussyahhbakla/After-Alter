@@ -546,6 +546,11 @@ impl PendingAlert {
 }
 
 impl Workspace {
+    /// Whether the window filled the screen before the preview that does it now.
+    pub fn fullscreen_before_preview(&self) -> Option<bool> {
+        self.fullscreen_before_preview
+    }
+
     fn import_error(path: &std::path::Path, reason: &str) -> String {
         if crate::files::is_ae_project(path) {
             crate::files::open_error(path, &anyhow::anyhow!("{reason}"))

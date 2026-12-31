@@ -1277,6 +1277,8 @@ pub fn revert(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> FileOutcome 
             FileOutcome::Replaced
         }
         Err(error) => {
+            // (They are still there.)
+            doc.give_up_changes(false);
             dialogs.error(&open_error(&path, &error));
             FileOutcome::Failed
         }
@@ -1971,6 +1973,29 @@ mod tests {
             doc.location(),
             Some(dir.path().join("Film 3.bae").as_path())
         );
+    }
+
+    /// Changes given up go with the project. Where it stays after all, because the other one cannot be
+    /// opened, they are as worth keeping as before.
+    #[test]
+    fn changes_are_given_up_only_with_the_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut doc = Document::new(None);
+        let mut d = Script::default();
+        edit(&mut doc, "/Comp1");
+        d.save.push_back(Some(dir.path().join("Film")));
+        assert_eq!(cmd(&mut doc, &mut d, ids::SAVE), FileOutcome::Saved);
+        edit(&mut doc, "/Comp2");
+        d.answers.push_back(UnsavedChoice::DontSave);
+        assert!(confirm_discard(&mut doc, &mut d));
+        assert!(doc.gives_up_changes());
+        edit(&mut doc, "/Comp3");
+        assert!(!doc.gives_up_changes());
+
+        std::fs::remove_file(dir.path().join("Film.bae")).unwrap();
+        d.revert.push_back(true);
+        assert_eq!(cmd(&mut doc, &mut d, ids::REVERT), FileOutcome::Failed);
+        assert!(has(&doc, "/Comp3") && doc.is_dirty() && !doc.gives_up_changes());
     }
 
     /// Save a Copy writes the project elsewhere; the open one keeps its
