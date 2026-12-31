@@ -1,4 +1,5 @@
-//! Fonts made for a test, under any name: every character of ASCII is a box, and all are as wide.
+//! Fonts made for a test, under any name: every character of ASCII is a box, and all are as wide unless
+//! it is said otherwise.
 
 /// What a font says of itself.
 #[derive(Clone, Copy, Default)]
@@ -11,8 +12,12 @@ pub struct Made<'a> {
     pub size: [u16; 2],
     /// Other characters it has: the same boxes.
     pub signs: &'a str,
+    /// Characters of ASCII that are half as wide.
+    pub narrow: &'a str,
     /// How much of a column each character takes, in 1/1000 em.
     pub advance_down: Option<u16>,
+    /// It has no outlines, as a font of bitmaps for terminals.
+    pub empty: bool,
 }
 
 impl Made<'_> {
@@ -37,7 +42,7 @@ impl Made<'_> {
         let mut loca = Table::default();
         for glyph in 0..=glyphs {
             loca.words(&[(glyf.0.len() / 2) as u16]);
-            if glyph >= 2 && glyph < glyphs {
+            if glyph >= 2 && glyph < glyphs && !self.empty {
                 glyf.bytes(&outline.0);
             }
         }
@@ -59,9 +64,13 @@ impl Made<'_> {
             advance,
             1,
         ]);
-        hhea.words(&[0; 7]).words(&[1]);
+        hhea.words(&[0; 7]).words(&[glyphs]);
         let mut hmtx = Table::default();
-        hmtx.words(&[advance]).words(&vec![0; usize::from(glyphs)]);
+        for glyph in 0..glyphs {
+            let ch = u8::try_from(glyph + FIRST - 1).unwrap_or(0);
+            let narrow = glyph > 0 && self.narrow.contains(char::from(ch));
+            hmtx.words(&[if narrow { advance / 2 } else { advance }, 0]);
+        }
         let mut maxp = Table::default();
         maxp.words(&[1, 0, glyphs, 4, 1, 0, 0, 2]).words(&[0; 8]);
 

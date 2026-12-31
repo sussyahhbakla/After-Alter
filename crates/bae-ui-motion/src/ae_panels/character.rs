@@ -256,35 +256,6 @@ fn current_doc(
     }
 }
 
-/// The settings for new text: those `chosen` here while no text was selected. `None`: the first ones
-/// ([`bae_motion::text::new_document`]).
-pub(crate) fn for_new_text(chosen: Option<&TextDocument>) -> Option<TextDocument> {
-    #[cfg(target_os = "linux")]
-    if chosen.is_none() {
-        let mut first = bae_motion::text::new_document("", DEFAULT_SIZE);
-        first.style.font = there_for_the_first()?;
-        return Some(first);
-    }
-    chosen.cloned()
-}
-
-/// The font that is there for the one new text begins with; `None`: that is installed, or not known
-/// yet. A Linux has no Arial, and a font that is missing has no styles to choose.
-#[cfg(target_os = "linux")]
-fn there_for_the_first() -> Option<String> {
-    static KNOWN: parking_lot::Mutex<Option<(usize, Option<String>)>> =
-        parking_lot::Mutex::new(None);
-    let version = bae_text::fonts_version();
-    let mut known = KNOWN.lock();
-    if known.as_ref().is_none_or(|(of, _)| *of != version)
-        && bae_text::fonts_are_known()
-        && let Some(drawn) = with_fonts(|fonts| fonts.drawn_for(bae_motion::text::DEFAULT_FONT))
-    {
-        *known = Some((version, drawn.map(|(font, _)| font)));
-    }
-    known.as_ref()?.1.clone()
-}
-
 /// A missing font as the font menu shows it: its name in brackets (AE),
 /// once the installed fonts are known (`scanned`). Mixed fonts show nothing.
 pub(crate) fn missing_label(scanned: bool, not_installed: bool, font: &str) -> Option<String> {
@@ -303,11 +274,8 @@ pub(crate) fn style_name(face: &bae_text::FontFace) -> String {
     if let Some(instance) = &face.instance {
         return instance.style.clone();
     }
-    let suffix = face
-        .postscript_name
-        .split_once('-')
-        .map(|(_, s)| s.to_owned())
-        .unwrap_or_default();
+    let suffix = face.postscript_name.split_once('-');
+    let suffix = suffix.map(|(_, s)| without_maker(s)).unwrap_or_default();
     if suffix.is_empty() {
         return if face.italic {
             "Italic".into()
@@ -325,6 +293,15 @@ pub(crate) fn style_name(face: &bae_text::FontFace) -> String {
     out
 }
 
+/// `style` without the letters at its end that say who made the font (`Arial-BoldMT`).
+fn without_maker(style: &str) -> &str {
+    let made = ["PSMT", "MT", "PS"].iter();
+    let mut left = made.filter_map(|maker| style.strip_suffix(maker));
+    // (Not of a word in capitals.)
+    left.find(|left| !left.ends_with(char::is_uppercase))
+        .unwrap_or(style)
+}
+
 impl Panel for CharacterPanel {
     fn ui(&mut self, ui: &mut Ui, cx: &mut PanelContext<'_>) {
         let session = common::session(cx.resources);
@@ -340,7 +317,7 @@ impl Panel for CharacterPanel {
                 .active_comp
                 .as_ref()
                 .map_or(bae_model::Time::ZERO, |c| s.time(c));
-            (layers, time, for_new_text(s.text_defaults.as_ref()))
+            (layers, time, s.text_defaults.clone())
         };
         let doc = current_doc(cx.stage, &layers, time)
             .or(defaults)
@@ -588,6 +565,7 @@ impl Panel for CharacterPanel {
                 (_, None) => "",
             };
             let resp = combo_sized(ui, shown, vec2(RIGHT - 94.0, 19.0), tr("Stroke"));
+            let resp = resp.on_hover_text(tr("Stroke"));
             bae_ui::native_menu::show_popup(
                 egui::Popup::menu(&resp).id(id.with("stroke_order")),
                 &mut |ui| {
@@ -1229,16 +1207,15 @@ pub(crate) fn style_button(
 
 /// A dark dropdown field.
 pub(crate) fn combo(ui: &mut Ui, current: &str, width: f32, label: &str) -> egui::Response {
-    combo_sized(ui, current, vec2(width, 22.0), label)
+    combo_sized(ui, current, vec2(width, 22.0), label).on_hover_text(label)
 }
 
+/// Without a tooltip.
 fn combo_sized(ui: &mut Ui, current: &str, size: egui::Vec2, label: &str) -> egui::Response {
     let width = size.x;
     let (rect, resp) = ui.allocate_exact_size(size, Sense::click());
     use bae_ui::a11y::Accessible as _;
-    let resp = resp
-        .labeled_value(egui::WidgetType::ComboBox, label, current)
-        .on_hover_text(label);
+    let resp = resp.labeled_value(egui::WidgetType::ComboBox, label, current);
     let p = ui.painter();
     let ink = bae_ui::widgets::field_frame(p, rect, resp.hovered(), ui.is_enabled());
     bae_ui::widgets::clipped_text(
@@ -1262,35 +1239,22 @@ fn combo_sized(ui: &mut Ui, current: &str, size: egui::Vec2, label: &str) -> egu
 mod tests {
     use super::*;
 
-    /// New text begins in a font that is there, not in an Arial that no Linux has; what was chosen
-    /// counts.
-    #[cfg(target_os = "linux")]
+    /// New text begins in a font that is there, not in an Arial that no Linux has: the panel has its
+    /// styles.
     #[test]
     fn new_text_begins_in_a_font_that_is_there() {
-        use bae_motion::text::{DEFAULT_FONT, new_document};
-        let is_there = |name: &str| {
-            bae_text::ask_fonts(|fonts| {
-                (fonts.resolve(name) != bae_text::FontMatch::Missing).then_some(())
-            })
-        };
-        let chosen = TextDocument::new("", "Chosen-Bold", 9.0);
-        assert_eq!(for_new_text(Some(&chosen)), Some(chosen));
-        prewarm();
-        if is_there(DEFAULT_FONT).is_some() {
+        let first = bae_motion::text::new_document("", DEFAULT_SIZE).style.font;
+        let styles = bae_text::ask_fonts(|fonts| match fonts.resolve(&first) {
+            bae_text::FontMatch::Found(face) => Some(fonts.faces(&face.family).len()),
+            bae_text::FontMatch::Missing => None,
+        });
+        let Some(styles) = styles else {
+            let none = bae_text::ask_fonts(|fonts| fonts.families().pop());
+            assert!(none.is_none() || !cfg!(target_os = "linux"), "{first}");
+            eprintln!("skipped: no font for new text here");
             return;
-        }
-        let started = std::time::Instant::now();
-        let first = loop {
-            if let Some(first) = for_new_text(None) {
-                break first;
-            }
-            assert!(started.elapsed().as_secs() < 60, "no font for new text");
-            std::thread::sleep(std::time::Duration::from_millis(20));
         };
-        assert!(is_there(&first.style.font).is_some(), "{first:?}");
-        let mut wanted = new_document("", DEFAULT_SIZE);
-        wanted.style.font.clone_from(&first.style.font);
-        assert_eq!(first, wanted);
+        assert!(styles > 1 || !first.starts_with("LiberationSans"), "{first}: {styles}");
     }
 
     #[test]
@@ -1379,5 +1343,15 @@ mod tests {
         );
         assert_eq!(style_name(&face("Helvetica", false)), "Regular");
         assert_eq!(style_name(&face("ArialMT", false)), "Regular");
+        // Windows' fonts say in it who made them.
+        for (ps, style) in [
+            ("Arial-BoldMT", "Bold"),
+            ("TimesNewRomanPS-BoldItalicMT", "Bold Italic"),
+            ("CourierNewPS-ItalicMT", "Italic"),
+            ("Any-MT", "Regular"),
+            ("Any-SMALLCAPS", "S M A L L C A P S"),
+        ] {
+            assert_eq!(style_name(&face(ps, false)), style, "{ps}");
+        }
     }
 }

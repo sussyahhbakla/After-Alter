@@ -141,7 +141,13 @@ fn a_style_needs_no_font_or_size() {
                "style": {"tracking": 25.0, "fill_color": [1.0, 0.0, 0.0, 1.0]}}),
     )["path"]);
     let d = fx.doc(&layer);
-    assert_eq!(d.style.font, bae_motion::text::DEFAULT_FONT);
+    // (One that is there: a Linux without Arial has Liberation Sans, and both have a name for each style.)
+    assert_eq!(d.style.font, bae_motion::text::default_font());
+    let arial_is_there = bae_text::FontSystem::new()
+        .postscript_name(bae_motion::text::DEFAULT_FONT)
+        .is_some();
+    let is_arial = d.style.font == bae_motion::text::DEFAULT_FONT;
+    assert!(is_arial || !arial_is_there && cfg!(target_os = "linux"));
     // A family's name is stored as its PostScript name, where it is installed.
     fx.run(
         "text.set_style",

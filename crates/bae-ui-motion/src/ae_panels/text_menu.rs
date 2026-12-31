@@ -44,7 +44,7 @@ impl Selection {
         let doc = layers
             .first()
             .and_then(|l| source(cx, l, time))
-            .or_else(|| super::character::for_new_text(s.text_defaults.as_ref()))
+            .or_else(|| s.text_defaults.clone())
             .unwrap_or_else(|| bae_motion::text::new_document("", DEFAULT_SIZE));
         let range = s.text_range(layers.first());
         let caret = s.caret(layers.first());

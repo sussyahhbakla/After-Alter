@@ -27,6 +27,12 @@ pub const FILL_AND_STROKE: &str = "text:fill_and_stroke";
 pub const DEFAULT_FONT: &str = "ArialMT";
 pub const DEFAULT_SIZE: f64 = 72.0;
 
+/// The font of new text, and what Reset Character sets: [`DEFAULT_FONT`], or on a Linux without that the
+/// one that is there for it. The Character panel then has its name and its styles.
+pub fn default_font() -> String {
+    bae_text::font_here(DEFAULT_FONT)
+}
+
 /// New text before anything was chosen in the Character panel: in a column its
 /// Latin letters stand upright. In AE 26.2.1 `addText`, `addBoxText`,
 /// `addVerticalText` and Layer > New > Text all give what the panel has now;
@@ -34,7 +40,7 @@ pub const DEFAULT_SIZE: f64 = 72.0;
 /// preferences were just made anew, which lays them on their side, as Reset
 /// Character does ([`bae_model::BaselineDirection::Default`]).
 pub fn new_document(text: impl Into<String>, size: f64) -> TextDocument {
-    let mut doc = TextDocument::new(text, DEFAULT_FONT, size);
+    let mut doc = TextDocument::new(text, default_font(), size);
     doc.style.baseline_direction = bae_model::BaselineDirection::UprightRoman;
     doc
 }
@@ -564,7 +570,7 @@ impl Command for SetText {
         });
         let mut doc = match current {
             Some(Value::TextDocument(d)) => *d,
-            _ => TextDocument::new("", DEFAULT_FONT, DEFAULT_SIZE),
+            _ => TextDocument::new("", default_font(), DEFAULT_SIZE),
         };
         let original = doc.clone();
         if p.edits.is_empty() {
@@ -686,10 +692,13 @@ impl TextStyleChange {
     /// `doc` with the change applied. (What is written of it is within AE's limits,
     /// see `bae_model::limits`.)
     pub fn apply(&self, doc: &mut TextDocument, range: std::ops::Range<usize>) {
-        let defaults = TextDocument::new("", DEFAULT_FONT, DEFAULT_SIZE);
+        let defaults = self.reset_character.then(|| {
+            let defaults = TextDocument::new("", default_font(), DEFAULT_SIZE);
+            defaults.style
+        });
         doc.edit_styles(range.clone(), |doc| {
-            if self.reset_character {
-                doc.clone_from(&defaults.style);
+            if let Some(defaults) = &defaults {
+                doc.clone_from(defaults);
             }
             if self.swap_fill_and_stroke {
                 let fill = (doc.fill_color[3] > 0.0).then_some(doc.fill_color);
@@ -908,7 +917,7 @@ impl Command for SetTextStyle {
             });
             let mut doc = match current {
                 Some(Value::TextDocument(d)) => *d,
-                _ => TextDocument::new("", DEFAULT_FONT, DEFAULT_SIZE),
+                _ => TextDocument::new("", default_font(), DEFAULT_SIZE),
             };
             let before = doc.clone();
             p.style
