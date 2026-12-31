@@ -1039,7 +1039,7 @@ impl GpuContext {
     }
 }
 
-/// Of the memory Windows lets BAE have on the graphics card, in percent: a texture that
+/// Of the memory the system lets BAE have on the graphics card, in percent: a texture that
 /// would take more is not made ([`out_of_memory_errors`]), whatever asks for it. Limits
 /// of BAE's own keep it well below (`bae_media::memory`); this is for what slips past
 /// them. A comp of 100 pictures asked for 26 GB of a card of 24 within a second of being
@@ -1065,9 +1065,9 @@ fn create_instance(desc: &GpuContextDescriptor) -> wgpu::Instance {
     instance_desc.backends = desc.backends;
     instance_desc.flags = flags;
     instance_desc.memory_budget_thresholds.for_resource_creation = Some(MOST_OF_THE_BUDGET);
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     if let Some(bytes) = crate::pretended_budget() {
-        wgpu_hal::dx12::budget_at_most(bytes);
+        crate::memory::budget_at_most(bytes);
     }
     instance_desc.backend_options = wgpu::BackendOptions::from_env_or_default();
     instance_desc.backend_options.dx12.shader_compiler =

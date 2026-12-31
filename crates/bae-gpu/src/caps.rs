@@ -247,6 +247,10 @@ pub struct GpuReport {
     pub adapters: Vec<AdapterReport>,
     /// The selected adapter.
     pub selected: AdapterReport,
+    /// The memory of its own it has, in bytes, where it has any and the system tells.
+    pub own_memory: Option<u64>,
+    /// The performance level that is right for it ([`crate::level`]).
+    pub level: &'static str,
     /// Derived capabilities.
     pub capabilities: GpuCapabilities,
     /// Enabled device features.
@@ -308,6 +312,11 @@ impl GpuReport {
             searched_backends: format!("{:?}", ctx.descriptor().backends),
             adapters,
             selected: AdapterReport::new(info, true),
+            own_memory: crate::level::machine().and_then(|machine| match machine.kind {
+                crate::level::Kind::Card(own) => Some(own),
+                _ => None,
+            }),
+            level: crate::level::automatic().key(),
             capabilities: ctx.capabilities().clone(),
             enabled_features: feature_names(features),
             unsupported_optional_features: feature_names(
@@ -411,9 +420,14 @@ impl fmt::Display for GpuReport {
             )?;
         }
         writeln!(f, "\nCapabilities:")?;
-        let rows: [(&str, String); 19] = [
+        let rows: [(&str, String); 21] = [
             ("software rasterizer", yes(caps.software).into()),
             ("unified memory", yes(caps.unified_memory).into()),
+            (
+                "memory of its own",
+                self.own_memory.map_or_else(|| yes(false).into(), bytes),
+            ),
+            ("performance level", self.level.into()),
             (
                 "timestamps (pass / encoder / in-pass)",
                 format!(

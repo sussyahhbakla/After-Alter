@@ -10,13 +10,14 @@
 //! and over. While the scale is below 1 ([`under_pressure`]), media libraries
 //! close idle movie decoders and open no extra ones.
 //!
-//! Where the GPU's memory is the system's (a Mac), the system may have nothing left
-//! before BAE is over its limit. Then BAE gives way in steps, and takes them back as soon
+//! Where the GPU's memory is the system's (a Mac, graphics in the processor on Linux), the
+//! system may have nothing left before BAE is over its limit. Then BAE gives way in steps, and takes them back as soon
 //! as there is some again: what is only kept for later goes ([`tight`]), exports have
 //! fewer frames under way ([`still_tight`]), and only then the caches shrink.
 //!
 //! A graphics card's own memory is every program's. Windows' budget for BAE does not say
-//! what the others leave of it, so the limit goes by that, too ([`room_on_card`]).
+//! what the others leave of it, so the limit goes by that, too ([`room_on_card`]). On Linux
+//! the budget is what they leave.
 
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -32,9 +33,10 @@ pub struct GpuMemory {
     /// the GPU (and everything slows down).
     pub budget: u64,
     /// The graphics card's own memory (Windows: dedicated video memory;
-    /// macOS, memory shared with the CPU: the budget).
+    /// macOS, memory shared with the CPU: the budget; Linux: Vulkan's heaps).
     pub total: u64,
-    /// Where the GPU shares the system's memory (macOS): what else this
+    /// Where the GPU shares the system's memory (macOS; on Linux graphics in the
+    /// processor, and drawing without a card): what else this
     /// process has of it. `None`: a graphics card's own memory.
     pub beside: Option<u64>,
 }
@@ -191,8 +193,8 @@ pub fn moved_away() -> bool {
     AWAY.load(Ordering::Relaxed) >= 2
 }
 
-/// What a small card may have of the computer's memory, of which it holds `held` bytes and
-/// `free` are free: what decoders leave free, too, stays so, and half of all. Beyond that a
+/// What a card that is full ([`bae_gpu::lends`]) may have of the computer's memory, of which it
+/// holds `held` bytes and `free` are free: what decoders leave free, too, stays so, and half of all. Beyond that a
 /// frame fails, before the computer has none left for anything.
 #[cfg_attr(not(windows), allow(dead_code))]
 fn to_lend(held: u64, free: Option<u64>, installed: Option<u64>) -> u64 {
@@ -251,10 +253,13 @@ fn frames_within(asked: usize, now: usize, drawn: u64, used: u64, limit: u64) ->
 /// draws on, before it takes any of it, and from then on again and again ([`watch`]). Takes
 /// some milliseconds.
 pub(crate) fn look_at_the_card() {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "linux"))]
     {
         let used = gpu_memory().map_or(0, |memory| memory.used);
+        #[cfg(windows)]
         let mut card = crate::media_foundation::on_the_card();
+        #[cfg(target_os = "linux")]
+        let mut card = crate::linux_memory::on_the_card();
         if let (Some(card), Some(total)) = (&mut card, bae_gpu::pretended_card()) {
             card.free = card.free.min(total.saturating_sub(used));
             card.total = card.total.min(total);
@@ -285,16 +290,18 @@ pub(crate) fn look_at_the_card() {
             AWAY.store(0, Ordering::Relaxed);
         }
         ROOM_ON_CARD.store(room, Ordering::Relaxed);
-        if bae_gpu::small_card() {
-            if let Some(memory) = gpu_memory() {
-                fit_caches(memory.limit());
-            }
+        if bae_gpu::lends() {
             let held = bae_gpu::in_computers_memory();
             bae_gpu::lend(to_lend(
                 held,
                 system::available_bytes(),
                 system::total_bytes(),
             ));
+        }
+        if bae_gpu::small_card() {
+            if let Some(memory) = gpu_memory() {
+                fit_caches(memory.limit());
+            }
             // (Its blocks are small from the start.)
             return;
         }
@@ -370,7 +377,7 @@ pub fn shares(plugins: &[u32]) -> Option<Shares> {
         return None;
     }
     let memory = gpu_memory().filter(|memory| memory.beside.is_none())?;
-    let (users, used) = (system::graphics_card_users(), system::graphics_card_used()?);
+    let (users, used) = (users_of_the_card(), used_of_the_card()?);
     let name = bae_platform::process::program_name;
     Some(shares_of(
         memory,
@@ -379,6 +386,32 @@ pub fn shares(plugins: &[u32]) -> Option<Shares> {
         (std::process::id(), plugins),
         name,
     ))
+}
+
+/// [`system::graphics_card_users`], on Linux those of the card BAE draws on.
+fn users_of_the_card() -> Vec<(u32, u64)> {
+    #[cfg(target_os = "linux")]
+    return system::graphics_card_users_at(bae_gpu::card_address().as_deref());
+    #[cfg(not(target_os = "linux"))]
+    system::graphics_card_users()
+}
+
+/// What all programs together have of the card.
+fn used_of_the_card() -> Option<u64> {
+    #[cfg(target_os = "linux")]
+    return crate::linux_memory::on_the_card().map(|card| card.total.saturating_sub(card.free));
+    #[cfg(not(target_os = "linux"))]
+    system::graphics_card_used()
+}
+
+/// What they leave of it.
+fn free_on_the_card() -> Option<u64> {
+    #[cfg(windows)]
+    return crate::media_foundation::free_on_the_card();
+    #[cfg(target_os = "linux")]
+    return crate::linux_memory::free_on_the_card();
+    #[cfg(not(any(windows, target_os = "linux")))]
+    None
 }
 
 fn shares_of(
@@ -448,12 +481,12 @@ fn crowded(memory: GpuMemory) -> Crowded {
     let name = |pid| bae_platform::process::program_name(pid);
     let ours = std::process::id();
     // (A counter of a program can be nonsense: more than there is.)
-    let users: Vec<(u32, u64)> = (system::graphics_card_users().into_iter())
+    let users: Vec<(u32, u64)> = (users_of_the_card().into_iter())
         .filter(|&(pid, bytes)| pid != ours && bytes <= memory.total)
         .collect();
     Crowded {
         total: memory.total,
-        others: (system::graphics_card_used().unwrap_or_default())
+        others: (used_of_the_card().unwrap_or_default())
             .saturating_sub(memory.used)
             .max(users.first().map_or(0, |user| user.1)),
         most: (users.iter()).find_map(|&(pid, bytes)| Some((name(pid)?, bytes))),
@@ -499,13 +532,16 @@ fn ram_for_bae() -> u64 {
 /// (covers the renderer's D3D12 and the decoders' D3D11 allocations); macOS,
 /// the kernel's count of the process's graphics memory and the decoded frames
 /// in use, against the device's recommended working set (once a
-/// [`crate::MediaGpu`] exists). `None` elsewhere.
+/// [`crate::MediaGpu`] exists); Linux, Vulkan's memory budget of the card BAE draws on.
+/// `None` elsewhere.
 pub fn gpu_memory() -> Option<GpuMemory> {
     #[cfg(windows)]
     let memory = crate::media_foundation::video_memory();
     #[cfg(target_vendor = "apple")]
     let memory = crate::apple::metal_memory();
-    #[cfg(not(any(windows, target_vendor = "apple")))]
+    #[cfg(target_os = "linux")]
+    let memory = crate::linux_memory::video_memory();
+    #[cfg(not(any(windows, target_vendor = "apple", target_os = "linux")))]
     let memory: Option<GpuMemory> = None;
     let (card, budget) = (bae_gpu::pretended_card(), bae_gpu::pretended_budget());
     memory.map(|memory| GpuMemory {
@@ -515,12 +551,14 @@ pub fn gpu_memory() -> Option<GpuMemory> {
     })
 }
 
-/// The memory of the machine's largest graphics card, whichever one renders; none where
-/// the platform does not tell.
+/// The memory of the machine's largest graphics card, whichever one renders (on Linux of the
+/// one that does); none where the platform does not tell.
 pub fn graphics_card_total() -> Option<u64> {
     #[cfg(windows)]
     return crate::media_foundation::largest_card();
-    #[cfg(not(windows))]
+    #[cfg(target_os = "linux")]
+    return crate::linux_memory::on_the_card().map(|card| card.total);
+    #[cfg(not(any(windows, target_os = "linux")))]
     None
 }
 
@@ -629,14 +667,14 @@ fn rendered_budget(least: u64, room: u64) -> u64 {
 fn look_for_rendered() {
     let held = RENDERED.bytes();
     let room = lately().filter(|m| m.budget > 0).map_or(0, |card| {
-        #[cfg(windows)]
-        let free = crate::media_foundation::free_on_the_card();
-        // (The system's memory, of which the preview in RAM wants some, too.)
-        #[cfg(not(windows))]
-        let free = system::available_bytes().map(|free| {
-            let reserve = system::reserve(system::total_bytes(), 0);
-            free.saturating_sub(2 * reserve)
-        });
+        let free = match card.beside {
+            None => free_on_the_card(),
+            // (The system's memory, of which the preview in RAM wants some, too.)
+            Some(_) => system::available_bytes().map(|free| {
+                let reserve = system::reserve(system::total_bytes(), 0);
+                free.saturating_sub(2 * reserve)
+            }),
+        };
         share_for_old_frames(card, free, 0, held, bae_gpu::level::now().drawn_part)
     });
     let before = RENDERED_ROOM.load(Ordering::Relaxed);
@@ -817,7 +855,7 @@ pub fn room_for_pictures(held: u64, uploading: u64) -> Option<u64> {
     card.used = card.used.saturating_sub(uploading) + room_for_uploads();
     let room = share_for_pictures(card, held);
     // Memory the card shares with the system: that has to have it, too.
-    let system = system::available_bytes().filter(|_| cfg!(target_vendor = "apple"));
+    let system = (card.beside).and_then(|_| system::available_bytes());
     let reserve = system::reserve(system::total_bytes(), 0);
     Some(system.map_or(room, |free| room.min(held + free.saturating_sub(reserve))))
 }
@@ -828,9 +866,9 @@ pub fn room_for_pictures(held: u64, uploading: u64) -> Option<u64> {
 /// some milliseconds: once a second.
 pub(crate) fn room_for_old_frames(least: u64, held: u64) -> u64 {
     // (On a Mac it is the system's memory.)
-    #[cfg(windows)]
-    if let Some(card) = lately().filter(|m| m.budget > 0) {
-        let free = crate::media_foundation::free_on_the_card();
+    #[cfg(any(windows, target_os = "linux"))]
+    if let Some(card) = lately().filter(|m| m.budget > 0 && m.beside.is_none()) {
+        let free = free_on_the_card();
         let part = bae_gpu::level::now().footage_part;
         return share_for_old_frames(card, free, least, held, part);
     }
