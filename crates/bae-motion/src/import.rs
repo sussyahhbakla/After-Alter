@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 
 use bae_model::art_layer::ArtLayer;
-use bae_model::asset::{AssetFile, attrs, is_same_elsewhere};
+use bae_model::asset::{AssetFile, attrs, found_at};
 use bae_model::{
     Command, CommandError, LayerKind, PrimPath, PrimType, PrimView, Time, Transaction, Value,
     file_key,
@@ -533,12 +533,12 @@ impl Command for ReloadFiles {
     }
 }
 
-/// Where the project has the file of `item`, if that is a path of another computer which leads
-/// to `now` on this one: read again, the file goes on being recorded there.
+/// Where the project has the file of `item`, if that is a path of another computer for which
+/// `now` was found on this one: read again, the file goes on being recorded there.
 pub(crate) fn recorded_elsewhere(item: Option<&PrimView<'_>>, now: &str) -> Option<Value> {
     let was = item?.value(attrs::ORIGINAL)?;
     let path = was.as_str().filter(|path| *path != now)?;
-    is_same_elsewhere(path, Path::new(now)).then(|| was.clone())
+    (found_at(path)? == Path::new(now)).then(|| was.clone())
 }
 
 /// File ▸ Replace Footage ▸ File… (Cmd/Ctrl+H): a footage or placeholder item

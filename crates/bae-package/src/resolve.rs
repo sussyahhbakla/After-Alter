@@ -14,7 +14,9 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use bae_model::asset::to_slash;
-use bae_model::{AssetFile, AssetResolver, PathMapping, PrimPath, Project, Resolution};
+use bae_model::{
+    AssetFile, AssetResolver, PathMapping, PrimPath, PrimType, Project, Resolution, Stage,
+};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
@@ -213,6 +215,21 @@ impl AssetLocator {
     pub fn locate_recorded(&self, file: &AssetFile) -> AssetLocation {
         self.embedded(file)
             .unwrap_or_else(|| AssetLocation::from_resolution(self.resolver.resolve_recorded(file)))
+    }
+
+    /// Asks for all footage in `stage` once, before one file after the other is wanted: where one
+    /// of another computer is that was changed since is told by others from its disk
+    /// ([`bae_model::asset::elsewhere`]).
+    pub fn ask_for_all(&self, stage: &Stage) {
+        if !cfg!(target_os = "linux") || std::env::var_os("BAE_RED").is_some() {
+            return;
+        }
+        let items = stage.prims_of(&PrimType::ASSET);
+        for item in items.iter().filter_map(|item| stage.prim(item)) {
+            if let Some(file) = AssetFile::from_prim(&item) {
+                _ = self.locate_recorded(&file);
+            }
+        }
     }
 
     fn embedded(&self, file: &AssetFile) -> Option<AssetLocation> {
