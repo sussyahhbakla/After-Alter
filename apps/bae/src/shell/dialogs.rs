@@ -477,9 +477,9 @@ impl bae_ui::files::FilePicker for NativePicker {
     }
 }
 
-/// What the save dialog `ask` gives, with the extension that one of a Linux desktop may leave out.
-/// It asked about the name without it then: if there is a file of the whole name, the dialog comes
-/// again with that one, and asks.
+/// What the save dialog `ask` gives, with the extension that one of a Linux desktop may leave out,
+/// or add to one that was typed. It asked about the name without it then, or with both: if there is
+/// a file of the whole name, the dialog comes again with that one, and asks.
 #[cfg(target_os = "linux")]
 fn with_its_extension(
     request: &bae_ui::files::SaveRequest,
@@ -489,7 +489,10 @@ fn with_its_extension(
     // (More often than anybody leaves it out: BAE does not hang on a dialog that always does.)
     for _ in 0..20 {
         let given = ask(&request)?;
-        let whole = request.with_extension(given.clone());
+        let kinds = request.filters.iter().flat_map(|(_, kinds)| kinds);
+        let kinds: Vec<_> = kinds.map(String::as_str).collect();
+        let typed = crate::files::as_typed(&request.file_name, given.clone(), &kinds);
+        let whole = request.with_extension(typed);
         if whole == given || !whole.exists() {
             return Some(whole);
         }
@@ -538,10 +541,18 @@ mod tests {
         // Closed then, nothing is written.
         assert_eq!(
             save(&[Some("still"), None]),
-            (None, vec![first.clone(), again])
+            (None, vec![first.clone(), again.clone()])
         );
+        // The same with one too many.
+        let (chosen, asked) = save(&[Some("still.png.png"), Some("still.png")]);
+        assert_eq!(chosen.as_ref(), Some(&there));
+        assert_eq!(asked, [first.clone(), again.clone()]);
         // No question is open: one dialog.
-        for (given, kept) in [("new", "new.png"), ("still.png", "still.png")] {
+        for (given, kept) in [
+            ("new", "new.png"),
+            ("new.png.png", "new.png"),
+            ("still.png", "still.png"),
+        ] {
             let (chosen, asked) = save(&[Some(given)]);
             assert_eq!(chosen, Some(folder.path().join(kept)));
             assert_eq!(asked, std::slice::from_ref(&first));

@@ -7,6 +7,7 @@
 //! New Project Cmd/Ctrl+Alt+N, Open Cmd/Ctrl+O, Save Cmd/Ctrl+S, Save As
 //! Cmd/Ctrl+Shift+S (`bae_ui::presets::ae_keymap`).
 
+use std::ffi::OsStr;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
@@ -1043,6 +1044,33 @@ impl Asked {
     }
 }
 
+/// `chosen` in a save dialog that offered the name `offered`, as the user typed it. The one of a
+/// Linux desktop marks only what is before the extension, and the extension stays behind what is
+/// typed over that: "Film.bae" became "Film.bae.bae", and "Film.aep" a project of BAE's. `kinds`:
+/// the extensions that there are to choose from.
+pub(crate) fn as_typed(offered: &str, chosen: PathBuf, kinds: &[&str]) -> PathBuf {
+    let own = Path::new(offered).extension();
+    let is_whole = |name: &Path| {
+        let is = |kind: &OsStr| {
+            name.extension()
+                .is_some_and(|e| e.eq_ignore_ascii_case(kind))
+        };
+        own.is_some_and(is) || kinds.iter().any(|kind| is(OsStr::new(kind)))
+    };
+    let typed = |name: &Path| {
+        let first = is_whole(name).then(|| name.with_extension(""));
+        first.filter(|first| is_whole(first))
+    };
+    match typed(&chosen) {
+        // (Not if the project is called that.)
+        Some(first) if cfg!(target_os = "linux") && typed(Path::new(offered)).is_none() => first,
+        _ => chosen,
+    }
+}
+
+/// What the save dialogs for projects have to choose from.
+const PROJECT_KINDS: [&str; 4] = ["bae", "baez", AEP_EXTENSION, AEPX_EXTENSION];
+
 /// [`with_project_extension`], but a name without one is for the same kind of project as the
 /// `offered` one, the open project's: KDE's dialog may leave a name as it was typed, and does not
 /// tell which kind was chosen in it. A project of After Effects silently became one of BAE's.
@@ -1068,7 +1096,8 @@ pub fn save_as(doc: &mut Document, dialogs: &mut dyn FileDialogs) -> FileOutcome
     let Some((given, as_25)) = dialogs.pick_save_as(&name, dir) else {
         return FileOutcome::Cancelled;
     };
-    let picked = with_extension_like(&name, given.clone());
+    let picked = as_typed(&name, given.clone(), &PROJECT_KINDS);
+    let picked = with_extension_like(&name, picked);
     let asked = Asked::by(dialogs, &given, &picked);
     save_picked_as(doc, dialogs, picked, asked, as_25)
 }
@@ -1217,10 +1246,11 @@ pub fn save_a_copy(
 ) -> FileOutcome {
     let location = doc.location().map(Path::to_owned);
     let (name, dir) = doc.save_name();
-    let Some(given) = dialogs.pick_save_path(&copy.name(&name), dir) else {
+    let name = copy.name(&name);
+    let Some(given) = dialogs.pick_save_path(&name, dir) else {
         return FileOutcome::Cancelled;
     };
-    let path = copy.target(given.clone());
+    let path = copy.target(as_typed(&name, given.clone(), &PROJECT_KINDS));
     let is_open_project = location
         .as_deref()
         .is_some_and(|l| crate::document::same_path(l, &path));
@@ -2269,6 +2299,60 @@ mod tests {
                 .push_back(Some(dir.path().join(format!("From {kind}.BAE"))));
             assert_eq!(cmd(&mut doc, &mut d, ids::SAVE_AS), FileOutcome::Saved);
             assert_eq!(doc.display_name(), format!("From {kind}.bae"));
+        }
+    }
+
+    /// A desktop's dialog leaves the extension behind a name typed in full, and has asked about the
+    /// name with both.
+    #[cfg(target_os = "linux")]
+    #[test]
+    fn a_name_typed_in_full_has_no_second_extension() {
+        let typed = |offered: &str, chosen: &str| {
+            let chosen = Path::new("/My.bae").join(chosen);
+            let typed = as_typed(offered, chosen, &PROJECT_KINDS);
+            typed.strip_prefix("/My.bae").unwrap().to_owned()
+        };
+        for (chosen, whole) in [
+            ("Film.bae.bae", "Film.bae"),
+            ("Film.BAE.bae", "Film.BAE"),
+            ("Film.aep.bae", "Film.aep"),
+            // (The kind was chosen in the dialog, too.)
+            ("Film.aep.aep", "Film.aep"),
+            ("Film v1.2.bae", "Film v1.2.bae"),
+            ("Film v1.bae", "Film v1.bae"),
+            ("Film.png.bae", "Film.png.bae"),
+            ("Film", "Film"),
+            (".bae", ".bae"),
+        ] {
+            assert_eq!(typed("Untitled Project.bae", chosen), Path::new(whole));
+        }
+        let both = Path::new("Film.aep.bae");
+        assert_eq!(typed("Film.aep.bae", "Film.aep.bae"), both);
+
+        // It may be another project's: nobody has asked about that one.
+        let dir = tempfile::tempdir().unwrap();
+        let theirs = dir.path().join("Film.bae");
+        let mut other = Document::new(None);
+        edit(&mut other, "/Theirs");
+        other.save_as(&theirs).unwrap();
+        let before = fs::read(&theirs).unwrap();
+        for id in [ids::SAVE_AS, ids::SAVE_A_COPY] {
+            let mut doc = Document::new(None);
+            edit(&mut doc, "/Mine");
+            let mut d = Script {
+                confirms: true,
+                ..Default::default()
+            };
+            d.save.push_back(Some(dir.path().join("Film.bae.bae")));
+            d.replace.push_back(false);
+            assert_eq!(cmd(&mut doc, &mut d, id), FileOutcome::Cancelled);
+            assert_eq!(d.asked_replace, ["Film.bae"]);
+            assert!(fs::read(&theirs).unwrap() == before);
+            let whole = dir.path().join("Mine.baez");
+            d.save.push_back(Some(dir.path().join("Mine.baez.bae")));
+            assert_eq!(cmd(&mut doc, &mut d, id), FileOutcome::Saved);
+            assert!(whole.is_file() && d.errors.is_empty());
+            fs::remove_file(whole).unwrap();
         }
     }
 
