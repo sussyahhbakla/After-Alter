@@ -23,6 +23,7 @@ use std::time::Duration;
 use anyhow::Context as _;
 use bae_host::copies::CRASH;
 use bae_platform::crash::{self, EmergencyOutcome};
+use bae_platform::logging;
 use bae_prefs::Preferences;
 
 use crate::autosave::CopyName;
@@ -149,7 +150,8 @@ pub fn closed(why: &str) {
             tracing::error!("no copy of what was not saved: {copy:?}");
         }
     } else {
-        tracing::info!("{CLOSED}, and everything was saved: {why}");
+        let line = format!("{CLOSED}, and everything was saved: {why}");
+        logging::last_lines(move || tracing::info!("{line}"));
     }
     crate::session::end();
 }

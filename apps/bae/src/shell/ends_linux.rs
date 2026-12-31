@@ -15,10 +15,10 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use bae_platform::crash;
 use bae_platform::own_program::own_program;
 use bae_platform::session_end::signals::{self, Signal};
 use bae_platform::session_end::{Answer, Said, Session, StartsAgain, display, faults};
+use bae_platform::{crash, logging};
 use bae_ui::Invocation;
 use bae_ui::action::ids;
 use egui::ViewportId;
@@ -202,7 +202,9 @@ fn end(window: &Proxy, why: &str, within: Duration) {
         std::thread::sleep(Duration::from_millis(10));
     }
     if !LEAVES.swap(true, Ordering::AcqRel) {
-        tracing::warn!("BAE's window does not answer: it is ended without it");
+        logging::last_lines(|| {
+            tracing::warn!("BAE's window does not answer: it is ended without it");
+        });
         end_here(why);
     }
 }
@@ -223,12 +225,12 @@ pub(super) fn watch_libraries() {
     let listens = faults::listen(|fault| {
         if emergency::is_closed() {
             // (Whoever does that may be what crashed.)
-            tracing::error!("{fault}, while BAE is closed");
+            logging::last_lines(move || tracing::error!("{fault}, while BAE is closed"));
             end_here("a crash");
         }
         if LEAVES.load(Ordering::Acquire) && !emergency::is_unsaved() {
             // (Drivers are taken down last. There is nothing left to lose, and nothing to tell.)
-            tracing::error!("{fault}, while BAE leaves");
+            logging::last_lines(move || tracing::error!("{fault}, while BAE leaves"));
             crate::session::end();
             leaving::end_all_the_same();
         }

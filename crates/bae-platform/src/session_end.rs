@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 
 pub mod display;
 pub mod faults;
+pub mod heap;
 pub mod signals;
 
 /// Where the program that looks after the session listens. It sets this for all it starts.
