@@ -180,7 +180,20 @@ struct Keyboard {
     /// The window that had it before the first of them.
     before_dialogs: Option<ViewportId>,
     /// One of the windows was given it since the last frame.
-    came: bool,
+    came: Came,
+    /// When the window that had it lost it.
+    left: Option<std::time::Instant>,
+}
+
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+enum Came {
+    #[default]
+    No,
+    /// From another window of BAE's, by a click.
+    Over,
+    /// From another program: they all come back from the task bar.
+    Back,
 }
 
 #[cfg(target_os = "linux")]
@@ -202,14 +215,19 @@ impl Keyboard {
             self.before_dialogs = has_it;
         }
         let opened = dialogs.iter().find(|window| !before.contains(window));
+        // A dialog of the main window is one for all of BAE. Under one of a panel the user may
+        // type into the other windows, as on Windows.
+        let taken = match dialogs.contains(&ViewportId::ROOT) {
+            true => came != Came::No,
+            false => came == Came::Back,
+        };
+        let closed = has_it.is_some_and(|window| before.contains(&window));
         let wanted = match dialogs.last() {
-            None => self.before_dialogs.take().or(typed_in),
+            None => (self.before_dialogs.take()).filter(|_| closed).or(typed_in),
             Some(_) if opened.is_some() => opened.copied(),
             // The user goes from one dialog to the other.
             Some(_) if has_it.is_some_and(|window| dialogs.contains(&window)) => None,
-            // Another window is given it under the open dialog, by a click or as they all come
-            // back from the task bar; or one of two dialogs is closed.
-            Some(window) => (came || before != *dialogs).then_some(*window),
+            Some(window) => (taken || closed).then_some(*window),
         };
         // (Not when the user went on to another program.)
         wanted.filter(|window| has_it.is_some_and(|has_it| has_it != *window))
@@ -617,10 +635,20 @@ impl Floats {
         self.windows.values().any(|f| f.window.has_focus())
     }
 
-    /// One of BAE's windows was given the keyboard.
+    /// One of BAE's windows was given the keyboard, or lost it.
     #[cfg(target_os = "linux")]
-    pub fn keyboard_came(&mut self) {
-        self.keyboard.came = true;
+    pub fn keyboard_came(&mut self, came: bool) {
+        let keyboard = &mut self.keyboard;
+        if !came {
+            keyboard.left = Some(std::time::Instant::now());
+            return;
+        }
+        let away = keyboard.left.take().map(|since| since.elapsed());
+        let came = match away.is_some_and(|away| away > super::menu_windows::ON_ITS_WAY) {
+            true => Came::Back,
+            false => Came::Over,
+        };
+        keyboard.came = keyboard.came.max(came);
     }
 
     /// Hands the keyboard on ([`Keyboard`]): to the main window when a text field there asks for it,
@@ -1038,27 +1066,31 @@ mod tests {
         let (main, panel) = (ViewportId::ROOT, ViewportId::from_hash_of("panel"));
         for (asks, other) in [(main, panel), (panel, main)] {
             let mut keyboard = Keyboard::default();
-            let mut hand = |has_it: ViewportId, came: bool, open: bool| {
-                keyboard.came |= came;
+            let mut hand = |has_it: ViewportId, came: Came, open: bool| {
+                keyboard.came = came;
                 keyboard.goes_to(
                     Some(has_it),
                     None,
                     open.then_some(asks).into_iter().collect(),
                 )
             };
-            assert_eq!(hand(other, true, false), None, "no dialog");
-            assert_eq!(hand(other, false, true), Some(asks), "a dialog opens");
-            assert_eq!(hand(other, false, true), None, "asked for once");
-            assert_eq!(hand(asks, true, true), None);
-            let back = hand(other, true, true);
+            assert_eq!(hand(other, Came::Over, false), None, "no dialog");
+            assert_eq!(hand(other, Came::No, true), Some(asks), "a dialog opens");
+            assert_eq!(hand(other, Came::No, true), None, "asked for once");
+            assert_eq!(hand(asks, Came::Over, true), None);
+            let back = hand(other, Came::Back, true);
             assert_eq!(back, Some(asks), "both come back from the task bar");
-            assert_eq!(hand(asks, true, true), None);
-            assert_eq!(hand(asks, false, false), Some(other), "it is closed");
-            assert_eq!(hand(other, true, false), None);
+            assert_eq!(hand(asks, Came::Over, true), None);
+            assert_eq!(hand(asks, Came::No, false), Some(other), "it is closed");
+            assert_eq!(hand(other, Came::Over, false), None);
 
-            assert_eq!(hand(asks, true, true), None, "a dialog, its window had it");
-            assert_eq!(hand(other, true, true), Some(asks), "a click elsewhere");
-            assert_eq!(hand(asks, true, false), None, "and keeps it");
+            assert_eq!(hand(asks, Came::Over, true), None, "its window had it");
+            // A click elsewhere: only the main window's dialog is one for all of them.
+            let clicked = hand(other, Came::Over, true);
+            assert_eq!(clicked, (asks == main).then_some(main));
+            let has_it = clicked.unwrap_or(other);
+            assert_eq!(hand(has_it, Came::Over, true), None);
+            assert_eq!(hand(has_it, Came::No, false), None, "and keeps it");
         }
         // Another program has it: nothing is taken from that.
         let mut keyboard = Keyboard::default();
@@ -1078,32 +1110,32 @@ mod tests {
         let main = ViewportId::ROOT;
         let [panel, other] = ["panel", "other"].map(ViewportId::from_hash_of);
         let mut keyboard = Keyboard::default();
-        let mut hand = |has_it: ViewportId, came: bool, dialogs: &[ViewportId]| {
-            keyboard.came |= came;
+        let mut hand = |has_it: ViewportId, came: Came, dialogs: &[ViewportId]| {
+            keyboard.came = came;
             keyboard.goes_to(Some(has_it), None, dialogs.to_vec())
         };
-        assert_eq!(hand(other, true, &[main]), Some(main));
-        assert_eq!(hand(main, true, &[main]), None);
+        assert_eq!(hand(other, Came::Over, &[main]), Some(main));
+        assert_eq!(hand(main, Came::Over, &[main]), None);
         assert_eq!(
-            hand(main, false, &[main, panel]),
+            hand(main, Came::No, &[main, panel]),
             Some(panel),
             "the new one"
         );
-        assert_eq!(hand(panel, true, &[main, panel]), None);
+        assert_eq!(hand(panel, Came::Over, &[main, panel]), None);
         assert_eq!(
-            hand(main, true, &[main, panel]),
+            hand(main, Came::Over, &[main, panel]),
             None,
             "a click on the first"
         );
-        assert_eq!(hand(other, true, &[main, panel]), Some(panel));
-        assert_eq!(hand(panel, true, &[main, panel]), None);
+        assert_eq!(hand(other, Came::Over, &[main, panel]), Some(panel));
+        assert_eq!(hand(panel, Came::Over, &[main, panel]), None);
         assert_eq!(
-            hand(panel, false, &[main]),
+            hand(panel, Came::No, &[main]),
             Some(main),
             "the new one is closed"
         );
-        assert_eq!(hand(main, true, &[main]), None);
-        assert_eq!(hand(main, false, &[]), Some(other), "both are");
+        assert_eq!(hand(main, Came::Over, &[main]), None);
+        assert_eq!(hand(main, Came::No, &[]), Some(other), "both are");
     }
 
     /// On Plasma 6 a dragged panel came down a title bar lower than it was taken.

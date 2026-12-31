@@ -11,7 +11,7 @@ use winit::window::WindowId;
 use super::menu::shell_chord;
 
 /// On its way from one window of BAE to another the keyboard is in none.
-const ON_ITS_WAY: Duration = Duration::from_millis(200);
+pub(super) const ON_ITS_WAY: Duration = Duration::from_millis(200);
 
 #[derive(Default)]
 pub(super) struct Menus {

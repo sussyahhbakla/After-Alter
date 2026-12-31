@@ -6118,11 +6118,12 @@ impl ApplicationHandler<UserEvent> for Shell {
     fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
         if matches!(event, WindowEvent::Focused(true)) {
             #[cfg(target_os = "linux")]
-            {
-                title_bar::read();
-                self.floats.borrow_mut().keyboard_came();
-            }
+            title_bar::read();
             pointer_size::read();
+        }
+        #[cfg(target_os = "linux")]
+        if let WindowEvent::Focused(came) = event {
+            self.floats.borrow_mut().keyboard_came(came);
         }
         if let WindowEvent::Focused(front) = event
             && let Some(session) = self.app.resource::<bae_ui_motion::SharedSession>()
