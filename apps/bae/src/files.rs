@@ -1221,20 +1221,30 @@ pub fn save_a_copy(
         return FileOutcome::Cancelled;
     };
     let path = copy.target(given.clone());
-    if location
+    let is_open_project = location
         .as_deref()
-        .is_some_and(|l| crate::document::same_path(l, &path))
-        || is_bae_project_dir(&path)
-        || is_foreign_folder(&path)
-        || crate::collab::others_edit(&path)
-    {
-        // A copy never replaces the open project, one in a folder, nor takes
-        // the place of a `.baez` others edit.
+        .is_some_and(|l| crate::document::same_path(l, &path));
+    // A copy never replaces the open project, one in a folder, nor takes
+    // the place of a `.baez` others edit. (The user may have told the dialog to
+    // replace it, so this says what is in the way.)
+    let refused = if is_open_project {
+        Some(tr("“{file}” is the open project. Choose another name."))
+    } else if is_foreign_folder(&path) {
+        Some(tr(
+            "“{file}” is a folder but not a BAE project. Choose another name.",
+        ))
+    } else if is_bae_project_dir(&path) {
+        Some(tr("“{file}” already exists. Choose another name."))
+    } else if crate::collab::others_edit(&path) {
+        Some(tr(SHARED_TARGET))
+    } else {
+        None
+    };
+    if let Some(why) = refused {
         dialogs.error(&format!(
             "{}\n\n{}",
             tr("Could not save the project."),
-            tr("“{file}” already exists. Choose another name.")
-                .replace("{file}", &path.display().to_string())
+            why.replace("{file}", &path.display().to_string())
         ));
         return FileOutcome::Failed;
     }
@@ -2134,13 +2144,14 @@ mod tests {
         let photos = dir.path().join("Photos.bae");
         fs::create_dir(&photos).unwrap();
         fs::write(photos.join("cat.png"), "cat").unwrap();
-        for named in [
-            "Open.bae",
-            "Open",
-            "Old.bae",
-            "Old",
-            "Old.bae/Inner",
-            "Photos",
+        for (named, why) in [
+            // (That it exists is no news: the dialog has asked whether to replace it.)
+            ("Open.bae", "is the open project"),
+            ("Open", "is the open project"),
+            ("Old.bae", "already exists"),
+            ("Old", "already exists"),
+            ("Old.bae/Inner", "already exists"),
+            ("Photos", "is a folder but not a BAE project"),
         ] {
             for confirms in [false, true] {
                 let mut d = Script {
@@ -2151,6 +2162,7 @@ mod tests {
                 let outcome = cmd(&mut doc, &mut d, ids::SAVE_A_COPY);
                 assert_eq!(outcome, FileOutcome::Failed, "{named}");
                 assert_eq!(d.errors.len(), 1, "{named}: {:?}", d.errors);
+                assert!(d.errors[0].contains(why), "{named}: {:?}", d.errors);
             }
         }
         assert!(is_bae_project_dir(&old) && photos.join("cat.png").is_file());

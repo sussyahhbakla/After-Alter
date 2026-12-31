@@ -600,6 +600,11 @@ const ZH: &[(&str, &str)] = &[
         "BAE 无法使用这个位置：它不在本机上。“网络”、“回收站”和“最近”是 KDE 的列表。\n\n\
          请选择您自己的文件夹，或已挂载的服务器上的文件夹。",
     ),
+    // Save a Copy.
+    (
+        "“{file}” is the open project. Choose another name.",
+        "“{file}”是打开的项目。请选择其他名称。",
+    ),
     ("BAE Project", "BAE 项目"),
     // Windows Explorer: the default verb of `.bae` project folders.
     ("Open in BAE", "用 BAE 打开"),
@@ -1106,6 +1111,7 @@ mod tests {
                 "Start in Safe Mode",
                 "Continue",
                 "Could not save the project.",
+                "“{file}” is the open project. Choose another name.",
                 "Untitled Project",
                 "Layer “{name}” is locked. Unlock it first.",
                 "The last action failed: {reason}",
