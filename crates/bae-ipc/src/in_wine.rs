@@ -100,21 +100,7 @@ mod platform {
         if let Some(name) = known().here.get(path) {
             return Some(name.clone());
         }
-        type Asks = unsafe extern "C" fn(*const c_char) -> *mut u16;
-        let asks = of_wine("kernel32.dll", c"wine_get_dos_file_name")?;
-        let text = CString::new(path).ok()?;
-        // SAFETY: the function of that name, a text that ends; what it gives is ours to free.
-        let name = unsafe {
-            let asks: Asks = std::mem::transmute(asks);
-            let said = asks(text.as_ptr());
-            if said.is_null() {
-                return None;
-            }
-            let len = (0..).take_while(|at| *said.add(*at) != 0).count();
-            let name = String::from_utf16_lossy(std::slice::from_raw_parts(said, len));
-            HeapFree(GetProcessHeap(), 0, said.cast::<c_void>());
-            name
-        };
+        let name = by_wine(path)?;
         let mut known = known();
         if known.here.len() >= MOST {
             *known = Known::default();
@@ -122,6 +108,30 @@ mod platform {
         known.here.insert(path.to_owned(), name.clone());
         known.there.insert(name.clone(), path.to_owned());
         Some(name)
+    }
+
+    /// [`here`] in Wine's words. A file has a name also when its folder is away with a disk:
+    /// Wine 9 gives one, Wine 11 does not.
+    fn by_wine(path: &str) -> Option<String> {
+        type Asks = unsafe extern "C" fn(*const c_char) -> *mut u16;
+        let asks = of_wine("kernel32.dll", c"wine_get_dos_file_name")?;
+        let text = CString::new(path).ok()?;
+        // SAFETY: the function of that name, a text that ends; what it gives is ours to free.
+        let name = unsafe {
+            let asks: Asks = std::mem::transmute(asks);
+            let said = asks(text.as_ptr());
+            (!said.is_null()).then(|| {
+                let len = (0..).take_while(|at| *said.add(*at) != 0).count();
+                let name = String::from_utf16_lossy(std::slice::from_raw_parts(said, len));
+                HeapFree(GetProcessHeap(), 0, said.cast::<c_void>());
+                name
+            })
+        };
+        name.or_else(|| {
+            let (folder, name) = path.trim_end_matches('/').rsplit_once('/')?;
+            let folder = by_wine(if folder.is_empty() { "/" } else { folder })?;
+            Some(format!("{}\\{name}", folder.trim_end_matches('\\')))
+        })
     }
 
     /// The path of Windows `path` as Linux has it, with the capitals its folders really have.
@@ -198,6 +208,11 @@ mod tests {
         };
         both(&format!("{disk}/windows/win.ini"), r"C:\windows\win.ini");
         both("/etc/hosts", r"Z:\etc\hosts");
+        // What is not there, or whose folder is not.
+        both("/none", r"Z:\none");
+        both("/etc/none.mov", r"Z:\etc\none.mov");
+        both("/none/a disk/none.mov", r"Z:\none\a disk\none.mov");
+        both(&format!("{disk}/none/a.mov"), r"C:\none\a.mov");
         // Any letters; also those Windows has no files with.
         both(
             "/none/Größe 效果: Co's {1} & more/a?.mov",
@@ -228,6 +243,7 @@ mod tests {
         std::fs::remove_dir(r"C:\windows\temp\Größe 效果").unwrap();
         assert_eq!(there_is(r"Z:\none\a.txt"), "/none/a.txt");
         assert_eq!(there_is(r"Z:\"), "/");
+        assert_eq!(here("/").as_deref(), Some(r"Z:\"));
 
         // What is no file's name stays as it is.
         for name in ["", "win.ini", r"\windows", "http://a/b", "/etc/hosts"] {
