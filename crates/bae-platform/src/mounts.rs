@@ -423,10 +423,10 @@ fn mounted_again(recorded: &str, mounts: &[Mount]) -> Vec<Mount> {
     there.collect()
 }
 
-/// Where KDE mounted the shares that it was asked for, or when it last did not, and how long it is
-/// not asked again.
-static KDES: Mutex<BTreeMap<PathBuf, Result<PathBuf, (Instant, Duration)>>> =
-    Mutex::new(BTreeMap::new());
+/// Where KDE mounted a share that it was asked for, or when it last did not, and how long it is not
+/// asked again.
+type Place = Result<PathBuf, (Instant, Duration)>;
+static KDES: Mutex<BTreeMap<PathBuf, Place>> = Mutex::new(BTreeMap::new());
 
 /// Has KDE mount the share that it had at `path` in an earlier login. It asks nobody for a
 /// password: it has one if the user opened the share in the file manager since, or had it
