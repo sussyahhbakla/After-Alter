@@ -55,6 +55,17 @@ and reported (`port/aex-pause/foundation-report.md`); B1 to B3 had run for six m
 - Then: `check.py`, `check.py lint` (new: formatter and linter over everything), `check.py full`, `tools/linux/package.sh`, `port/first_version.js` (six people try the finished package), repairs,
   release (`port/release-notes.md`). Last: an environment of the repository's own with `port/setup.sh` as its set-up script.
 
+## State at 20:55 UTC: the joined program goes first
+
+All nine parts are joined in the local branch `rehearsal` (saved as `backup/repairs`; checkouts `/home/user/w/repairs`, which builds, and `/home/user/wt/trial2`): the merges in the state of 20:41 UTC with their messages, then my own commits, then
+"A movie has its final name once it is complete". Nothing of it is done a second time:
+
+1. It is built and checked (`check.py`, then `check.py lint`, the areas, `full`), and repaired there.
+2. When it holds, `cachyos` moves to it (it begins at `cachyos`, so that is a fast-forward) and is pushed.
+3. What a part commits after 20:41 UTC comes in by an ordinary merge of its branch, as soon as its *repair* is done; the last look goes on meanwhile and may bring one more. Message: `Merge work/<name>: what its
+   checks found`.
+4. When all parts have ended: once more `check.py full`, `cachyos` and `main` pushed, then the package.
+
 ## To go on from here on another machine
 
 ```sh

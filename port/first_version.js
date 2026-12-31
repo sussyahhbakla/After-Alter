@@ -93,7 +93,10 @@ seen until then; open an .aep by a double click in Dolphin; Open, Save As, Impor
 drag a movie, a picture, several files, a folder and an .ffx from Dolphin into the Project panel, the Timeline and the viewer; copy a picture in another program and paste it; copy text both ways; pull panels out, move them over the main
 window, minimize and restore, put them back as tabs and at the edges, two at a time, a menu in a floating panel; window maximized, full screen, tiled left and right, minimized while rendering; scale 100, 125, 150 and 200 %, and changed
 while it runs: sharp, right sizes, right mouse places; every menu opened once and read (are there words that make no sense on Linux: Mac, Finder, Windows, Explorer?); links (Help) open the browser; notifications; log-out, restart and shutdown with
-unsaved work: asked, Cancel stops it, Save saves, Discard discards, after "Log Out Anyway" the copy is offered; log-out while a file dialog is open and while rendering; with nothing unsaved nobody asks.`,
+unsaved work: asked, Cancel stops it, Save saves, Discard discards, after "Log Out Anyway" the copy is offered; log-out while a file dialog is open and while rendering; with nothing unsaved nobody asks.
+Several helpers changed the same places, so look at these for sure: a question of the program is never under a floating panel; an open menu of a floating panel never lies over a file dialog, and a dialog never opens behind a panel; the save dialog asks about an existing file exactly once, whatever ending the name
+gets afterwards; Ctrl+C, Ctrl+X, Ctrl+V with layers and with text while a floating panel is the active one, also when the clipboard holds a picture; quit while maximized and start again: maximized on the same screen, and ten seconds later there is no child process "sh" of the program and no file graphics-card-trying in its state
+folder; a floating panel on another virtual desktop; the crash window ("Crash Repair Options") with floating panels from the last session.`,
   },
   {
     key: 'work',
@@ -117,7 +120,8 @@ all.`,
   {
     key: 'trouble',
     prompt: `Your part: EVERYTHING GOES WRONG, and no work may be lost. Outside of the bed under X11, and in the Arch root where the system matters. Start without: a Vulkan driver, a graphics card that is new enough, ffmpeg, kdialog and zenity and a portal, D-Bus, XWayland, fontconfig's fonts, a home folder that can be written, room on the disk, \`XDG_RUNTIME_DIR\`; with
-LANG=C, de_DE.UTF-8, zh_CN.UTF-8, ja_JP.UTF-8, tr_TR.UTF-8; with a home folder whose name has spaces and umlauts; as root. Does a window or a message say what is wrong and what to do, in plain words, and is it true? While there is unsaved work: kill -TERM, -HUP, -INT, -ABRT, -SEGV, -KILL; the X server goes; the graphics driver is lost (VK_ERROR_DEVICE_LOST:
+LANG=C, de_DE.UTF-8, zh_CN.UTF-8, ja_JP.UTF-8, tr_TR.UTF-8; with a home folder whose name has spaces and umlauts; as root. Does a window or a message say what is wrong and what to do, in plain words, and is it true? And: an X server that takes the connection and never answers (a program of yours that listens at the socket and is silent), alone and beside a Wayland desktop that works; a graphics driver that crashes while it starts (\`pretend_card\`, or a Vulkan layer of your
+own that ends the process): exactly one box, and what it says helps; a second start while the first one hangs (kill -STOP it) and while it shows a file dialog. While there is unsaved work: kill -TERM, -HUP, -INT, -ABRT, -SEGV, -KILL; the X server goes; the graphics driver is lost (VK_ERROR_DEVICE_LOST:
 tools/linux/pretend_card, tools/linux/tests/pretend_card.c); memory runs out (a memory cgroup of its own); the disk fills up while saving; the project's folder becomes read-only or disappears; two programs with the same project; a project on a network folder that hangs; the clock jumps. After each: is the project on the disk whole, what does the next start offer, does it
 open, is what it offers the newest state? Then damaged input: .aep, .aepx, .bae, .baez, .ffx, .mogrt, .baeplugin, movies, pictures, fonts and preferences that are cut off, empty, full of zeroes, or random bytes changed (a few hundred tries by script, with a time limit): it may refuse them with a sentence, it may not end, hang or eat all memory.`,
   },
