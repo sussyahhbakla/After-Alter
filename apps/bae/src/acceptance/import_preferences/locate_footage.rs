@@ -414,11 +414,13 @@ fn one_file_brings_the_others_back_on_another_computer() {
 #[cfg(target_os = "linux")]
 #[test]
 fn footage_on_another_computers_disk_is_read_again() {
-    static DISK: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
-    let disk = DISK.get_or_init(|| tempfile::tempdir().unwrap()).path();
+    static DISK: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
+    let disk = tempfile::tempdir().unwrap();
+    let disk = disk.path();
+    DISK.set(disk.to_owned()).unwrap();
     bae_model::asset::look_also(|path| {
         let there = path.strip_prefix("T:/").zip(DISK.get());
-        let there = there.map(|(rest, disk)| disk.path().join(rest));
+        let there = there.map(|(rest, disk)| disk.join(rest));
         there.into_iter().collect()
     });
     let logo = disk.join("Logo.png");

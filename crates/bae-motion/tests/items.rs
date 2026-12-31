@@ -214,18 +214,17 @@ fn replaced_footage_takes_the_new_files_name() {
 fn reloaded_footage_stays_recorded_where_another_computer_has_it() {
     use bae_model::asset::{AssetFile, AssetResolver, look_also};
     use std::sync::atomic::{AtomicUsize, Ordering};
-    static HERE: std::sync::OnceLock<tempfile::TempDir> = std::sync::OnceLock::new();
+    static HERE: std::sync::OnceLock<std::path::PathBuf> = std::sync::OnceLock::new();
     static ASKED: AtomicUsize = AtomicUsize::new(0);
-    let dir = HERE.get_or_init(|| tempfile::tempdir().unwrap()).path();
+    let dir = tempfile::tempdir().unwrap();
+    let dir = dir.path();
+    HERE.set(dir.join("Videos")).unwrap();
     look_also(|original| {
         let Some(rest) = original.strip_prefix(r"X:\film\") else {
             return Vec::new();
         };
         ASKED.fetch_add(1, Ordering::Relaxed);
-        HERE.get()
-            .map(|dir| dir.path().join("Videos").join(rest))
-            .into_iter()
-            .collect()
+        HERE.get().map(|dir| dir.join(rest)).into_iter().collect()
     });
     // The folder is on another disk.
     std::fs::create_dir(dir.join("disk")).unwrap();
