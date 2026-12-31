@@ -1,5 +1,6 @@
 //! Where a project's auto-saved copies are and what they are called.
 
+use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 use std::time::SystemTime;
@@ -18,6 +19,28 @@ pub fn folder(location: Option<&Path>, prefs: &Preferences) -> Option<PathBuf> {
         Some(dir) => Some(dir),
         None => Some(location?.parent()?.join(FOLDER)),
     }
+}
+
+/// Makes the folder `dir` for the copies of the project at `location` ([`folder`]), but not where
+/// a disk or a share is gone: once it is back it covers what was put in the empty folder that
+/// waits for it, and nobody finds the copy.
+pub fn make_folder(dir: &Path, location: Option<&Path>) -> std::io::Result<()> {
+    let project = location.and_then(Path::parent);
+    let beside = project.filter(|project| dir == project.join(FOLDER));
+    let above = match beside {
+        Some(project) => project,
+        None if dir.is_dir() => return Ok(()),
+        None => {
+            let mut above = dir.ancestors().skip(1);
+            above.find(|a| a.is_dir()).ok_or(ErrorKind::NotFound)?
+        }
+    };
+    // (A folder for copies alone is what an earlier version made there.)
+    let mut in_there = std::fs::read_dir(above)?.flatten();
+    if !in_there.any(|entry| beside.is_none() || entry.file_name() != FOLDER) {
+        return Err(ErrorKind::NotFound.into());
+    }
+    std::fs::create_dir_all(dir)
 }
 
 fn custom_folder(prefs: &Preferences) -> Option<PathBuf> {
@@ -218,6 +241,40 @@ mod tests {
         ] {
             assert_eq!(of(&format!("/films/{name}")), None, "{name}");
         }
+    }
+
+    #[test]
+    fn no_folder_is_made_where_a_share_is_gone() {
+        let dir = tempfile::tempdir().unwrap();
+        let share = dir.path().join("share");
+        let project = share.join("Spot.bae");
+        let gone = |copies: &Path, project: Option<&Path>| {
+            let error = make_folder(copies, project).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::NotFound);
+        };
+        let beside = share.join(FOLDER);
+        gone(&beside, Some(&project));
+        std::fs::create_dir(&share).unwrap();
+        gone(&beside, Some(&project));
+        // One the user chose, on the same share.
+        let chosen = share.join("all/copies");
+        gone(&chosen, Some(&project));
+        gone(&chosen, None);
+        assert_eq!(std::fs::read_dir(&share).unwrap().count(), 0);
+
+        std::fs::write(&project, b"").unwrap();
+        for copies in [&beside, &chosen] {
+            for _ in 0..2 {
+                make_folder(copies, Some(&project)).unwrap();
+                assert!(copies.is_dir());
+            }
+        }
+        std::fs::remove_file(&project).unwrap();
+        std::fs::remove_dir_all(share.join("all")).unwrap();
+        // What an earlier version made in the empty folder says nothing. Chosen, it is there.
+        gone(&beside, Some(&project));
+        make_folder(&beside, None).unwrap();
+        make_folder(&beside, Some(Path::new("/films/Spot.bae"))).unwrap();
     }
 
     #[test]

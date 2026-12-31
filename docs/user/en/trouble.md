@@ -23,7 +23,7 @@ Your work is most likely still there. Before you get it back, do not move or del
 
 For an `.aep`, and for a project that you never saved, you may get the last automatic copy. Then the last few minutes are missing.
 
-If BetterEffects does not ask, and the project is as it was at your last save, look for the copies yourself. The folder `BAE Auto-Save` beside the project holds `Film crash recovery.bae` and `Film auto-save 1.bae`. More about them: see [Automatic copies](project-files.md#automatic-copies).
+If BetterEffects does not ask, and the project is as it was at your last save, look for the copies yourself. The folder `BAE Auto-Save` beside the project holds `Film crash recovery.bae` and `Film auto-save 1.bae`. If the disk or network drive of the project could not be reached when the program closed, look in `Crash Recovery` and `Auto-Save`, two folders of the program: see [Where things are](linux.md#where-things-are). More about the copies: see [Automatic copies](project-files.md#automatic-copies).
 
 ## Safe mode
 
