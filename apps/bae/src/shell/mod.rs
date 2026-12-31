@@ -3680,6 +3680,12 @@ impl Shell {
     /// commands and Quit after them — and, while a value is being typed, only
     /// after the frame in which ending the edit commits it ([`CommitGate`]).
     fn run_pending(&mut self, event_loop: &ActiveEventLoop) {
+        #[cfg(target_os = "linux")]
+        if !self.pending.is_empty() && file_dialog::a_closed_menu_is_shown() {
+            self.redraw(event_loop);
+            // (That was none of those the windows ask for.)
+            self.redrawn = false;
+        }
         let batch = std::mem::take(&mut self.pending);
         let editing = self
             .view
@@ -4781,6 +4787,8 @@ impl Shell {
             frame.begin();
         }
         let output = view.egui_ctx.run_ui(input, |ui| {
+            #[cfg(target_os = "linux")]
+            let _menus = file_dialog::Menus::before(ui.ctx());
             #[cfg(not(any(target_os = "macos", windows)))]
             if let Some((menu, bar)) = &mut menu_bar {
                 let (strip, mut below) = bae_ui::menu_bar::row(ui);
@@ -5920,7 +5928,8 @@ impl ApplicationHandler<UserEvent> for Shell {
     fn new_events(&mut self, _event_loop: &ActiveEventLoop, _cause: winit::event::StartCause) {
         file_dialog::events_come(self.view.as_ref().map(|v| &*v.window));
         if let Some(text) = file_dialog::none_came() {
-            let alert = Alert::ok(AlertKind::Error, text);
+            // (Who waits for a dialog may be typing into it already.)
+            let alert = Alert::ok(AlertKind::Error, text).read_first(true);
             self.workspace.alert(PendingAlert::new(alert));
             self.request_redraw();
         }

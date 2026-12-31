@@ -23,6 +23,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
+use bae_ui::theme::color::PANEL;
 use winit::event::{ElementState, Ime, WindowEvent};
 use winit::raw_window_handle::{HasWindowHandle as _, RawWindowHandle};
 use winit::window::Window;
@@ -34,8 +35,6 @@ use x11rb::protocol::xproto::{
 };
 use x11rb::rust_connection::RustConnection;
 use x11rb::wrapper::ConnectionExt as _;
-
-use bae_ui::theme::color::PANEL;
 
 use crate::i18n::tr;
 
@@ -85,7 +84,8 @@ impl FileDialog {
     }
 
     pub fn set_parent(mut self, parent: &Window) -> Self {
-        self.owner = of_x11(parent).map(|window| Owner {
+        let handle = parent.window_handle().ok().map(|handle| handle.as_raw());
+        self.owner = handle.and_then(of_x11).map(|window| Owner {
             window,
             screens: parent
                 .available_monitors()
@@ -332,9 +332,14 @@ impl FileDialog {
     }
 }
 
+pub(super) fn is_of_x11(window: &Window) -> bool {
+    let handle = window.window_handle();
+    handle.is_ok_and(|handle| of_x11(handle.as_raw()).is_some())
+}
+
 /// The number of a window of X11's.
-pub(super) fn of_x11(window: &Window) -> Option<u32> {
-    match window.window_handle().ok()?.as_raw() {
+fn of_x11(window: RawWindowHandle) -> Option<u32> {
+    match window {
         RawWindowHandle::Xlib(handle) => handle.window.try_into().ok(),
         RawWindowHandle::Xcb(handle) => Some(handle.window.get()),
         _ => None,
@@ -1012,6 +1017,8 @@ thread_local! {
     /// For how many more rounds of the event loop there may be events from when a dialog was open.
     /// BAE gets them all when the dialog is closed, and would do then what was clicked before.
     static MEANWHILE: Cell<u8> = const { Cell::new(0) };
+    /// A menu was closed in the last pass of BAE's windows: their picture still has it.
+    static MENU_CLOSED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// The event loop is about to read what there is for BAE's windows, `window` among them.
@@ -1039,6 +1046,39 @@ pub(super) fn is_of_meanwhile(event: &WindowEvent) -> bool {
             | WindowEvent::CloseRequested => true,
             _ => false,
         }
+}
+
+/// Is there while a window's pass runs, to see whether a menu is closed in it.
+pub(super) struct Menus {
+    ctx: egui::Context,
+    open: bool,
+}
+
+impl Menus {
+    pub fn before(ctx: &egui::Context) -> Self {
+        // (The floating windows' passes run inside the main one.)
+        if ctx.viewport_id() == egui::ViewportId::ROOT {
+            MENU_CLOSED.set(false);
+        }
+        Menus {
+            ctx: ctx.clone(),
+            open: egui::Popup::is_any_open(ctx),
+        }
+    }
+}
+
+impl Drop for Menus {
+    fn drop(&mut self) {
+        if self.open && !egui::Popup::is_any_open(&self.ctx) {
+            MENU_CLOSED.set(true);
+        }
+    }
+}
+
+/// Whether BAE's windows are to be drawn once more before a dialog opens, which stops that: the
+/// menu it was chosen from would stay there behind it.
+pub(super) fn a_closed_menu_is_shown() -> bool {
+    MENU_CLOSED.take()
 }
 
 #[cfg(test)]
@@ -1218,6 +1258,60 @@ mod tests {
         // One without such a box: the desktop's own dialog is next.
         let has_none = kdialog("exit 1");
         assert_eq!(shown(&has_none, Wanted::Folder, folder), None);
+    }
+
+    /// A line in a menu of a panel's, or in one that opens beside that: one more picture is enough
+    /// to have neither in it.
+    #[test]
+    fn the_picture_after_a_choice_has_no_menu() {
+        use egui::{Event, Modifiers, PointerButton, Pos2, RawInput, Rect, vec2};
+        let ctx = bae_ui::testing::ctx_with_fonts();
+        let mut time = 0.0;
+        // Where everything is that the window shows, and whether "File" was chosen.
+        let mut draw = |events: Vec<Event>| {
+            time += 0.1;
+            let input = RawInput {
+                screen_rect: Some(Rect::from_min_size(Pos2::ZERO, vec2(600.0, 400.0))),
+                time: Some(time),
+                events,
+                ..Default::default()
+            };
+            let (mut shown, mut chosen) = (BTreeMap::new(), false);
+            let mut picture = ctx.run_ui(input, |ui| {
+                let _menus = Menus::before(ui.ctx());
+                let project = ui.menu_button("Project", |ui| {
+                    let import = ui.menu_button("Import", |ui| {
+                        let file = ui.button("File");
+                        shown.insert("File", file.rect.center());
+                        chosen = file.clicked();
+                    });
+                    shown.insert("Import", import.response.rect.center());
+                });
+                shown.insert("Project", project.response.rect.center());
+            });
+            picture.textures_delta.clear();
+            (shown, chosen)
+        };
+        let mut click = |name: &str| {
+            let pos = draw(Vec::new()).0[name];
+            let button = |pressed| Event::PointerButton {
+                pos,
+                button: PointerButton::Primary,
+                pressed,
+                modifiers: Modifiers::NONE,
+            };
+            draw(vec![Event::PointerMoved(pos), button(true)]);
+            draw(vec![button(false)])
+        };
+        click("Project");
+        click("Import");
+        assert!(!a_closed_menu_is_shown());
+        let (shown, chosen) = click("File");
+        assert!(chosen && shown.len() == 3, "{shown:?}");
+        assert!(a_closed_menu_is_shown());
+        let (shown, _) = draw(Vec::new());
+        assert!(shown.keys().eq(&["Project"]), "{shown:?}");
+        assert!(!a_closed_menu_is_shown());
     }
 
     /// Nothing keeps BAE from coming back: not a dialog that never comes, nor a program that the
