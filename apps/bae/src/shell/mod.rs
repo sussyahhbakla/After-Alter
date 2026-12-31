@@ -6488,8 +6488,7 @@ impl ApplicationHandler<UserEvent> for Shell {
             }
             UserEvent::OpenFiles(paths) => {
                 if let Some(view) = &self.view {
-                    view.window.set_minimized(false);
-                    dialogs::to_front(&view.window);
+                    dialogs::to_front_for_the_user(&view.window);
                 }
                 // A file command like File > Open: `dispatch` runs it through
                 // `view_state::run_file_command`, so the project's comps are restored.
