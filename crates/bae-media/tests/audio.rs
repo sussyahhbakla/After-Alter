@@ -162,6 +162,59 @@ fn standalone_pcm_keeps_every_sample() {
     }
 }
 
+/// M4A and MP3: every choice of the dialog, as long as it was and nothing late.
+#[cfg(all(target_os = "linux", feature = "movie-tests"))]
+#[test]
+fn compressed_sound_files_are_in_time() {
+    use bae_media::{pcm::Pcm, wav, wav::SoundWriter};
+    let dir = tempfile::tempdir().unwrap();
+    for (kind, codec) in [("m4a", "aac"), ("mp3", "mp3")] {
+        assert_eq!(bae_media::missing_sound_encoder(codec), None);
+        for (rate, channels) in [(44_100, 1), (44_100, 2), (48_000, 1), (48_000, 2)] {
+            let frames = rate as usize * 3 / 2;
+            // Louder with time; the right side is another tone.
+            let samples: Vec<f32> = (0..frames * channels)
+                .map(|i| {
+                    let (t, side) = ((i / channels) as f32 / rate as f32, i % channels);
+                    let tone = [440.0, 660.0][side];
+                    (std::f32::consts::TAU * tone * t).sin() * 0.4 * t
+                })
+                .collect();
+            for kbps in wav::bitrates(kind, channels as u16) {
+                let name = format!("{rate} {channels} {kbps}.{kind}");
+                let path = dir.path().join(&name);
+                let of = channels as u16;
+                let writer = SoundWriter::create(&path, kind, rate, of, Pcm::Int16, Some(kbps));
+                let mut writer = writer.unwrap();
+                for part in samples.chunks(1600 * channels) {
+                    writer.write_interleaved(part).unwrap();
+                }
+                let bytes = writer.finish().unwrap();
+                assert_eq!(bytes, std::fs::metadata(&path).unwrap().len());
+                let mut file = FileAudio::open(&path).unwrap();
+                let info = file.info().clone();
+                assert_eq!(info.codec, codec, "{name}");
+                assert_eq!((info.sample_rate, info.channels), (rate, of), "{name}");
+                let heard = file.read(0, 3 * u64::from(rate)).unwrap().samples;
+                let longer = heard.len() as i64 / channels as i64 - frames as i64;
+                // (The last packet of MP3 can be filled up.)
+                assert!((0..=1152).contains(&longer), "{name}: {longer} longer");
+                // How far off it is, read some samples earlier or later.
+                let off = |late: usize| {
+                    let pairs = heard[late * channels..]
+                        .iter()
+                        .zip(&samples[8 * channels..]);
+                    let apart = pairs.map(|(a, b)| (a - b).powi(2)).sum::<f32>();
+                    (apart / samples.len() as f32).sqrt()
+                };
+                let best = (0..=16).min_by(|a, b| off(*a).total_cmp(&off(*b)));
+                assert_eq!(best, Some(8), "{name} is late or early");
+                assert!(off(8) < 0.02, "{name}: {} off", off(8));
+            }
+        }
+    }
+}
+
 #[test]
 fn waveform_from_file_matches_memory() {
     let dir = tempfile::tempdir().unwrap();

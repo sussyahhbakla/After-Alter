@@ -460,6 +460,9 @@ impl EncodeSettings {
             }
             return Ok(());
         }
+        if matches!(self.codec, VideoCodec::ProRes(_)) && !mov {
+            return bad("ProRes movies are QuickTime (.mov) files".into());
+        }
         if self.codec == VideoCodec::Animation {
             if !mov {
                 return bad("Animation movies are QuickTime (.mov) files".into());

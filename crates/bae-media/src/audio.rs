@@ -71,6 +71,7 @@ pub fn unread_sound(path: &std::path::Path) -> Option<UnreadSound> {
     let track = (format.as_ref()).and_then(|f| f.default_track(TrackType::Audio));
     let params = track.and_then(|t| t.codec_params.as_ref()?.audio());
     let kind = match params.map(|p| p.codec) {
+        Some(id::CODEC_ID_AAC) => "AAC",
         Some(id::CODEC_ID_AC3) => "Dolby Digital (AC-3)",
         Some(id::CODEC_ID_EAC3) => "Dolby Digital Plus (E-AC-3)",
         Some(id::CODEC_ID_ALAC) => "Apple Lossless (ALAC)",
@@ -494,6 +495,11 @@ impl FileAudio {
                     .then(|| crate::component::Sound::open(path));
                 match (component, native) {
                     (Some(Ok(reader)), _) => Reader::Component(Box::new(reader)),
+                    // (It would play twice as fast.)
+                    (component, Ok(reader)) if reader.is_half() => {
+                        let error = component.and_then(Result::err);
+                        return Err(error.unwrap_or(MediaError::DecoderComponentRequired));
+                    }
                     // What was found by chance is not sound, but noise: rather none.
                     (_, Ok(reader)) if !reader.searched => Reader::Native(Box::new(reader)),
                     (Some(Err(error)), _) | (None, Err(error)) => return Err(error),
@@ -643,6 +649,12 @@ impl NativeAudio {
     /// header is rejected.)
     fn may_be_half(&self) -> bool {
         self.info.codec == "aac" && self.core_rate() <= 24_000
+    }
+
+    /// Whether it certainly is: the file has the sample rate of the whole. (A stream of AAC, which
+    /// says nothing, plays without its high notes.)
+    fn is_half(&self) -> bool {
+        self.may_be_half() && self.core_rate() < self.info.sample_rate
     }
 
     /// The sample rate of what is decoded: a file with HE-AAC can say another one.

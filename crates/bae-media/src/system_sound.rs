@@ -24,16 +24,13 @@ const PREROLL: u64 = 65_536;
 /// What a stream of AAC (`.aac`, without a container that says so) has in front of
 /// its sound, in sample frames, as AE 26.2.1 has it: one packet; with band
 /// replication (`sbr`) the encoder's and the decoder's delay.
-#[cfg(any(windows, target_vendor = "apple"))]
 pub(crate) fn aac_stream_lead(sbr: bool) -> i64 {
     if sbr { ENCODER_DELAY + SBR_DELAY } else { 1024 }
 }
 
 /// The delay of the common encoders.
-#[cfg(any(windows, target_vendor = "apple"))]
 pub(crate) const ENCODER_DELAY: i64 = 2112;
 /// The delay of band replication in the decoder.
-#[cfg(any(windows, target_vendor = "apple"))]
 pub(crate) const SBR_DELAY: i64 = 962;
 
 /// Sound as it comes out of a decoder, interleaved.
