@@ -461,6 +461,27 @@ fn copies_go_to_this_computer_while_the_projects_folder_is_away() {
     assert!(!holds(&second, "/Back"));
 }
 
+/// The share the project is on is gone, and the empty folder it is mounted on is left. A copy in
+/// there would be covered once it is back.
+#[test]
+fn no_copy_goes_into_the_empty_folder_of_a_share() {
+    let dir = tempfile::tempdir().unwrap();
+    let (share, app) = (dir.path().join("share"), dir.path().join("app"));
+    fs::create_dir(&share).unwrap();
+    let prefs = Preferences::default();
+    let (doc, project) = dirty_project(&share, "Spot.baez");
+    fs::rename(&share, dir.path().join("unmounted")).unwrap();
+    fs::create_dir(&share).unwrap();
+    let mut auto = AutoSave::new(Some(app.clone()));
+    let due = auto.deadline(&prefs).unwrap();
+    let copy = auto.tick(due, &prefs, &doc, None).unwrap().unwrap();
+    assert!(copy.starts_with(&app), "{}", copy.display());
+    assert_eq!(fs::read_dir(&share).unwrap().count(), 0);
+    let why = auto.why_away().unwrap();
+    assert!(why.contains("does not exist"), "{why}");
+    assert_eq!(auto.left_copy(&project, true), Some(Offer::Away(copy)));
+}
+
 /// While an earlier copy still waits for a folder that does not answer, the
 /// next goes to this computer at once.
 #[test]
@@ -590,7 +611,12 @@ impl Desk {
     }
 
     fn app(&self) -> PathBuf {
-        self.dir.path().join("app")
+        self.dir.path().join("data").join(UNTITLED_FOLDER)
+    }
+
+    /// Where a crash puts a copy on this computer.
+    fn crashes(&self) -> PathBuf {
+        self.dir.path().join("data/Crash Recovery")
     }
 
     /// The next session.
@@ -598,11 +624,7 @@ impl Desk {
         self.session_after(None, None)
     }
 
-    fn session_after(
-        &self,
-        crash: Option<(PathBuf, LeftBy)>,
-        began: Option<SystemTime>,
-    ) -> AutoSave {
+    fn session_after(&self, crash: Option<Left>, began: Option<SystemTime>) -> AutoSave {
         let note = self.dir.path().join(left::FILE_NAME);
         let mut auto = AutoSave::new(Some(self.app())).noted_in(note, crash, began);
         for _ in 0..500 {
@@ -784,6 +806,35 @@ fn a_bae_project_is_offered_itself() {
     assert_eq!(desk.session().newest_left(), None);
 }
 
+/// The folder of a `.bae` was away when BAE ended: it has not got the last changes, the copy on
+/// this computer has.
+#[test]
+fn a_bae_project_whose_folder_was_away_is_offered_the_copy() {
+    let desk = Desk::new();
+    let (doc, project) = dirty_project(desk.dir.path(), "Spot.bae");
+    let mut auto = desk.session();
+    desk.copy(&mut auto, &doc);
+    drop(auto);
+    let copy = desk.crashes().join("Spot 3b334b97 crash recovery.bae");
+    doc.save_copy(&copy).unwrap();
+    let left = Left {
+        project: Some(project.clone()),
+        copy: copy.clone(),
+        by: LeftBy::Closed,
+    };
+    let mut auto = desk.session_after(Some(left), None);
+    let offer = Offer::Copy(copy.clone(), LeftBy::Closed);
+    assert_eq!(auto.newest_left(), Some(offer.clone()));
+    // The user opens the project first.
+    auto.opened(&project, &doc);
+    assert_eq!(auto.left_copy(&project, true), Some(offer));
+    assert_eq!(desk.session().left.kept(), [copy]);
+    // Not Needed, said of the project.
+    auto.forget(&project);
+    assert_eq!(auto.left_copy(&project, true), None);
+    assert_eq!(desk.session().newest_left(), None);
+}
+
 /// Saved, given up, or another project opened: nothing is left to ask about.
 #[test]
 fn a_session_that_ends_normally_leaves_nothing() {
@@ -841,19 +892,175 @@ fn copies_of_an_earlier_version_are_offered_and_stay() {
 /// if the user goes on without it first.
 #[test]
 fn the_copy_of_a_crash_takes_the_place_of_the_last_auto_save() {
+    for (is_here, name, is_noted) in [
+        (false, "Spot crash recovery.bae", false),
+        // The project's folder did not answer: it is on this computer, called otherwise.
+        (true, "Spot 3b334b97 crash recovery.bae", true),
+    ] {
+        let desk = Desk::new();
+        let (mut doc, project) = dirty_project(desk.dir.path(), "Spot.bae");
+        let mut auto = desk.session();
+        desk.copy(&mut auto, &doc);
+        edit(&mut doc, "/Last");
+        let beside = desk.dir.path().join(FOLDER);
+        let crash = if is_here { desk.crashes() } else { beside }.join(name);
+        doc.save_copy(&crash).unwrap();
+        drop(auto);
+        // The first start after it ends, too, before it asks.
+        let note = desk.dir.path().join(left::FILE_NAME);
+        let left = Left {
+            project: is_noted.then_some(project),
+            copy: crash.clone(),
+            by: LeftBy::Last,
+        };
+        drop(AutoSave::new(Some(desk.app())).noted_in(note, Some(left), None));
+        assert_eq!(desk.session().left.kept(), [crash]);
+    }
+}
+
+/// A copy was opened and BAE crashed: that copy has all of it.
+#[test]
+fn the_copy_of_a_crash_takes_the_place_of_the_one_that_was_opened() {
     let desk = Desk::new();
     let (mut doc, _) = dirty_project(desk.dir.path(), "Spot.bae");
+    let opened = desk.dir.path().join(FOLDER).join("Spot auto-save 1.bae");
+    doc.save_copy(&opened).unwrap();
+    doc.open(&opened).unwrap();
     let mut auto = desk.session();
+    auto.opened(&opened, &doc);
+    drop(auto);
+    let crash = desk.crashes().join("Spot (recovered) crash recovery.bae");
+    doc.save_copy(&crash).unwrap();
+    let left = Left {
+        project: None,
+        copy: crash.clone(),
+        by: LeftBy::Last,
+    };
+    assert_eq!(desk.session_after(Some(left), None).left.kept(), [crash]);
+}
+
+/// The user goes on without the copy of a crash, and there is another crash: the first copy has
+/// what the second has not.
+#[test]
+fn the_copy_of_a_crash_does_not_take_the_place_of_an_earlier_one() {
+    let desk = Desk::new();
+    let (doc, project) = dirty_project(desk.dir.path(), "Spot.bae");
+    let copies = ["", " 2"].map(|n| {
+        let name = format!("Spot crash recovery{n}.bae");
+        desk.dir.path().join(FOLDER).join(name)
+    });
+    for copy in &copies {
+        later();
+        doc.save_copy(copy).unwrap();
+        let left = Left {
+            project: Some(project.clone()),
+            copy: copy.clone(),
+            by: LeftBy::Last,
+        };
+        desk.session_after(Some(left), None);
+    }
+    assert_eq!(desk.session().left.kept(), copies);
+}
+
+/// The copy of the last session is on a disk that the user opens in the file manager after BAE has
+/// started: the project offers it then, and not the older one auto-save made.
+#[test]
+fn a_copy_on_a_disk_that_comes_later_is_not_forgotten() {
+    let desk = Desk::new();
+    let disk = desk.dir.path().join("disk");
+    fs::create_dir(&disk).unwrap();
+    let film = ae_film(&disk, "t1");
+    let mut doc = Document::new(None);
+    doc.open(&film).unwrap();
+    let mut auto = desk.session();
+    edit(&mut doc, "/First");
     desk.copy(&mut auto, &doc);
     edit(&mut doc, "/Last");
-    let crash = desk.dir.path().join(FOLDER).join("Spot crash recovery.bae");
-    doc.save_copy(&crash).unwrap();
+    let copy = disk.join(FOLDER).join("Film.aep crash recovery.bae");
+    doc.save_copy(&copy).unwrap();
     drop(auto);
-    // The first start after it ends, too, before it asks.
-    let note = desk.dir.path().join(left::FILE_NAME);
-    let left = Some((crash.clone(), LeftBy::Last));
-    drop(AutoSave::new(Some(desk.app())).noted_in(note, left, None));
-    assert_eq!(desk.session().left.kept(), [crash]);
+
+    let unmounted = desk.dir.path().join("unmounted");
+    fs::rename(&disk, &unmounted).unwrap();
+    let left = Left {
+        project: Some(film.clone()),
+        copy: copy.clone(),
+        by: LeftBy::Closed,
+    };
+    let mut auto = desk.session_after(Some(left), None);
+    assert_eq!(auto.newest_left(), None);
+    assert_eq!(auto.left_copy(&film, true), None);
+    assert_eq!(auto.left.kept(), std::slice::from_ref(&copy));
+
+    fs::rename(&unmounted, &disk).unwrap();
+    let offer = |by| Some(Offer::Copy(copy.clone(), by));
+    assert_eq!(auto.left_copy(&film, true), offer(LeftBy::Closed));
+    // Nobody opened it: the start after this one has it.
+    assert_eq!(desk.session().newest_left(), offer(LeftBy::Earlier));
+    doc.open(&copy).unwrap();
+    assert_eq!(auto.opened(&copy, &doc), Some(film.clone()));
+    assert_eq!(auto.left_copy(&film, true), None);
+    assert!(auto.left.kept().is_empty());
+}
+
+/// The newest copy of a project may be on its own disk, an older one on this computer.
+#[test]
+fn a_project_offers_the_newest_of_its_copies() {
+    let desk = Desk::new();
+    let film = desk.dir.path().join("Film.aep");
+    let copy = |name: &str, age: u64, by| {
+        let copy = desk.dir.path().join(name);
+        fs::write(&copy, b"").unwrap();
+        let file = fs::File::options().append(true).open(&copy).unwrap();
+        let made = SystemTime::now() - Duration::from_secs(age);
+        file.set_modified(made).unwrap();
+        let project = Some(film.clone());
+        Left { project, copy, by }
+    };
+    let (older, newer) = (
+        copy("a.bae", 60, LeftBy::Earlier),
+        copy("b.bae", 30, LeftBy::Earlier),
+    );
+    // (The clock of a share may be another.)
+    let last = copy("c.bae", 90, LeftBy::Last);
+    for (before, away, newest) in [
+        (vec![&older], vec![&newer], &newer),
+        (vec![&newer], vec![&older], &newer),
+        (vec![&newer], vec![&last], &last),
+    ] {
+        let all = |copies: Vec<&Left>| copies.into_iter().cloned().collect();
+        let copies = LeftCopies::with(all(before), all(away));
+        assert_eq!(copies.of(&film, |_| true).as_ref(), Some(newest));
+        assert!(
+            copies
+                .of(&film, |l| l != newest)
+                .is_some_and(|l| &l != newest)
+        );
+        let other = desk.dir.path().join("Other.aep");
+        assert_eq!(copies.of(&other, |_| true), None);
+    }
+}
+
+/// A share that does not answer holds up only its own copies.
+#[test]
+fn copies_are_found_while_a_share_does_not_answer() {
+    fn made(copy: &Path) -> Option<SystemTime> {
+        if copy.starts_with("/silent") {
+            std::thread::sleep(Duration::from_secs(60));
+        }
+        Some(SystemTime::UNIX_EPOCH)
+    }
+    let left = |copy: &str| Left {
+        project: None,
+        copy: copy.into(),
+        by: LeftBy::Last,
+    };
+    let (silent, here) = (left("/silent/a.bae"), left("/here/b.bae"));
+    let began = Instant::now();
+    let copies = vec![here.clone(), silent.clone()];
+    let found = left::look_at(copies, Duration::from_millis(500), made);
+    assert_eq!(found, [(silent, false), (here, true)]);
+    assert!(began.elapsed() < Duration::from_secs(30));
 }
 
 /// The owner logged out twice. The first time there was a copy, and they went on without it. The
@@ -882,13 +1089,18 @@ fn an_older_copy_is_not_told_as_the_last_work() {
     // The next one was closed from outside. Its copy counts, whatever time the computer it lies
     // on has.
     let newest = desk.dir.path().join(FOLDER).join("Film crash recovery.bae");
+    let left = Left {
+        project: None,
+        copy: newest.clone(),
+        by: LeftBy::Closed,
+    };
     fs::create_dir_all(newest.parent().unwrap()).unwrap();
     edit(&mut first, "/Newest");
     first.save_copy(&newest).unwrap();
     let hour = Duration::from_secs(3600);
     let file = fs::File::options().append(true).open(&newest).unwrap();
     file.set_modified(SystemTime::now() - hour).unwrap();
-    let closed = desk.session_after(Some((newest.clone(), LeftBy::Closed)), None);
+    let closed = desk.session_after(Some(left), None);
     let (offer, text) = asked(&closed);
     assert_eq!(offer, Offer::Copy(newest.clone(), LeftBy::Closed));
     assert!(text.contains("closed by the system"), "{text}");
