@@ -12,7 +12,8 @@ a real Plasma session, a pen or a loudspeaker does is still to be seen on the ow
 | `.aepx` (XML) and `.aet` (templates): open, save, "Save a Copy As XML" | 30 real files; the same project saved in both formats reads the same |
 | Animation presets (`.ffx`) | 59 presets applied to a text and a solid layer, all without an error |
 | Effects | 299 of After Effects' 303 are there. About a thousand pictures from After Effects are compared with every change. 74 effects match almost exactly, 145 differ (many too little to see) or are random, 80 were never compared |
-| Keyboard | 569 of 622 After Effects shortcuts work like in After Effects, with the Windows keys. All can be changed in Edit > Keyboard Shortcuts |
+| Menus | 488 of After Effects' menu commands do the same here, 7 do most of it (see below). 20 commands that open Adobe's services (Bridge, Media Encoder, Dynamic Link …) are grey |
+| Keyboard | 569 of 622 After Effects shortcuts are marked as working in the program's own table, with the Windows keys. Seven more that the table calls missing were pressed and work: 1, 2, 3, 4, 5, 6 and Ctrl+T. All can be changed in Edit > Keyboard Shortcuts |
 | Export | H.264, HEVC and ProRes movies, picture sequences |
 | Scripts | `.jsx`, `.jsxbin`, ScriptUI panels |
 
@@ -24,5 +25,11 @@ a real Plasma session, a pen or a loudspeaker does is still to be seen on the ow
 | Extension panels (CEP, `.zxp`) | Not shown |
 | Cineware, Mocha AE, mocha shape, Camera-Shake Deblur | These four effects are missing; a project that uses them opens, the effect does nothing and is kept when saving |
 | Decoding and encoding movies on the graphics card | The processor does it |
+| The Tracker panel's own keys (arrow keys, Alt+[ and Alt+]) | They do nothing; the panel itself works with the mouse |
+
+## Missing in the original, too
+
+BetterEffects does not have these on any system yet: Layer > New > Content-Aware Fill Layer (the Content-Aware Fill panel is there), Align Video to Data, the
+two film looks in View > Simulate Output, and the script console (Ctrl+F12). Track Mask has no face tracking.
 
 What else was found and is being repaired: [audit/](audit/README.md).
