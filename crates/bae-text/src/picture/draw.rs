@@ -10,6 +10,7 @@ use std::sync::Arc;
 
 use bae_vector::Rgba;
 use parking_lot::Mutex;
+use skrifa::instance::NormalizedCoord;
 use vello::Scene;
 use vello::peniko::{
     Blob, Brush, Color, Fill, ImageAlphaType, ImageBrush, ImageData, ImageFormat, ImageQuality,
@@ -153,6 +154,15 @@ fn glyph_at(run: &GlyphRun, glyph: &PositionedGlyph, transform: Affine) -> Affin
         * Affine::scale(f64::from(run.font_size))
 }
 
+/// From the units of the font to an em, y down, for a glyph of outlines in several colours; `None`: it
+/// is none.
+fn units(font: &FontRef<'_>, glyph: GlyphId) -> Option<Affine> {
+    let head = font.head().ok().filter(|_| is_colored(font, glyph))?;
+    let unit = 1.0 / f64::from(head.units_per_em());
+    unit.is_finite()
+        .then_some(Affine::scale_non_uniform(unit, -unit))
+}
+
 impl Picture {
     /// Of a glyph; `None`: it is of outlines in several colours, or damaged.
     fn of(font: &FontRef<'_>, glyph: GlyphId) -> Option<Self> {
@@ -216,25 +226,31 @@ pub struct Drawn {
 /// Whether `glyph` is a picture that [`drawn`] draws.
 #[cfg(target_os = "linux")]
 pub fn is_drawn(font: &FontRef<'_>, glyph: GlyphId) -> bool {
-    font.color_glyphs().get(glyph).is_none() && bitmap_of(font, glyph).is_some()
+    units(font, glyph).is_some() || bitmap_of(font, glyph).is_some()
 }
 
 /// The picture of a glyph where an em is `size` pixels.
 #[cfg(target_os = "linux")]
 pub fn drawn(font: &FontRef<'_>, glyph: GlyphId, size: f32) -> Option<Drawn> {
     let outline = font.glyph_metrics(Size::new(1.0), LocationRef::default());
-    let bounds = alone(font, glyph, LocationRef::default(), outline.bounds(glyph))?;
+    let outline = outline.bounds(glyph);
+    let bounds = drawn_box(font, glyph, LocationRef::default(), outline)?;
     let [left, low, right, high] = bounds.map(|n| f64::from(n) * f64::from(size));
     let bounds = Rect::new(left, -high, right, -low).expand();
     let (width, height) = (bounds.width(), bounds.height());
     if !(1.0..2048.0).contains(&width) || !(1.0..2048.0).contains(&height) {
         return None;
     }
-    let picture = Picture::of(font, glyph)?;
     let (width, height) = (width as u16, height as u16);
     let mut ctx = RenderContext::new(width, height);
     let em = Affine::translate((-bounds.x0, -bounds.y0)) * Affine::scale(size.into());
-    picture.draw_in(&mut ctx, em);
+    if let Some(units) = units(font, glyph) {
+        // (Few have any of the text's colour, which is a light one there.)
+        let at = LocationRef::default();
+        colors::draw(&mut ctx, font, glyph, at, em * units, Color::WHITE);
+    } else {
+        Picture::of(font, glyph)?.draw_in(&mut ctx, em);
+    }
     let mut pixels = Pixmap::new(width, height);
     ctx.render(&mut pixels, &mut vello_cpu::Resources::new());
     Some(Drawn {
@@ -305,16 +321,27 @@ pub(crate) fn draw_cpu(
     if !HERE || is_plain(run) || look(run, glyph.id) != Look::Picture {
         return false;
     }
-    let Some(drawable) = picture(run, glyph.id) else {
+    let drawable = picture(run, glyph.id);
+    let font = FontRef::from_index(run.font.data.as_ref(), run.font.index);
+    let font = font.ok().filter(|_| drawable.is_none());
+    let units = font.as_ref().and_then(|f| units(f, GlyphId::new(glyph.id)));
+    if drawable.is_none() && units.is_none() {
         return false;
-    };
-    if let Some([.., alpha]) = color {
+    }
+    if let Some([r, g, b, alpha]) = color {
         // (It has no images that are more transparent than their pixels.)
         if alpha < 1.0 {
             ctx.push_opacity_layer(alpha.max(0.0));
         }
         let em = glyph_at(run, glyph, transform);
-        drawable.picture.draw_in(ctx, em);
+        if let Some(drawable) = drawable {
+            drawable.picture.draw_in(ctx, em);
+        } else if let (Some(font), Some(units)) = (&font, units) {
+            let coords = run.normalized_coords.iter();
+            let coords: Vec<_> = coords.map(|c| NormalizedCoord::from_bits(*c)).collect();
+            let (glyph, at) = (GlyphId::new(glyph.id), LocationRef::new(&coords));
+            colors::draw(ctx, font, glyph, at, em * units, Color::new([r, g, b, 1.0]));
+        }
         ctx.set_transform(transform);
         if alpha < 1.0 {
             ctx.pop_layer();

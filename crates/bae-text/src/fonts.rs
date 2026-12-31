@@ -843,17 +843,26 @@ impl FontSystem {
     /// Finds what [`Self::substitute`] says of each of `chars`. All of them at once: where the
     /// system has no answer, every font is looked into.
     pub(crate) fn find_substitutes(&mut self, chars: impl IntoIterator<Item = char>) {
-        use fontique::{FamilyId, GenericFamily, Query, QueryFamily, QueryStatus};
+        use fontique::{FamilyId, GenericFamily, Query, QueryFamily, QueryFont, QueryStatus};
         use icu_properties::{CodePointMapData, PropertyNamesShort, props::Script};
         let known = |c: &char| self.substitutes.contains_key(c);
         let chars: Vec<char> = chars.into_iter().filter(|c| !known(c)).collect();
         if chars.is_empty() {
             return;
         }
+        // (On Linux there are fonts for terminals that nothing is drawn with.)
+        #[cfg(target_os = "linux")]
+        let is_drawn = |f: &QueryFont| {
+            let font = skrifa::FontRef::from_index(f.blob.as_ref(), f.index);
+            font.is_ok_and(|font| stand_in::is_drawn(&font))
+        };
+        #[cfg(not(target_os = "linux"))]
+        let is_drawn = |_: &QueryFont| true;
         let has = |query: &mut Query<'_>, ch: char| {
             let mut found = None;
             query.matches_with(|f| {
-                if f.charmap().and_then(|m| m.map(ch)).is_some_and(|g| g != 0) {
+                let glyph = f.charmap().and_then(|m| m.map(ch));
+                if glyph.is_some_and(|g| g != 0) && is_drawn(f) {
                     found = Some(f.family.0);
                     QueryStatus::Stop
                 } else {
@@ -926,8 +935,10 @@ impl FontSystem {
             query.set_families(all.into_iter().map(|(_, id)| id));
             query.matches_with(|f| {
                 if let Some(map) = f.charmap() {
+                    let mut drawn = None;
                     left.retain(|&ch| {
-                        let has = map.map(ch).is_some_and(|g| g != 0);
+                        let has = map.map(ch).is_some_and(|g| g != 0)
+                            && *drawn.get_or_insert_with(|| is_drawn(f));
                         if has {
                             found.push((ch, f.family.0));
                         }
@@ -1050,8 +1061,12 @@ impl FontSystem {
                 continue;
             };
             for face in faces_of(info.name(), font, data.as_ref()) {
-                let there = |o: &FontFace| o.postscript_name == face.postscript_name;
-                if face.instance.is_none() || !out.iter().any(there) {
+                // (A file that lies in two folders gives each of its faces twice.)
+                let there = |o: &FontFace| match face.instance {
+                    None => *o == face,
+                    Some(_) => o.postscript_name == face.postscript_name,
+                };
+                if !out.iter().any(there) {
                     out.push(face);
                 }
             }

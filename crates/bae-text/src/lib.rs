@@ -51,11 +51,13 @@ pub use layout::{
     CharKind, GlyphRun, Justification, PositionedGlyph, TextChar, TextLayout, TextLine, TextPaint,
     TextStroke, layout_text, pair_kerning,
 };
-pub use named::name_fonts;
+pub use named::{EMOJI, name_fonts};
 pub use outline::{CharOutline, char_outlines, layout_layer};
 
 #[cfg(target_os = "linux")]
 pub use fonts::{font_folders, fonts_in, fonts_stamp};
+#[cfg(target_os = "linux")]
+pub use here::font_here;
 
 /// Emoji for text that somebody else draws: the interface.
 #[cfg(all(feature = "render", target_os = "linux"))]

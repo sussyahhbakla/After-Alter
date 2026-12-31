@@ -717,11 +717,11 @@ impl<'a> DrawGlyphs<'a> {
             match emoji {
                 // TODO: This really needs to be moved to resolve time to get proper caching, etc.
                 EmojiLikeGlyph::Bitmap(bitmap) => {
+                    // BAE patch: a damaged font names any size.
+                    let size = bitmap_size(&bitmap);
                     let image = match bitmap.data {
                         bitmap::BitmapData::Bgra(data) => {
-                            if bitmap.width * bitmap.height * 4
-                                != u32::try_from(data.len()).unwrap()
-                            {
+                            if size != Some(data.len()) {
                                 // TODO: Error once?
                                 log::error!("Invalid font");
                                 continue;
@@ -757,10 +757,19 @@ impl<'a> DrawGlyphs<'a> {
                                 log::error!("Unsupported `output_color_type`");
                                 continue;
                             }
-                            let mut buf = vec![0; reader.output_buffer_size().unwrap_or_default()]
-                                .into_boxed_slice();
-
-                            let info = reader.next_frame(&mut buf).unwrap();
+                            // BAE patch: the size is looked at before there is room made for it, and a
+                            // damaged picture is left out.
+                            let Some(size) =
+                                size.filter(|size| reader.output_buffer_size() == Some(*size))
+                            else {
+                                log::error!("Unexpected width and height");
+                                continue;
+                            };
+                            let mut buf = vec![0; size].into_boxed_slice();
+                            let Ok(info) = reader.next_frame(&mut buf) else {
+                                log::error!("Invalid PNG in font");
+                                continue;
+                            };
                             if info.width != bitmap.width || info.height != bitmap.height {
                                 log::error!("Unexpected width and height");
                                 continue;
@@ -796,6 +805,11 @@ impl<'a> DrawGlyphs<'a> {
                             let data: Box<[u8]> = alphas
                                 .flat_map(|alpha| [u8::MAX, u8::MAX, u8::MAX, alpha])
                                 .collect();
+                            // BAE patch: a damaged font has less than it says.
+                            if size.is_none_or(|size| data.len() < size) {
+                                log::error!("Invalid font");
+                                continue;
+                            }
 
                             ImageData {
                                 // TODO: The design of the Blob type forces the double boxing
@@ -859,20 +873,29 @@ impl<'a> DrawGlyphs<'a> {
                             .glyph_transform
                             .unwrap_or(Transform::IDENTITY)
                             .to_kurbo();
-                    colr.paint(
+                    // BAE patch: in a damaged font there are no colors, or the drawing ends in its
+                    // middle, with layers that nobody has closed.
+                    let Ok(cpal) = font.cpal() else {
+                        log::error!("Invalid font");
+                        continue;
+                    };
+                    let mut painter = DrawColorGlyphs {
+                        scene: self.scene,
+                        cpal: &cpal,
+                        outlines: &font.outline_glyphs(),
+                        transform_stack: vec![Transform::from_kurbo(&transform)],
+                        clip_box: DEFAULT_CLIP_RECT,
+                        clip_depth: 0,
+                        open_layers: 0,
                         location,
-                        &mut DrawColorGlyphs {
-                            scene: self.scene,
-                            cpal: &font.cpal().unwrap(),
-                            outlines: &font.outline_glyphs(),
-                            transform_stack: vec![Transform::from_kurbo(&transform)],
-                            clip_box: DEFAULT_CLIP_RECT,
-                            clip_depth: 0,
-                            location,
-                            foreground_brush: self.brush,
-                        },
-                    )
-                    .unwrap();
+                        foreground_brush: self.brush,
+                    };
+                    if let Err(error) = colr.paint(location, &mut painter) {
+                        log::error!("Invalid font: {error}");
+                    }
+                    for _ in 0..painter.open_layers {
+                        painter.scene.pop_layer();
+                    }
                 }
             }
         }
@@ -886,6 +909,15 @@ impl<'a> DrawGlyphs<'a> {
                 .truncate(self.run.normalized_coords.start);
         }
     }
+}
+
+/// BAE patch: how many bytes `bitmap` has as RGBA, by the size the font says; `None`: no font has pictures
+/// that large, and it is damaged.
+fn bitmap_size(bitmap: &bitmap::BitmapGlyph<'_>) -> Option<usize> {
+    const LARGEST: u32 = 4096;
+    let (width, height) = (bitmap.width, bitmap.height);
+    let fits = (1..=LARGEST).contains(&width) && (1..=LARGEST).contains(&height);
+    fits.then_some(width as usize * height as usize * 4)
 }
 
 struct BitmapMask {
@@ -957,6 +989,8 @@ struct DrawColorGlyphs<'a> {
     outlines: &'a OutlineGlyphCollection<'a>,
     clip_box: Rect,
     clip_depth: u32,
+    /// BAE patch: how many layers of the scene are open.
+    open_layers: u32,
     location: LocationRef<'a>,
     foreground_brush: BrushRef<'a>,
 }
@@ -973,19 +1007,18 @@ impl ColorPainter for DrawColorGlyphs<'_> {
     }
 
     fn push_clip_glyph(&mut self, glyph_id: GlyphId) {
-        let Some(outline) = self.outlines.get(glyph_id) else {
-            log::warn!("Color Glyph (emoji) rendering: Color Glyph references missing outline");
-            // TODO: In theory, we should record the name of the emoji font used, etc. here
-            return;
-        };
-
+        // BAE patch: a clip is popped for each, so there is one for an outline that is missing or
+        // damaged, too: nothing is seen through it.
         let mut path = BezPathOutline(BezPath::new());
         let draw_settings = DrawSettings::unhinted(Size::unscaled(), self.location);
-
-        let Ok(_) = outline.draw(draw_settings, &mut path) else {
-            return;
-        };
+        let outline = self.outlines.get(glyph_id);
+        if !outline.is_some_and(|outline| outline.draw(draw_settings, &mut path).is_ok()) {
+            log::warn!("Color Glyph (emoji) rendering: Color Glyph references missing outline");
+            // TODO: In theory, we should record the name of the emoji font used, etc. here
+            path.0 = BezPath::new();
+        }
         self.clip_depth += 1;
+        self.open_layers += 1;
         self.scene
             .push_clip_layer(Fill::NonZero, self.last_transform().to_kurbo(), &path.0);
     }
@@ -998,15 +1031,19 @@ impl ColorPainter for DrawColorGlyphs<'_> {
             clip_box.y_max.into(),
         );
         if self.clip_depth == 0 {
-            self.clip_box = clip_box;
+            // BAE patch: in the target's pixels, in which `fill` fills it.
+            let transform = self.last_transform().to_kurbo();
+            self.clip_box = transform.transform_rect_bbox(clip_box);
         }
         self.clip_depth += 1;
+        self.open_layers += 1;
         self.scene
             .push_clip_layer(Fill::NonZero, self.last_transform().to_kurbo(), &clip_box);
     }
 
     fn pop_clip(&mut self) {
         self.scene.pop_layer();
+        self.open_layers -= 1;
         self.clip_depth -= 1;
         if self.clip_depth == 0 {
             self.clip_box = DEFAULT_CLIP_RECT;
@@ -1014,12 +1051,13 @@ impl ColorPainter for DrawColorGlyphs<'_> {
     }
 
     fn fill(&mut self, brush: skrifa::color::Brush<'_>) {
+        let transform = self.last_transform().to_kurbo() * brush_flip(&brush);
         let brush = conv_brush(brush, self.cpal, self.foreground_brush);
         self.scene.fill(
             Fill::NonZero,
             Affine::IDENTITY,
             &brush,
-            Some(self.last_transform().to_kurbo()),
+            Some(transform),
             &self.clip_box,
         );
     }
@@ -1042,17 +1080,20 @@ impl ColorPainter for DrawColorGlyphs<'_> {
             // TODO:
             _ => Compose::SrcOver,
         };
+        self.open_layers += 1;
         self.scene.push_layer(
             Fill::NonZero,
             blend,
             1.0,
-            self.last_transform().to_kurbo(),
+            // BAE patch: it is in the target's pixels.
+            Affine::IDENTITY,
             &self.clip_box,
         );
     }
 
     fn pop_layer(&mut self) {
         self.scene.pop_layer();
+        self.open_layers -= 1;
     }
 
     fn fill_glyph(
@@ -1074,13 +1115,14 @@ impl ColorPainter for DrawColorGlyphs<'_> {
         };
 
         let transform = self.last_transform();
+        let brush_transform = brush_transform
+            .map_or(Affine::IDENTITY, |it| conv_skrifa_transform(it).to_kurbo())
+            * brush_flip(&brush);
         self.scene.fill(
             Fill::NonZero,
             transform.to_kurbo(),
             &conv_brush(brush, self.cpal, self.foreground_brush),
-            brush_transform
-                .map(conv_skrifa_transform)
-                .map(|it| it.to_kurbo()),
+            Some(brush_transform),
             &path.0,
         );
     }
@@ -1133,6 +1175,16 @@ fn conv_skrifa_transform(transform: skrifa::color::Transform) -> Transform {
     }
 }
 
+/// BAE patch: skrifa gives the angles of a sweep gradient clockwise, but the units of a font go up. See
+/// <https://github.com/linebender/vello/pull/1221>.
+fn brush_flip(brush: &skrifa::color::Brush<'_>) -> Affine {
+    let skrifa::color::Brush::SweepGradient { c0, .. } = brush else {
+        return Affine::IDENTITY;
+    };
+    let center = Affine::translate(conv_point(*c0).to_vec2());
+    center * Affine::FLIP_Y * center.inverse()
+}
+
 fn conv_brush(
     brush: skrifa::color::Brush<'_>,
     cpal: &Cpal<'_>,
@@ -1175,8 +1227,7 @@ fn conv_brush(
             color_stops,
             extend,
         } => Brush::Gradient(
-            // TODO: This is upside-down, see
-            // https://github.com/linebender/vello/pull/1221
+            // (`brush_flip` turns it the right way up.)
             Gradient::new_sweep(
                 conv_point(c0),
                 start_angle.to_radians(),
@@ -1196,7 +1247,8 @@ fn color_index(cpal: &'_ Cpal<'_>, palette_index: u16) -> Option<AlphaColor<Srgb
     if palette_index == 0xFFFF {
         return None;
     }
-    let actual_colors = cpal.color_records_array().unwrap().unwrap();
+    // BAE patch: a damaged font has none.
+    let actual_colors = cpal.color_records_array()?.ok()?;
     // TODO: Error reporting in the `None` case
     let color = actual_colors.get(usize::from(palette_index))?;
     Some(AlphaColor::<Srgb>::from_rgba8(

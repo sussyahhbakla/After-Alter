@@ -22,7 +22,6 @@ use egui::{
 };
 use serde_json::json;
 
-use crate::ae_panels::character::for_new_text;
 use crate::render::View;
 use crate::session::{Pending, SharedSession};
 use crate::tools::Tool;
@@ -392,7 +391,7 @@ impl Editing {
                     );
                 }
                 // The Character and Paragraph panels' settings for new text.
-                if let Some(d) = for_new_text(session.lock().text_defaults.as_ref()) {
+                if let Some(d) = session.lock().text_defaults.clone() {
                     params["style"] = json!(d.style);
                     params["paragraph"] = json!(d.paragraph);
                 }
@@ -713,7 +712,7 @@ pub(super) fn frame(
                     })
                 }
                 None => {
-                    let defaults = for_new_text(session.lock().text_defaults.as_ref());
+                    let defaults = session.lock().text_defaults.clone();
                     Some(match pointer.filter(|_| dragged) {
                         Some(p) => {
                             let b = view.to_comp(p);
@@ -895,7 +894,7 @@ pub(super) fn frame(
     }
     // New text starts from the Character panel's settings (cloned only then).
     let defaults = if template.is_none() {
-        for_new_text(session.lock().text_defaults.as_ref())
+        session.lock().text_defaults.clone()
     } else {
         None
     };

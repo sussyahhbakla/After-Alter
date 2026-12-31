@@ -568,17 +568,43 @@ fn emoji_are_pictures() {
     let share = yellow.count() as f32 / ((right - left) * (bottom - top)) as f32;
     assert!(share > 0.25, "{share} of the smiley are yellow");
 
-    // Drawn, also where a widget has another colour for its text while the mouse is on it.
-    for (all, letter) in [(None, red), (Some(Color32::BLUE), Color32::BLUE)] {
-        let mut shape = TextShape::new(egui::Pos2::ZERO, galley.clone(), red);
-        shape.override_text_color = all;
-        let size = [image.width(), image.height()];
-        let mut mesh = Mesh::default();
-        Tessellator::new(2.0, TessellationOptions::default(), size, Vec::new())
-            .tessellate_text(&shape, &mut mesh);
-        let colors: Vec<Color32> = mesh.vertices.iter().map(|v| v.color).collect();
-        assert_eq!(colors[..4], [letter; 4]);
-        assert_eq!(colors[4..], [pictures::WHITE; 4]);
+    // Drawn, they are as opaque as the letters beside them, and white (which leaves them their
+    // colours) whatever those are: also where a widget has another colour for its text while the mouse
+    // is on it, where the text is selected, and where nothing can be changed.
+    let pale = red.gamma_multiply(0.5);
+    let (pale_galley, _) = lay_out("a\u{1f600}", pale);
+    for (galley, text) in [(&galley, red), (&pale_galley, pale)] {
+        for all in [None, Some(Color32::BLUE)] {
+            for (selected, fade) in [(false, 1.0), (false, 0.4), (true, 1.0), (true, 0.4)] {
+                let mut galley = galley.clone();
+                let mut letter = all.unwrap_or(text);
+                if selected {
+                    use egui::text_selection::{CCursorRange, visuals::paint_text_selection};
+                    let visuals = egui::Visuals::default();
+                    let whole = CCursorRange::select_all(&galley);
+                    paint_text_selection(&mut galley, &visuals, &whole, None);
+                    letter = all.unwrap_or(visuals.selection.stroke.color);
+                }
+                let mut shape = TextShape::new(egui::Pos2::ZERO, galley, text);
+                shape.override_text_color = all;
+                let mut shape = egui::Shape::from(shape);
+                egui::epaint::shape_transform::adjust_colors(&mut shape, move |color| {
+                    *color = color.gamma_multiply(fade);
+                });
+                let egui::Shape::Text(shape) = shape else {
+                    unreachable!()
+                };
+                let size = [image.width(), image.height()];
+                let mut mesh = Mesh::default();
+                Tessellator::new(2.0, TessellationOptions::default(), size, Vec::new())
+                    .tessellate_text(&shape, &mut mesh);
+                let colors: Vec<Color32> = mesh.vertices.iter().map(|v| v.color).collect();
+                let of = format!("{text:?} {all:?}, selected {selected}, {fade}");
+                let letter = letter.gamma_multiply(fade);
+                assert_eq!(colors[..4], [letter; 4], "{of}");
+                assert_eq!(colors[4..8], [pictures::white(letter.a()); 4], "{of}");
+            }
+        }
     }
 }
 

@@ -2416,7 +2416,7 @@ fn answer(s: &mut RunState<'_, '_, '_>, method: &str, args: &Json) -> R {
         // What TextDocument.resetCharStyle and resetParagraphStyle bring.
         "textDefaults" => Ok(crate::convert::text_to_js(&bae_model::TextDocument::new(
             "",
-            bae_motion::text::DEFAULT_FONT,
+            bae_motion::text::default_font(),
             bae_motion::text::DEFAULT_SIZE,
         ))),
         // A TextDocument's characterRange, paragraphRange and composedLineRange.

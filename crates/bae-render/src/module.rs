@@ -342,7 +342,8 @@ fn args(cmd: clap::Command) -> clap::Command {
                  without it; `failed_effects` lists them), footage could not be read \
                  (colour bars were drawn; `failed_footage` lists it) or characters are missing \
                  in a text (`undrawn_text` lists them). `missing_fonts` lists \
-                 fonts this computer does not have (text was drawn in others)",
+                 fonts this computer does not have (text was drawn in others: `drawn_with`, \
+                 where that is known)",
             ),
     )
 }
@@ -373,8 +374,16 @@ struct Wording {
 pub struct FontCheck(pub FindMissingFonts);
 
 /// The fonts missing in a comp, with their layers: [`FontCheck`]'s function.
-pub type FindMissingFonts =
-    Arc<dyn Fn(&Stage, &PrimPath) -> Vec<bae_package::FontUse> + Send + Sync>;
+pub type FindMissingFonts = Arc<dyn Fn(&Stage, &PrimPath) -> Vec<MissingFont> + Send + Sync>;
+
+/// A font this computer does not have.
+#[derive(Clone, Debug)]
+pub struct MissingFont {
+    /// Its name, and the layers it is in.
+    pub used: bae_package::FontUse,
+    /// The font that is drawn instead, where that is known.
+    pub drawn: Option<String>,
+}
 
 impl std::fmt::Debug for FontCheck {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -803,11 +812,13 @@ fn run(
     )?;
     // (Not a failed render, as in AE: the text is there, in another font.)
     report.warnings.extend(missing_fonts.iter().map(|font| {
-        let layers: Vec<&str> = font.users.iter().map(PrimPath::as_str).collect();
+        let layers: Vec<&str> = font.used.users.iter().map(PrimPath::as_str).collect();
+        let drawn = font.drawn.as_ref().map(|drawn| format!(" ({drawn})"));
         format!(
-            "the font \u{201c}{}\u{201d} (layer {}) is not on this computer: another one was drawn",
-            font.name,
-            layers.join(", ")
+            "the font \u{201c}{}\u{201d} (layer {}) is not on this computer: another one was drawn{}",
+            font.used.name,
+            layers.join(", "),
+            drawn.unwrap_or_default()
         )
     }));
     let s = report.stats;
@@ -873,10 +884,16 @@ fn run(
                 "warnings": report.warnings,
                 "missing_fonts": missing_fonts
                     .iter()
-                    .map(|f| serde_json::json!({
-                        "font": f.name,
-                        "layers": f.users.iter().map(PrimPath::as_str).collect::<Vec<_>>(),
-                    }))
+                    .map(|f| {
+                        let mut said = serde_json::json!({
+                            "font": f.used.name,
+                            "layers": f.used.users.iter().map(PrimPath::as_str).collect::<Vec<_>>(),
+                        });
+                        if let Some(drawn) = &f.drawn {
+                            said["drawn_with"] = drawn.as_str().into();
+                        }
+                        said
+                    })
                     .collect::<Vec<_>>(),
                 "failed_effects": report
                     .failed_effects
