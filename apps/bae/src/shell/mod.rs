@@ -44,6 +44,8 @@ mod mac_panels;
 mod mac_quit;
 pub(crate) mod menu;
 mod native_menus;
+#[cfg(target_os = "linux")]
+pub(crate) mod no_start_linux;
 mod numpad;
 #[cfg(target_os = "macos")]
 mod open_documents;
@@ -157,7 +159,18 @@ pub(crate) const GPU_GONE_KEPT: &str = "The graphics driver stopped. A copy of w
 pub(crate) const GPU_GONE_NOT_KEPT: &str = "The graphics driver stopped, and BAE has to end. What was changed since the project was last saved could not be kept: {why}";
 pub(crate) const GPU_GONE: &str = "The graphics driver stopped, and BAE has to end.";
 /// BAE does not start.
-pub(crate) const NO_CARD: &str = "BAE found no graphics card it can use and cannot start. Update the graphics driver, or restart the computer.";
+pub(crate) const NO_CARD: &str = if cfg!(target_os = "linux") {
+    // (The packages of Arch, and of what is made from it.)
+    "BAE found no graphics card it can use and cannot start. Install the card's Vulkan driver: vulkan-radeon (AMD), vulkan-intel (Intel) or nvidia-utils (NVIDIA). If it is installed already, restart the computer: after an update it may not work until then. Without a graphics card, vulkan-swrast lets the processor draw, which is much slower."
+} else {
+    "BAE found no graphics card it can use and cannot start. Update the graphics driver, or restart the computer."
+};
+/// It starts, with a card made of software.
+pub(crate) const SOFTWARE_CARD: &str = if cfg!(target_os = "linux") {
+    "BAE found no graphics card it can use: the processor draws, which is much slower. If this computer has one, install its Vulkan driver: vulkan-radeon (AMD), vulkan-intel (Intel) or nvidia-utils (NVIDIA)."
+} else {
+    "BAE found no graphics card it can use: the processor draws, which is much slower. If this computer has one, update its driver."
+};
 /// Windows' software card is old, and draws most layer styles wrong (`bae_gpu::software_card`).
 pub(crate) const STYLES_LACK: &str = "No graphics card: some layer styles are not drawn.";
 /// Other programs have the graphics card's memory, and BAE gave some back for them.
@@ -410,7 +423,7 @@ fn end_as_it_is(reason: &str) -> ! {
 
 /// [`last_words`] of a crash.
 #[cfg(windows)]
-fn farewell(outcomes: &[crash::EmergencyOutcome]) {
+fn farewell(_: &str, outcomes: &[crash::EmergencyOutcome]) {
     win_stuck::say(&last_words(outcomes));
 }
 
@@ -512,6 +525,13 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     crate::i18n::init_from_env();
     let dirs = app.resource::<AppDirs>().cloned();
 
+    #[cfg(target_os = "linux")]
+    if global.smoke_test.is_none() {
+        no_start_linux::begins();
+        // (For what is said before the window comes.)
+        crate::i18n::apply_setting(prefs.current().str(bae_prefs::keys::LANGUAGE));
+    }
+
     // One GUI per user, except for smoke tests (CI, or next to a running instance).
     let mut instance = match (&dirs, global.smoke_test) {
         (Some(dirs), None) => match SingleInstance::acquire(&dirs.state, INSTANCE) {
@@ -529,6 +549,13 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
                     });
                 return match forwarded {
                     Ok(()) => ExitCode::SUCCESS,
+                    #[cfg(target_os = "linux")]
+                    Err(error) => {
+                        tracing::error!("the BAE that runs does not answer: {error}");
+                        no_start_linux::other_is_silent(pid);
+                        ExitCode::FAILURE
+                    }
+                    #[cfg(not(target_os = "linux"))]
                     Err(error) => {
                         let pid = pid.map(|p| format!(" (pid {p})")).unwrap_or_default();
                         eprintln!(
@@ -557,6 +584,11 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         Ok(event_loop) => event_loop,
         Err(error) => {
             tracing::error!("cannot create the event loop: {error}");
+            #[cfg(target_os = "linux")]
+            if global.smoke_test.is_none() {
+                no_start_linux::no_window(&error.to_string());
+                return ExitCode::FAILURE;
+            }
             eprintln!(
                 "{}: cannot open a window: {error}",
                 bae_platform::BINARY_NAME
@@ -1009,6 +1041,9 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
         // The window is gone: the system's message box says why.
         if let Err(error) = launched {
             leaving::writes("the user reads why");
+            #[cfg(target_os = "linux")]
+            bae_platform::message::say(bae_platform::APP_NAME, &error.to_string());
+            #[cfg(not(target_os = "linux"))]
             rfd::MessageDialog::new()
                 .set_title(if safe {
                     tr("Start in Safe Mode...")
@@ -1033,6 +1068,9 @@ pub fn run(mut app: App, global: &GlobalOptions, prefs: Arc<bae_prefs::PrefsStor
     drop(instance);
     if let Some(words) = last_words {
         leaving::writes("the user reads why");
+        #[cfg(target_os = "linux")]
+        bae_platform::message::say(bae_platform::APP_NAME, &words);
+        #[cfg(not(target_os = "linux"))]
         rfd::MessageDialog::new()
             .set_level(rfd::MessageLevel::Error)
             .set_title(bae_platform::APP_NAME)
@@ -5188,6 +5226,10 @@ impl Shell {
         }
 
         if presented {
+            #[cfg(target_os = "linux")]
+            if self.last_present.is_none() {
+                no_start_linux::is_up();
+            }
             if self.last_present.is_none()
                 && let Some(card) = crate::graphics_card::started()
             {
@@ -5951,7 +5993,7 @@ impl ApplicationHandler<UserEvent> for Shell {
                         .current()
                         .bool("startup_repair.show_system_compatibility_issues")
                 {
-                    self.set_notice(tr("BAE found no graphics card it can use: the processor draws, which is much slower. If this computer has one, update its driver.").to_owned());
+                    self.set_notice(tr(SOFTWARE_CARD).to_owned());
                 }
                 if self.menu.is_none() {
                     self.menu_lang = bae_ui::i18n::lang();

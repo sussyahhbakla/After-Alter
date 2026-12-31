@@ -354,8 +354,12 @@ const ZH: &[(&str, &str)] = &[
     ("Free", "空闲"),
     ("Use a Lower Performance Level", "换成低一档"),
     (
-        "BAE found no graphics card it can use: the processor draws, which is much slower. If this computer has one, update its driver.",
-        "没有能用的显卡，BAE 让处理器来画，会慢很多。电脑上有显卡的话，请更新显卡驱动。",
+        crate::shell::SOFTWARE_CARD,
+        if cfg!(target_os = "linux") {
+            "没有能用的显卡，BAE 让处理器来画，会慢很多。电脑上有显卡的话，请安装它的 Vulkan 驱动：vulkan-radeon（AMD）、vulkan-intel（Intel）或 nvidia-utils（NVIDIA）。"
+        } else {
+            "没有能用的显卡，BAE 让处理器来画，会慢很多。电脑上有显卡的话，请更新显卡驱动。"
+        },
     ),
     (
         "The graphics card stopped responding. BAE reconnected to it; your project is unchanged and cached frames were dropped.",
@@ -373,7 +377,11 @@ const ZH: &[(&str, &str)] = &[
     (crate::shell::STYLES_LACK, "没有显卡：部分图层样式没有画。"),
     (
         crate::shell::NO_CARD,
-        "没有找到能用的显卡，BAE 打不开。请更新显卡驱动，或者重启电脑再试。",
+        if cfg!(target_os = "linux") {
+            "没有找到能用的显卡，BAE 打不开。需要安装显卡的 Vulkan 驱动：vulkan-radeon（AMD）、vulkan-intel（Intel）或 nvidia-utils（NVIDIA）。已经装好的话，请重启电脑：驱动更新后可能要重启才能用。没有显卡时可以装 vulkan-swrast，会慢很多。"
+        } else {
+            "没有找到能用的显卡，BAE 打不开。请更新显卡驱动，或者重启电脑再试。"
+        },
     ),
     (
         "Not enough graphics memory: BAE draws with less at a time, which is slower, and leaves out what it cannot draw. Your project is safe and can be saved.",
@@ -915,6 +923,8 @@ pub fn register_tables() {
     i18n::register(crate::updates::ZH);
     i18n::register(crate::ui::about::ZH);
     i18n::register(crate::ui::downloads::ZH);
+    #[cfg(target_os = "linux")]
+    i18n::register(crate::shell::no_start_linux::ZH);
     bae_update::register_words();
     i18n::register(bae_ui_collab::ZH);
 }

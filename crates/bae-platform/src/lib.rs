@@ -33,6 +33,8 @@ pub mod disk;
 pub mod links;
 pub mod logging;
 pub mod memory;
+#[cfg(target_os = "linux")]
+pub mod message;
 pub mod plain_temp;
 pub mod process;
 pub mod registry;
@@ -70,6 +72,9 @@ pub enum Launch {
     Reveal(std::path::PathBuf),
     /// The system's alert sound ([`alert_sound`]).
     Sound,
+    /// A box of the desktop's ([`message::say`]).
+    #[cfg(target_os = "linux")]
+    Message(String),
 }
 
 static RECORDED: std::sync::Mutex<Option<Vec<Launch>>> = std::sync::Mutex::new(None);
