@@ -94,4 +94,7 @@ def main():
     return 0
 
 
-sys.exit(main())
+try:
+    sys.exit(main())
+except GLib.Error as wrong:
+    sys.exit("nobody is logged in: plasma.sh login" if "NameHasNoOwner" in str(wrong) else f"KWin: {wrong}")

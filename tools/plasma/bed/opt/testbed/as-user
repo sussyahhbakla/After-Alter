@@ -26,6 +26,8 @@ if [[ $x11 ]]; then
   export QT_QPA_PLATFORM=xcb GDK_BACKEND=x11
 fi
 if [[ $app ]]; then
+  # After a log-out the user's systemd goes on for a while, without a desktop.
+  [[ ${WAYLAND_DISPLAY:-}${DISPLAY:-} ]] || { echo "nobody is logged in: plasma.sh login" >&2; exit 1; }
   exec systemd-run --user --scope --quiet --collect --slice=app.slice --unit="app-${app//-/\\x2d}-$$.scope" -- "$@"
 fi
 exec "$@"

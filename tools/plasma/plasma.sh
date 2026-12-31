@@ -264,13 +264,11 @@ log)
 status)
   first="$(system)" || { running keeper >/dev/null && echo "waits for a place" || echo "not running"; exit 3; }
   echo "running, screen $(cat "$state/display"), first process $first, state in $state"
-  if [[ -d "$group/$manager" ]]; then
-    enter loginctl list-sessions --no-legend --no-pager | awk '{ print "session " $1 ": " $3 ", " $6 }'
-  else
-    echo "nobody is logged in"
-  fi
+  enter loginctl list-sessions --no-legend --no-pager | awk '$6 == "user" { print $3 " is logged in"; one = 1 }
+    END { if (!one) print "nobody is logged in: plasma.sh login" }'
   python3 -I - "$group" "$(running xvfb || true)" "$(running outer || true)" <<'E'
-import os, sys
+import os, signal, sys
+signal.signal(signal.SIGPIPE, signal.SIG_DFL)
 group, outer = sys.argv[1], [p for p in sys.argv[2:] if p]
 pids = {}
 for folder, _, files in os.walk(group):
