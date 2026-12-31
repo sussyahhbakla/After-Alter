@@ -40,6 +40,8 @@ pub(super) enum Kind {
     /// Save As 25.x, or another Save while working on that file.
     Ae25,
     AeCopy(Option<bae_interop_ae::aep::Older>),
+    /// The same in the place of another project.
+    AeCopyOver(Option<bae_interop_ae::aep::Older>),
     /// Save a Copy: the open project stays where it is, and unsaved.
     Copy,
     /// The named versions and branches only ([`Document::save_versions`]).
@@ -51,7 +53,10 @@ pub(super) enum Kind {
 
 impl Kind {
     fn ae(self) -> bool {
-        matches!(self, Self::Ae25 | Self::Ae26 | Self::AeCopy(_))
+        matches!(
+            self,
+            Self::Ae25 | Self::Ae26 | Self::AeCopy(_) | Self::AeCopyOver(_)
+        )
     }
 
     fn adopts_path(self) -> bool {
@@ -185,8 +190,12 @@ impl AeSave {
             view: self.view.as_ref(),
         };
         let phase = |phase| progress.phase.store(phase, Ordering::Release);
-        let result = if let Kind::AeCopy(to) = self.kind {
-            bae_host::aep::write_ae_copy(
+        let result = if let Kind::AeCopy(to) | Kind::AeCopyOver(to) = self.kind {
+            let write = match self.kind {
+                Kind::AeCopyOver(_) => bae_host::aep::write_ae_copy_over,
+                _ => bae_host::aep::write_ae_copy,
+            };
+            write(
                 what,
                 self.source.as_deref(),
                 self.without,

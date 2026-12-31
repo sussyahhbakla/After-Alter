@@ -28,6 +28,7 @@ pub const RUNTIME: &str = "This computer does not have Microsoft's libraries it 
 pub const FILES: &str = "These files it needs are missing: {files}. If you copied the plug-in, copy the files that were next to it too, or install it with its installer. Then click Search Again in Preferences > Plug-in & Script Folders, or restart BAE.";
 pub const OUTDATED: &str = "A library it needs is there, but too old. Install the newest \"Microsoft Visual C++ Redistributable\" (x64) and update Windows, then restart BAE.";
 pub const OTHER_COMPUTER: &str = "It was made for other computers: for a 32-bit system or another processor. Install the version for this computer.";
+pub const NOT_ON_LINUX: &str = "This version of BAE cannot run After Effects plug-ins (.aex).";
 pub const FORBIDDEN: &str = "Windows or an antivirus program does not let it run. Allow it there (on Windows 11 also look at Smart App Control), then click Search Again in Preferences > Plug-in & Script Folders, or restart BAE.";
 pub const NO_ACCESS: &str = "BAE may not read it. Give your account the right to read this file or folder, then click Search Again in Preferences > Plug-in & Script Folders.";
 pub const LEADS_NOWHERE: &str = "It is an alias, and what it stands for is not there now. Connect its disk or server, then click Search Again in Preferences > Plug-in & Script Folders.";
@@ -43,7 +44,13 @@ const LISTED: usize = 8;
 
 /// The plug-ins that failed since the user last looked at them.
 #[derive(Default)]
-pub struct PluginFailures(Vec<Notice>);
+pub struct PluginFailures {
+    failed: Vec<Notice>,
+    /// Their line was not shown since the last of them.
+    untold: bool,
+    /// A dialog came over it ([`Self::is_covered`]).
+    was_covered: bool,
+}
 
 impl PluginFailures {
     /// Takes the load failures out of `notices`; whether there were any.
@@ -54,16 +61,37 @@ impl PluginFailures {
                 return true;
             }
             // Again, for example another effect of the same file.
-            self.0.retain(|n| n.plugin != notice.plugin);
-            self.0.push(notice.clone());
+            self.failed.retain(|n| n.plugin != notice.plugin);
+            self.failed.push(notice.clone());
             false
         });
-        notices.len() < before
+        let any = notices.len() < before;
+        self.untold |= any;
+        self.was_covered &= !any;
+        any
+    }
+
+    /// A dialog has come over their line while that showed: the box about a project's missing
+    /// fonts does a second after it. Nobody can reach the link then, so the line is said once
+    /// more when the dialog is closed.
+    pub fn is_covered(&mut self) {
+        if !std::mem::replace(&mut self.was_covered, true) {
+            self.untold = !self.failed.is_empty();
+        }
+    }
+
+    /// Whether their line is to be shown now, where the user can see it: it is said once.
+    pub fn take_news(&mut self) -> bool {
+        #[cfg(target_os = "linux")]
+        if self.untold {
+            bae_aex::is_told();
+        }
+        std::mem::take(&mut self.untold)
     }
 
     /// The line for all of them, and its link.
     pub fn notice(&self) -> (String, NoticeAction) {
-        let text = match self.0.len() {
+        let text = match self.failed.len() {
             1 => tr(ONE).to_owned(),
             n => tr(MANY).replace("{n}", &n.to_string()),
         };
@@ -76,13 +104,16 @@ impl PluginFailures {
 
     /// The box behind the link; the next failure starts a new line.
     pub fn take_alert(&mut self) -> Option<Alert> {
-        let failed = std::mem::take(&mut self.0);
+        let failed = std::mem::take(self).failed;
         if failed.is_empty() {
             return None;
         }
         let mut text = tr(INTRO).to_owned();
-        for notice in failed.iter().take(LISTED) {
-            text += &format!("\n\n{}\n{}", notice.plugin, reason(&notice.detail));
+        let named = &failed[..failed.len().min(LISTED)];
+        // What several have in common is said once.
+        for alike in named.chunk_by(|a, b| reason(&a.detail) == reason(&b.detail)) {
+            let names: Vec<_> = alike.iter().map(|notice| notice.plugin.as_str()).collect();
+            text += &format!("\n\n{}\n{}", names.join("\n"), reason(&alike[0].detail));
         }
         if failed.len() > LISTED {
             let more = (failed.len() - LISTED).to_string();
@@ -108,6 +139,7 @@ pub fn reason(detail: &str) -> String {
         Some(NotLoaded::Files(files)) => tr(FILES).replace("{files}", files),
         Some(NotLoaded::Outdated) => tr(OUTDATED).to_owned(),
         Some(NotLoaded::OtherComputer) => tr(OTHER_COMPUTER).to_owned(),
+        Some(NotLoaded::NotOnLinux) => tr(NOT_ON_LINUX).to_owned(),
         Some(NotLoaded::Forbidden) => tr(FORBIDDEN).to_owned(),
         Some(NotLoaded::NoAccess) => tr(NO_ACCESS).to_owned(),
         Some(NotLoaded::LeadsNowhere) => tr(LEADS_NOWHERE).to_owned(),
@@ -156,6 +188,8 @@ mod tests {
         ];
         assert!(failures.collect(&mut later));
         assert!(later.is_empty());
+        assert!(failures.take_news());
+        assert!(!failures.collect(&mut Vec::new()) && !failures.take_news());
         let (text, action) = failures.notice();
         assert_eq!(text, "2 plug-ins could not be loaded");
         assert_eq!(action.invocation.id.as_str(), SHOW);
@@ -170,6 +204,30 @@ mod tests {
         // Seen: the next failure is counted from one again.
         assert!(failures.collect(&mut vec![failed("Late.plugin", "late")]));
         assert_eq!(failures.notice().0, "1 plug-in could not be loaded");
+    }
+
+    /// The line is said once, but once more when a dialog kept everybody from its link.
+    #[test]
+    fn a_line_that_a_dialog_covers_is_said_once_more() {
+        let mut failures = PluginFailures::default();
+        failures.collect(&mut vec![failed("Glow.aex", "no entry point")]);
+        assert!(failures.take_news() && !failures.take_news());
+        // (Asked in every picture, for as long as the dialog is open.)
+        failures.is_covered();
+        failures.is_covered();
+        assert!(failures.take_news() && !failures.take_news());
+        // Not after each dialog that the user opens.
+        failures.is_covered();
+        assert!(!failures.take_news());
+        // Of others that failed since nobody knows yet.
+        failures.collect(&mut vec![failed("Warp.aex", "no entry point")]);
+        assert!(failures.take_news());
+        failures.is_covered();
+        assert!(failures.take_news());
+        // The dialog may be the box behind the link: they were looked at.
+        assert!(failures.take_alert().is_some());
+        failures.is_covered();
+        assert!(!failures.take_news());
     }
 
     /// A plug-in that asked for what BAE does not have: the box names it.
@@ -214,6 +272,24 @@ mod tests {
             assert!(reason.contains(says), "{detail}: {reason}");
             assert!(reason.contains("Search Again"), "{reason}");
         }
+    }
+
+    /// Nor does the box repeat a reason: none runs on Linux.
+    #[test]
+    fn a_reason_that_several_have_is_said_once() {
+        let mut failures = PluginFailures::default();
+        let none_runs = |plugin: &str| {
+            let why = bae_aex::catalog::NOT_ON_LINUX;
+            failed(plugin, &format!("/home/me/plug-ins/{plugin}: {why}"))
+        };
+        failures.collect(&mut vec![
+            none_runs("Glow.aex"),
+            none_runs("Warp.aex"),
+            failed("Fuse.plugin", "broken"),
+        ]);
+        let shown = failures.take_alert().unwrap().message;
+        let glow = format!("\n\nGlow.aex\nWarp.aex\n{NOT_ON_LINUX}\n\nFuse.plugin\nbroken");
+        assert!(shown.ends_with(&glow), "{shown}");
     }
 
     /// The box stays on the screen with a folder full of broken plug-ins.

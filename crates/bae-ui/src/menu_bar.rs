@@ -17,9 +17,9 @@ use std::sync::Arc;
 use egui::containers::menu::menu_style;
 use egui::text::{LayoutJob, TextFormat};
 use egui::{
-    Align, Color32, Context, Frame, Galley, Layout, Popup, PopupCloseBehavior, PopupKind, Rect,
-    RectAlign, Response, ScrollArea, Sense, Stroke, TextStyle, Ui, UiBuilder, Vec2, WidgetType,
-    pos2, vec2,
+    Align, Color32, Context, FocusDirection, Frame, Galley, Layout, Popup, PopupCloseBehavior,
+    PopupKind, Rect, RectAlign, Response, ScrollArea, Sense, Stroke, TextStyle, Ui, UiBuilder,
+    Vec2, WidgetType, pos2, vec2,
 };
 
 use crate::a11y::Accessible as _;
@@ -86,7 +86,9 @@ pub trait Menus {
 pub struct Shown {
     /// The right edge of the last title: the rest of the row is free.
     pub right: f32,
-    /// The [`Line::Item::id`] of the line that was chosen.
+    /// The [`Line::Item::id`] of the line that was chosen, in the first frame
+    /// without the menu: a dialog that it opens stops the window from being
+    /// drawn, and the menu stayed there behind it.
     pub chosen: Option<String>,
 }
 
@@ -140,6 +142,8 @@ pub struct MenuBar {
     focused: bool,
     /// Where the open submenus were in the last frame, the outermost first.
     submenus: Vec<Rect>,
+    /// What was chosen in the last frame ([`Shown::chosen`]).
+    chosen: Option<String>,
 }
 
 /// A text without its `&`s, and where the marked letter is.
@@ -202,6 +206,15 @@ fn fitting(widths: &[f32], more: f32, room: f32) -> usize {
         .count()
 }
 
+/// Titles and lines can be clicked, but the Tab key passes them by as it does a system menu:
+/// it would go from a question's buttons to the menus.
+fn sense(enabled: bool) -> Sense {
+    match enabled {
+        true => Sense::CLICK,
+        false => Sense::hover(),
+    }
+}
+
 impl MenuBar {
     /// Whether one of its menus is open.
     pub fn is_open(&self) -> bool {
@@ -217,6 +230,11 @@ impl MenuBar {
     /// title. Titles that do not fit are in a last menu, [`MORE_TEXT`].
     pub fn show(&mut self, ui: &mut Ui, rect: Rect, menus: &dyn Menus) -> Shown {
         let was_open = self.is_open();
+        if was_open {
+            // (egui has seen the Tab key and the arrows before [`Self::rest`] hides them.)
+            let stays = FocusDirection::None;
+            ui.ctx().memory_mut(|m| m.move_focus(stays));
+        }
         let titles = menus.titles();
         let place = UiBuilder::new().id_salt("bae.menu-bar").max_rect(rect);
         let ui = &mut ui.new_child(place);
@@ -255,7 +273,7 @@ impl MenuBar {
             shown.push((MORE, self.title(ui, place, MORE, &more, true)));
         }
 
-        let mut chosen = None;
+        let chosen = self.chosen.take();
         let open = self.place.as_ref().map(|p| p.title);
         // (The window got wider or narrower: its title may be gone.)
         match shown.iter().find(|(i, _)| Some(*i) == open) {
@@ -271,7 +289,7 @@ impl MenuBar {
                     i => menus.lines(i),
                 };
                 let on_titles = shown.iter().any(|(_, t)| t.contains_pointer());
-                chosen = self.menu(title, &lines, on_titles);
+                self.chosen = self.menu(title, &lines, on_titles);
             }
             None => self.place = None,
         }
@@ -300,11 +318,7 @@ impl MenuBar {
     /// Draws a title; a press opens or closes its menu, and with another one
     /// open the pointer alone does.
     fn title(&mut self, ui: &Ui, rect: Rect, i: usize, label: &Label, enabled: bool) -> Response {
-        let sense = match enabled {
-            true => Sense::click(),
-            false => Sense::hover(),
-        };
-        let title = ui.interact(rect, ui.id().with(i), sense);
+        let title = ui.interact(rect, ui.id().with(i), sense(enabled));
         let (press, moved) =
             ui.input(|p| (p.pointer.primary_pressed(), p.pointer.delta() != Vec2::ZERO));
         // On the press as native menus do, else on the click (a press and its
@@ -520,11 +534,7 @@ impl Drawn<'_> {
         checked: bool,
         end: End<'_>,
     ) -> Response {
-        let sense = match enabled {
-            true => Sense::click(),
-            false => Sense::hover(),
-        };
-        let (rect, response) = ui.allocate_exact_size(size, sense);
+        let (rect, response) = ui.allocate_exact_size(size, sense(enabled));
         if self.by_pointer && response.contains_pointer() && !self.place.is_lit(level, i) {
             // On its way into the open submenu it may cross other lines.
             let on_its_way = self.place.open > level
@@ -642,7 +652,7 @@ pub fn row(ui: &mut Ui) -> (Rect, Ui) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use egui::{Event, Id, Modifiers, PointerButton, Pos2, RawInput};
+    use egui::{Event, Id, Key, Modifiers, PointerButton, Pos2, RawInput};
 
     struct Two;
 
@@ -687,6 +697,8 @@ mod tests {
         time: f64,
         /// Labels and places of what was drawn, as a screen reader gets them.
         nodes: Vec<(String, Rect)>,
+        /// A question lies over the window.
+        question: bool,
     }
 
     impl Window {
@@ -701,6 +713,7 @@ mod tests {
                 shown: None,
                 time: 0.0,
                 nodes: Vec::new(),
+                question: false,
             };
             window.frame(Vec::new());
             window
@@ -716,12 +729,18 @@ mod tests {
                 ..Default::default()
             };
             let (bar, text, shown) = (&mut self.bar, &mut self.text, &mut self.shown);
+            let question = self.question;
             let mut out = self.ctx.run_ui(input, |ui| {
                 let (strip, mut below) = row(ui);
                 *shown = Some(bar.show(ui, strip, &Two));
                 bar.rest(&ui.ctx().clone(), || {
                     below.add_space(250.0);
-                    below.add(egui::TextEdit::singleline(text).id(Id::new("words")))
+                    below.add(egui::TextEdit::singleline(text).id(Id::new("words")));
+                    if question {
+                        crate::dialog::window(below.ctx(), Id::new("question"), "Save?", |ui| {
+                            crate::dialog::buttons(ui, true)
+                        });
+                    }
                 });
             });
             out.textures_delta.clear();
@@ -767,12 +786,23 @@ mod tests {
             self.frame(Vec::new());
         }
 
+        fn key(&mut self, key: Key) {
+            self.frame(vec![Event::Key {
+                key,
+                physical_key: None,
+                pressed: true,
+                repeat: false,
+                modifiers: Modifiers::NONE,
+            }]);
+            self.frame(Vec::new());
+        }
+
         fn click(&mut self, at: Pos2) -> Option<String> {
             self.point(at);
             let down = self.frame(Self::button(at, true));
             let up = self.frame(Self::button(at, false));
-            self.frame(Vec::new());
-            down.or(up)
+            let after = self.frame(Vec::new());
+            down.or(up).or(after)
         }
     }
 
@@ -808,8 +838,25 @@ mod tests {
         w.frame(Vec::new());
         let line = w.place("copy");
         w.frame(vec![Event::PointerMoved(line)]);
-        let up = w.frame(Window::button(line, false));
-        assert_eq!(up.as_deref(), Some("0.copy"));
+        w.frame(Window::button(line, false));
+        assert_eq!(w.frame(Vec::new()).as_deref(), Some("0.copy"));
+    }
+
+    /// A dialog that the line opens stops everything until it is closed: by then the menu is no
+    /// longer in the window.
+    #[test]
+    fn what_was_chosen_is_said_when_the_menu_is_gone() {
+        let mut w = Window::new(600.0);
+        w.click(w.place("Edit"));
+        let line = w.place("on");
+        w.point(line);
+        for pressed in [true, false] {
+            assert_eq!(w.frame(Window::button(line, pressed)), None);
+            assert!(w.has("copy"));
+        }
+        assert_eq!(w.frame(Vec::new()).as_deref(), Some("1.on"));
+        assert!(!w.has("copy"), "the menu is still there");
+        assert_eq!(w.frame(Vec::new()), None, "it is said once");
     }
 
     #[test]
@@ -819,14 +866,41 @@ mod tests {
         w.click(pos2(580.0, 380.0));
         assert!(!w.bar.is_open());
         w.click(w.place("File"));
-        w.frame(vec![Event::Key {
-            key: egui::Key::Escape,
-            physical_key: None,
-            pressed: true,
-            repeat: false,
-            modifiers: Modifiers::NONE,
-        }]);
+        w.key(Key::Escape);
         assert!(!w.bar.is_open());
+    }
+
+    /// Nor with a question open, which is drawn after the bar. A click on a title does nothing
+    /// then.
+    #[test]
+    fn the_tab_key_never_gets_to_a_title() {
+        for question in [false, true] {
+            let mut w = Window::new(600.0);
+            w.question = question;
+            w.frame(Vec::new());
+            for key in [Key::Space, Key::Enter].repeat(4) {
+                w.key(Key::Tab);
+                w.key(key);
+                assert!(!w.bar.is_open(), "{key:?}, a question: {question}");
+            }
+            w.click(w.place("File"));
+            assert_eq!(w.bar.is_open(), !question);
+        }
+    }
+
+    /// The keys that go from one field to the next are not for what is behind an open menu.
+    #[test]
+    fn a_text_field_keeps_the_focus_when_tab_is_pressed_in_a_menu() {
+        let mut w = Window::new(600.0);
+        let words = Id::new("words");
+        w.ctx.memory_mut(|m| m.request_focus(words));
+        w.frame(Vec::new());
+        w.click(w.place("Edit"));
+        for key in [Key::Tab, Key::Tab, Key::ArrowDown] {
+            w.key(key);
+            assert!(w.bar.is_open());
+            assert_eq!(w.ctx.memory(|m| m.focused()), Some(words), "{key:?}");
+        }
     }
 
     #[test]

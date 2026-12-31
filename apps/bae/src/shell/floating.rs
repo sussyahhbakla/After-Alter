@@ -332,6 +332,8 @@ impl Floats {
                             node.set_label(name.as_str());
                         });
                 }
+                #[cfg(target_os = "linux")]
+                let _menus = super::file_dialog::Menus::before(ui.ctx());
                 viewport_ui_cb(ui);
                 dropped = bae_ui_motion::import::untaken_project_drop(ui.ctx());
                 bae_ui::color_picker::aim_in_window(ui.ctx());
