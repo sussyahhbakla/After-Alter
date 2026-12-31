@@ -8,9 +8,10 @@ use std::path::Path;
 use std::ptr::{null, null_mut};
 use std::slice::from_raw_parts;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use libloading::Library;
-use parking_lot::Mutex;
+use parking_lot::{Mutex, RwLock, RwLockReadGuard};
 
 use crate::small::Small;
 use crate::{AlphaMode, ColorInfo, PixelFormat};
@@ -59,6 +60,8 @@ macro_rules! functions {
         /// The functions of `libheif/heif.h` that are used here.
         #[allow(non_snake_case)]
         struct Api {
+            begin: Option<unsafe extern "C" fn(Ptr) -> Error>,
+            end: Option<unsafe extern "C" fn()>,
             $($name: unsafe extern "C" fn($($argument),*) $(-> $result)?,)*
         }
 
@@ -68,11 +71,16 @@ macro_rules! functions {
                 // its header. It stays loaded.
                 unsafe {
                     let library = ManuallyDrop::new(Library::new("libheif.so.1")?);
-                    // (Versions before 1.13 do without it.)
-                    if let Ok(begin) = library.get::<unsafe extern "C" fn(Ptr) -> Error>(b"heif_init") {
+                    let api = Self {
+                        // (Versions before 1.13 do without them.)
+                        begin: library.get(b"heif_init").ok().map(|begin| *begin),
+                        end: library.get(b"heif_deinit").ok().map(|end| *end),
+                        $($name: *library.get(stringify!($name).as_bytes())?,)*
+                    };
+                    if let Some(begin) = api.begin {
                         begin(null_mut());
                     }
-                    Ok(Self { $($name: *library.get(stringify!($name).as_bytes())?,)* })
+                    Ok(api)
                 }
             }
         }
@@ -126,17 +134,53 @@ fn api() -> Option<&'static Api> {
     *api
 }
 
+/// Whoever has a photo of the library open shares this.
+static AT_WORK: RwLock<()> = RwLock::new(());
+
 /// Whether there is a library that can decode what is in AVIF, or in HEIC. (Some systems have
 /// the decoders in packages of their own.)
 pub(crate) fn reads(avif: bool) -> bool {
     // `heif_compression_AV1`, `heif_compression_HEVC`
     let codec = if avif { 4 } else { 1 };
-    // SAFETY: it takes any number.
-    api().is_some_and(|api| unsafe { (api.heif_have_decoder_for_format)(codec) != 0 })
+    api().is_some_and(|api| {
+        let decodes = || {
+            let _at_work = AT_WORK.read();
+            // SAFETY: it takes any number.
+            unsafe { (api.heif_have_decoder_for_format)(codec) != 0 }
+        };
+        decodes() || api.begun_again() && decodes()
+    })
+}
+
+impl Api {
+    /// The library looks for its decoders when it begins, and only then: one may have been
+    /// installed since. Whether it has looked again now.
+    fn begun_again(&self) -> bool {
+        static LOOKED: Mutex<Option<Instant>> = Mutex::new(None);
+        let (Some(begin), Some(end)) = (self.begin, self.end) else {
+            return false;
+        };
+        let mut looked = LOOKED.lock();
+        // (Not for each of many photos.)
+        if looked.is_some_and(|at| at.elapsed() < Duration::from_secs(1)) {
+            return false;
+        }
+        let Some(_alone) = AT_WORK.try_write() else {
+            return false;
+        };
+        *looked = Some(Instant::now());
+        // SAFETY: nobody has anything of the library: its photos are read by this file alone.
+        unsafe {
+            end();
+            begin(null_mut());
+        }
+        true
+    }
 }
 
 /// The main picture of a file.
 struct Photo<'a> {
+    _at_work: RwLockReadGuard<'static, ()>,
     api: &'static Api,
     path: &'a Path,
     context: Ptr,
@@ -204,6 +248,7 @@ pub(crate) fn small(path: &Path, room: [u32; 2]) -> Option<Small> {
 impl<'a> Photo<'a> {
     fn open(path: &'a Path) -> Option<Self> {
         let api = api()?;
+        let at_work = AT_WORK.read();
         let name = CString::new(path.as_os_str().as_bytes()).ok()?;
         // SAFETY: the context is this photo's own, and the name ends with a zero.
         let photo = unsafe {
@@ -212,6 +257,7 @@ impl<'a> Photo<'a> {
                 return None;
             }
             let mut photo = Self {
+                _at_work: at_work,
                 api,
                 path,
                 context,
@@ -492,6 +538,67 @@ mod tests {
                 assert!(seen.abs_diff(wanted) < 4, "{name}: {right:?}");
             }
         }
+    }
+
+    /// Runs in a process of its own, where the library finds no decoders at first.
+    #[test]
+    fn a_decoder_that_is_installed_later_is_found() {
+        const PLUGINS: &str = "LIBHEIF_PLUGIN_PATH";
+        const CHILD: &str = "BAE_TEST_NO_DECODER";
+        let Some(folder) = std::env::var_os(CHILD) else {
+            if !reads(true) {
+                eprintln!("skipped: libheif cannot decode AV1 here");
+                return;
+            }
+            let folder = tempfile::tempdir().unwrap();
+            let name = "linux_heif::tests::a_decoder_that_is_installed_later_is_found";
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args([name, "--exact", "--nocapture"])
+                .env(PLUGINS, folder.path())
+                .env(CHILD, folder.path())
+                .output()
+                .unwrap();
+            assert!(out.status.success(), "{out:?}");
+            return;
+        };
+        if reads(true) {
+            eprintln!("skipped: the decoders of libheif are not files of their own here");
+            return;
+        }
+        // Without it the transparency would be lost.
+        let photo = Path::new(PHOTOS).join("alpha.avif");
+        let said = seen(&photo).map(|(video, _)| video);
+        assert!(
+            matches!(said, Err(MediaError::Photo(MISSING_AVIF))),
+            "{said:?}"
+        );
+
+        // Those of the system are beside the library.
+        let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
+        let mut loaded = maps
+            .lines()
+            .filter_map(|line| line.split_whitespace().last());
+        let library = loaded.find(|file| file.contains("/libheif.so")).unwrap();
+        let beside = Path::new(library).parent().unwrap().join("libheif");
+        for file in [beside.join("plugins"), beside]
+            .iter()
+            .filter_map(|folder| folder.read_dir().ok())
+            .flatten()
+            .map(|file| file.unwrap().path())
+            .filter(|file| file.extension().is_some_and(|kind| kind == "so"))
+        {
+            std::fs::copy(&file, Path::new(&folder).join(file.file_name().unwrap())).unwrap();
+        }
+        let start = Instant::now();
+        while !reads(true) {
+            assert!(
+                start.elapsed() < Duration::from_secs(10),
+                "it is not looked for"
+            );
+            std::thread::sleep(Duration::from_millis(50));
+        }
+        let (video, _) = seen(&photo).unwrap();
+        assert_eq!(video.alpha, AlphaMode::Straight);
     }
 
     #[test]
