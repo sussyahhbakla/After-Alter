@@ -75,6 +75,11 @@ const SYSTEMS: &str = match cfg!(target_os = "linux") {
     true => "Linux",
     false => "macOS · Windows",
 };
+/// (No plug-ins of After Effects run on Linux yet: `plugin_failures.rs` says so there.)
+const KEEP: &str = match cfg!(target_os = "linux") {
+    true => "Open your .aep directly and keep your AE scripts.",
+    false => "Open your .aep directly and keep your AE plug-ins and scripts.",
+};
 /// What BAE is short for.
 const FULL_NAME: &str = "BetterEffects";
 const INDEPENDENT: &str = "Works with After Effects projects. BAE is an independent program and is not affiliated with Adobe. After Effects is a trademark of Adobe.";
@@ -96,8 +101,12 @@ pub const ZH: &[(&str, &str)] = &[
         "开源、免费的 AE 替代品。",
     ),
     (
-        "Open your .aep directly and keep your AE plug-ins and scripts.",
-        "直接打开你的 .aep，AE 的插件和脚本接着用。",
+        KEEP,
+        if cfg!(target_os = "linux") {
+            "直接打开你的 .aep，AE 的脚本接着用。"
+        } else {
+            "直接打开你的 .aep，AE 的插件和脚本接着用。"
+        },
     ),
     ("Version", "版本"),
     ("License", "许可证"),
@@ -405,7 +414,7 @@ impl About {
         });
         let what = egui::RichText::new(tr("A free, open-source After Effects alternative."));
         ui.label(what.font(bold(ui, 13.0)).color(color::TEXT_STRONG));
-        let more = tr("Open your .aep directly and keep your AE plug-ins and scripts.");
+        let more = tr(KEEP);
         ui.add(egui::Label::new(more).wrap());
         ui.add_space(2.0);
         ui.horizontal_wrapped(|ui| {
@@ -414,7 +423,7 @@ impl About {
             let version = badge(
                 ui,
                 tr("Version"),
-                bae_platform::VERSION,
+                bae_platform::full_version(),
                 &all,
                 Sense::click(),
             );

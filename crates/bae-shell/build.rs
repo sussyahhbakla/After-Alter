@@ -1,10 +1,12 @@
-//! The commit a release comes from, and the Objective-C parts of the shell (macOS).
+//! The commit a release comes from, the number of its package, and the Objective-C parts of the
+//! shell (macOS).
 
 use std::env;
 use std::process::Command;
 
 fn main() {
     build_sha();
+    package();
     if env::var("CARGO_CFG_TARGET_OS").is_ok_and(|os| os == "macos") {
         let mut build = cc::Build::new();
         for file in ["shell/mac_panels.m", "file_association.m"] {
@@ -33,6 +35,14 @@ fn build_sha() {
         .or_else(|| if release { git_head() } else { None })
         .unwrap_or_default();
     println!("cargo:rustc-env=BAE_BUILD_SHA={sha}");
+}
+
+/// `BAE_PACKAGE`: the number of the package that is made of this build (tools/linux/package.sh),
+/// which it says as its version (`bae_platform::set_package`). Empty in all others.
+fn package() {
+    println!("cargo:rerun-if-env-changed=BAE_PACKAGE");
+    let number = env::var("BAE_PACKAGE").unwrap_or_default();
+    println!("cargo:rustc-env=BAE_PACKAGE={number}");
 }
 
 /// The checked-out commit; reruns the build script when HEAD or its branch moves.

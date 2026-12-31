@@ -24,20 +24,19 @@ depends=(
   # update.)
   'curl' 'tar' 'xz' 'ffmpeg'
 )
-# What comes along by itself is not named: libice with libsm, glib-networking and
-# gsettings-desktop-schemas with webkit2gtk-4.1.
+# What comes along by itself is not named: libice with libsm.
 optdepends=(
   'xdg-desktop-portal-kde: file dialogs in Plasma'
-  'pipewire-alsa: sound through PipeWire'
   'pipewire-pulse: sound through PipeWire'
+  'pipewire-alsa: sound through PipeWire where pipewire-pulse is not installed'
   'noto-fonts-cjk: Chinese, Japanese and Korean text'
   'noto-fonts-emoji: emoji in text layers'
   'ttf-dejavu: more signs in text layers'
   'ttf-carlito: stands in for Calibri'
   'ttf-caladea: stands in for Cambria'
+  'gsfonts: stand in for Palatino, Century Gothic, Bookman and Arial Narrow'
   'libheif: HEIC and AVIF pictures'
   'libsm: the question about unsaved work when you log out'
-  'webkit2gtk-4.1: panels of After Effects extensions'
 )
 # (Finished: the program has no symbols any more, and FFmpeg's libraries stay as they were signed off.)
 options=('!strip' '!debug' '!lto')
@@ -63,5 +62,8 @@ package() {
     [[ ! -e $it ]] || ln -s "../../../lib/bae/$it" "$licenses/FFmpeg-${it#ffmpeg/}"
   done
   ln -s ../lib/bae/bae "$pkgdir/usr/bin/bae"
+  # (Help opens it beside the program. Here is where people look for one.)
+  install -d "$pkgdir/usr/share/doc"
+  ln -s ../../lib/bae/manual "$pkgdir/usr/share/doc/$pkgname"
   chmod -R u=rwX,go=rX "$pkgdir/usr"
 }
