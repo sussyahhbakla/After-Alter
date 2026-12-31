@@ -27,6 +27,8 @@ pub enum Codec {
     ProRes422Proxy,
     ProRes422Lt,
     ProRes422Hq,
+    /// A camera's tape: PAL with 576 lines, NTSC with 480.
+    Dv,
 }
 
 /// How many descriptions the pictures of a movie have. (The movie box is the
@@ -100,6 +102,12 @@ pub fn write_movie_with(
         Codec::ProRes422Hq => prores(&mut command, "3", "yuv422p10le"),
         Codec::ProRes4444 => prores(&mut command, "4", "yuva444p10le"),
         Codec::ProRes4444Xq => prores(&mut command, "5", "yuva444p10le"),
+        Codec::Dv => {
+            // (It is not written without sound.)
+            command.args(["-f", "lavfi", "-i", "anullsrc=r=48000:cl=stereo"]);
+            command.args(["-shortest", "-c:v", "dvvideo", "-pix_fmt"]);
+            command.arg(if height == 576 { "yuv420p" } else { "yuv411p" });
+        }
     }
     let mut running = command.arg(path).stdin(Stdio::piped()).spawn().unwrap();
     let mut pictures = running.stdin.take().unwrap();
