@@ -33,13 +33,13 @@ use crate::emergency;
 /// is told to.
 const SESSION: &str = "session";
 
-/// How long the window may take to begin to leave. Whoever ends a program with a signal does not
-/// wait for long, and the session's end waits for BAE's.
+/// How long the window may take to begin to leave, and a save that is under way after that: then a
+/// copy is made instead. Whoever ends a program with a signal does not wait for long, and the
+/// session's end waits for BAE's.
 const LEAVES_WITHIN: Duration = Duration::from_secs(2);
-/// A window that did not answer the session either is not waited for as long.
+/// A window that did not answer the session either is not waited for as long, and KDE's "Terminate"
+/// leaves four seconds for everything.
 const LEAVES_AT_ONCE: Duration = Duration::from_millis(500);
-/// How long a save that is under way may take: after that a copy is made instead.
-const SAVES_WITHIN: Duration = Duration::from_secs(3);
 /// How long the files of a render take to be closed. (A movie that is not closed opens nowhere.)
 const RENDER_STOPS_WITHIN: Duration = Duration::from_secs(5);
 /// In this time a desktop that closes everything closes all of BAE's windows.
@@ -57,8 +57,8 @@ static SESSION_JOINED: OnceLock<Option<Session>> = OnceLock::new();
 #[derive(Debug)]
 pub(super) enum Told {
     Session(Said),
-    /// BAE has to end now, for this reason.
-    End(String),
+    /// BAE has to end now, for this reason. A save that is under way may take this long.
+    End(String, Duration),
 }
 
 /// What the window knows of it.
@@ -192,7 +192,7 @@ fn told_by(signal: Signal) -> String {
 
 /// Has the window end BAE, and does it here if that does not begin to `within` this time.
 fn end(window: &Proxy, why: &str, within: Duration) {
-    let _ = window.send_event(UserEvent::Ends(Told::End(why.to_owned())));
+    let _ = window.send_event(UserEvent::Ends(Told::End(why.to_owned(), within)));
     OpenDialog::close();
     let began = Instant::now();
     while began.elapsed() < within {
@@ -360,7 +360,7 @@ impl Shell {
                 self.request_redraw();
             }
             Told::Session(Said::NoAnswer | Said::End) => {}
-            Told::End(why) => self.end_now(event_loop, &why),
+            Told::End(why, within) => self.end_now(event_loop, &why, within),
         }
     }
 
@@ -449,11 +449,11 @@ impl Shell {
     }
 
     /// BAE ends, and nobody is asked.
-    fn end_now(&mut self, event_loop: &ActiveEventLoop, why: &str) {
+    fn end_now(&mut self, event_loop: &ActiveEventLoop, why: &str, saves_within: Duration) {
         if LEAVES.swap(true, Ordering::AcqRel) {
             return;
         }
-        let until = Instant::now() + SAVES_WITHIN;
+        let until = Instant::now() + saves_within;
         while self.document.is_saving() && Instant::now() < until {
             if self.document.poll_save().is_none() {
                 std::thread::sleep(Duration::from_millis(5));
