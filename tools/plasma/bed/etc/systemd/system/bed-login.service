@@ -1,0 +1,13 @@
+[Unit]
+Description=Logs the test user in to Plasma, as a display manager does
+After=systemd-user-sessions.service systemd-logind.service dbus.socket bed-files.service
+Wants=systemd-logind.service bed-files.service
+[Service]
+User=tester
+PAMName=login
+WorkingDirectory=~
+Environment=XDG_SESSION_TYPE=wayland XDG_SESSION_CLASS=user XDG_SESSION_DESKTOP=KDE XDG_CURRENT_DESKTOP=KDE DESKTOP_SESSION=plasma
+# the line of /usr/share/wayland-sessions/plasma.desktop
+ExecStart=/usr/lib/plasma-dbus-run-session-if-needed /usr/bin/startplasma-wayland
+StandardOutput=journal
+StandardError=journal

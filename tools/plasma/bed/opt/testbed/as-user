@@ -1,0 +1,30 @@
+#!/bin/bash
+# as-user [--app ID] [--x11] COMMAND...: runs a command as the test user, in the running session.
+# Comes in as root, from plasma.sh. The variables are those that the session gives to programs started from
+# the menu. With --app the command gets a scope of its own like a program of the menu (app-ID-<number>.scope),
+# from which the portals know which program it is and which log-out ends.
+if [[ $(id -u) == 0 ]]; then
+  exec setpriv --reuid=tester --regid=tester --init-groups --inh-caps=-all env -i HOME=/home/tester USER=tester LOGNAME=tester \
+    SHELL=/bin/bash PATH=/usr/local/bin:/usr/bin LANG=en_US.UTF-8 XDG_RUNTIME_DIR=/run/user/1000 \
+    DBUS_SESSION_BUS_ADDRESS=unix:path=/run/user/1000/bus "$0" "$@"
+fi
+cd /home/tester || exit 1
+[[ -S /run/user/1000/bus ]] || { echo "nobody is logged in"; exit 1; }
+app="" x11=""
+while :; do
+  case "${1:-}" in
+  --app) app="$2"; shift 2 ;;
+  --x11) x11=1; shift ;;
+  *) break ;;
+  esac
+done
+set -a; eval "$(systemctl --user show-environment)"; set +a
+unset MAIL PWD OLDPWD SHLVL
+if [[ $x11 ]]; then
+  unset WAYLAND_DISPLAY
+  export QT_QPA_PLATFORM=xcb GDK_BACKEND=x11
+fi
+if [[ $app ]]; then
+  exec systemd-run --user --scope --quiet --collect --slice=app.slice --unit="app-${app//-/\\x2d}-$$.scope" -- "$@"
+fi
+exec "$@"

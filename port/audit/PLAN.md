@@ -11,7 +11,7 @@ For this plan the source was opened, nothing was built, run or changed.
 - The rules for working on this machine are in `/home/user/port/BRIEF.md`. They are not repeated here.
 - If `plasma6.md` (the trial on a real Plasma 6) appears in this folder, it is right where it differs from the notes: they were
   made with KWin 5.27 or by reading.
-- Running Windows plug-ins (`.aex`) is left out. It has not begun: it waits for the owner's yes (`/home/user/port/README.md`). See section 5.
+- Running Windows plug-ins (`.aex`) is left out. Nobody works on it now: it waits for the owner's yes (`/home/user/port/README.md`). See section 5.
 
 Contents: 1 In short. 2 What was checked and corrected. 3 Files several people need. 4 The ten packages. 5 Blind spots.
 6 Order, merging, release. 7 The owner's computer. 8 Decisions. 9 Left out. 10 Git.
@@ -380,7 +380,7 @@ each up in the Arch image before using it.
 
 | What | Why it matters | Who |
 | --- | --- | --- |
-| **Windows plug-ins (`.aex`)** | The owner counts them among what must work, and nothing of it has begun. It waits for a yes only the owner can give. Until then the program has to say so plainly (4.2, last row) | coordinator asks the owner |
+| **Windows plug-ins (`.aex`)** | The owner counts them among what must work, and nobody works on them now. It waits for a yes only the owner can give. Until then the program has to say so plainly (4.2, last row) | coordinator asks the owner |
 | XWayland without `session` | dialogs behind the window, nobody asks at log-out | coordinator: one release |
 | Open files | 1024 by default on a desktop, 20000 in this container | desktop |
 | Release build | `panic = "abort"`: crash recovery, lost card and signals are tested only with unwinding builds | tests |

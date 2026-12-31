@@ -30,10 +30,10 @@ def deblur2(fr, k, sides, texel=4, T=8, strength=1., info=None, tol=(.02, .25), 
         d = (Ae - low(Ae)) - (Wb - low(Wb)); r = np.sqrt(gblur0((d * d).sum(-1) / 1.5, 1.5)) * s
         hi = Wc - gblur0(Wc, 3.); con = np.sqrt(gblur0((hi * hi).sum(-1) / 1.5, 2.)) * s
         lim = tol[0] + tol[1] * con; tr = (1 - step(lim, tau2 * lim, r)) * ins; tr = gblur0(tr, 1.) * ins
-        mA = gblur(Ae * tr[..., None], 12.); mB = gblur(Wc * tr[..., None], 12.); n = gblur(tr, 12.) + 1e-4; mA, mB = mA / n[..., None], mB / n[..., None]
+        Wl = bil(S, x, y); n = gblur(tr, 12.) + 1e-3; mA = gblur(A * tr[..., None], 12.) / n[..., None]; mB = gblur(Wl * tr[..., None], 12.) / n[..., None]
         up_ = lambda q: bil(q, u / texel - .5, v / texel - .5)
-        F = t.eval(u / texel, v / texel) * texel; w1, ok = warp(fr[nb], F.astype(np.float32)); lA, lB = L(mA.astype(np.float32)), L(mB.astype(np.float32)); gain = np.clip((lA + .02) / (lB + .02), .5, 2.)[..., None]
-        new = w1 * up_(gain) + up_(mA - mB * gain); q = up_(tr) * left
+        F = t.eval(u / texel, v / texel) * texel; w1, ok = warp(fr[nb], F.astype(np.float32)); gain = np.clip((mA + .004) / (mB + .004), .25, 4.) ** (1 / 2.2)
+        new = w1 * up_(gain); q = up_(tr) * left
         out = out + (q * strength)[..., None] * (new - I); left = left * (1 - up_(tr)); log.append((tr, r, con, w1, new, t, conf))
     if info is not None: info.update(left=left, log=log, m=m)
     return np.clip(out, 0, 1).astype(np.float32)
@@ -41,7 +41,7 @@ def clips(n=4):
     return [(n_, Clip(n=n, bend=0., **k)) for n_, k in cases] + [('move', moving.clip(n=n)), ('noisy', Clip(n=n, bend=0., jolts={2: (24, 10, .01)}, noise=.05))]
 def report(name, c, o, i, k=2):
     gone = 1 - i['left']; e = lambda a, w=1: float(np.sqrt((((a - c.sharp[k]) ** 2).mean(-1) * w).sum() / (np.sum(w * np.ones(a.shape[:2])))))
-    q = gone; print('%-6s error %.4f -> %.4f (x%.2f), where taken %.4f -> %.4f (x%.2f), taken %.3f, mean %+.4f' % (name, e(c.frames[k]), e(o), e(c.frames[k]) / e(o), e(c.frames[k], q), e(o, q), e(c.frames[k], q) / e(o, q), gone.mean(), o.mean() - c.frames[k].mean()))
+    q = gone; print('%-6s error %.4f -> %.4f (x%.2f), where taken %.4f -> %.4f (x%.2f), taken %.3f, mean of the output less the true one %+.4f (smeared %+.4f)' % (name, e(c.frames[k]), e(o), e(c.frames[k]) / e(o), e(c.frames[k], q), e(o, q), e(c.frames[k], q) / e(o, q), gone.mean(), o.mean() - c.sharp[k].mean(), c.frames[k].mean() - c.sharp[k].mean()))
     g3 = lambda q: np.repeat(np.clip(q, 0, 1)[..., None], 3, 2); save(O + 'v2_%s.png' % name, np.concatenate([np.concatenate([c.frames[k], o], 1), np.concatenate([c.sharp[k], g3(gone)], 1)], 0))
 if __name__ == '__main__':
     for name, c in clips(): i = {}; o = deblur2(c.frames, 2, [1, 3], info=i); report(name, c, o, i)

@@ -1,0 +1,6 @@
+[Unit]
+Description=Test bed: a system with one user logged in to Plasma
+Requires=basic.target
+Wants=dbus.socket systemd-logind.service systemd-user-sessions.service bed-login.service
+After=basic.target
+AllowIsolate=yes

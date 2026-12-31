@@ -1,0 +1,9 @@
+[Unit]
+Description=Tells the desktop about the program's menu entry, file types and icon (pacman's hooks do this)
+Before=bed-login.service
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=-/usr/bin/update-mime-database /usr/share/mime
+ExecStart=-/usr/bin/update-desktop-database -q /usr/share/applications
+ExecStart=-/usr/bin/gtk-update-icon-cache -q -t -f /usr/share/icons/hicolor
