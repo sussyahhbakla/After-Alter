@@ -727,6 +727,12 @@ fn menu_escape_id() -> Id {
     Id::new("bae_ui.dialog.menu_escape")
 }
 
+/// Whether the Esc of this pass closes an open menu of the dialog: it is not one for the dialog.
+pub(crate) fn escape_closes_a_menu(ctx: &egui::Context) -> bool {
+    let pass = ctx.cumulative_pass_nr();
+    ctx.data(|d| d.get_temp::<u64>(menu_escape_id())) == Some(pass)
+}
+
 fn enter_id() -> Id {
     Id::new("bae_ui.dialog.enter")
 }
@@ -788,9 +794,7 @@ pub fn keys(ctx: &egui::Context, ok_enabled: bool) -> Outcome {
     // Settings) does not see it too.
     if escape {
         ctx.input_mut(|i| i.consume_key(egui::Modifiers::NONE, egui::Key::Escape));
-        let pass = ctx.cumulative_pass_nr();
-        let closed_menu = ctx.data(|d| d.get_temp::<u64>(menu_escape_id())) == Some(pass);
-        if !closed_menu {
+        if !escape_closes_a_menu(ctx) {
             return Outcome::Cancel;
         }
     }
