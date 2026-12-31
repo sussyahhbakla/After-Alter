@@ -178,6 +178,11 @@ BetterEffects uses KDE's own file windows. They have no room for the check boxes
 
 A single file that you drag onto the Project panel always comes in as one picture. BetterEffects does not ask then.
 
+**Footage on a network drive (NAS).** You can choose files on a Windows share (`smb://`) in the file window. After the next log-in the share is not connected at first. If it needs a password, click it once in the left column of Dolphin before you open the project. Its footage then appears by itself, even when the project is already open.
+
+- A drive that is asleep can need a while. Until it answers, BetterEffects shows its footage as missing.
+- Files in an `sftp://` folder are missing again after the next log-in. Copy them to your own disk before you use them.
+
 ## Movies
 
 BetterEffects reads most movies with the help of FFmpeg, and it writes H.264, H.265, AAC and MP3 with it. FFmpeg is installed together with BetterEffects. All other formats, for example ProRes, it writes itself.
