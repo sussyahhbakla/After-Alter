@@ -3280,11 +3280,11 @@ fn screens_id() -> Id {
     Id::new("bae-dock-screens")
 }
 
-/// The screen at `place` ([`set_screens`]), or the first where none is.
+/// The screen at `place` ([`set_screens`]), or the nearest where none is.
 pub(crate) fn screen_at(ctx: &egui::Context, place: Pos2) -> Option<Rect> {
     let screens: Vec<Rect> = ctx.data(|d| d.get_temp(screens_id())).unwrap_or_default();
-    let there = screens.iter().find(|s| s.contains(place));
-    there.or(screens.first()).copied()
+    let away = |screen: &Rect| screen.distance_sq_to_pos(place);
+    (screens.into_iter()).min_by(|a, b| away(a).total_cmp(&away(b)))
 }
 
 /// Where a native floating window of `size` opens: at `corner` when its
@@ -5651,6 +5651,20 @@ mod native_tests {
         let back = Layout::from_json(&dock.layout.to_json()).unwrap();
         assert_eq!(back.floating[0].pos, Some([1600.0, 672.0]));
         assert_eq!(back.floating[0].size, [300.0, 250.0]);
+    }
+
+    /// The list of a button at the lower edge of the second screen opened on the first one.
+    #[test]
+    fn a_place_beside_every_screen_belongs_to_the_nearest() {
+        let ctx = egui::Context::default();
+        let at = |x, y| screen_at(&ctx, pos2(x, y));
+        assert_eq!(at(0.0, 0.0), None);
+        let second = SCREEN.translate(vec2(SCREEN.width(), 0.0));
+        crate::dock::set_screens(&ctx, vec![SCREEN, second]);
+        assert_eq!(at(10.0, 1070.0), Some(SCREEN));
+        assert_eq!(at(-5.0, 500.0), Some(SCREEN));
+        assert_eq!(at(2000.0, 500.0), Some(second));
+        assert_eq!(at(2000.0, 1090.0), Some(second));
     }
 
     /// Zoom In and Resize grows a floating window by what its panel asks;
