@@ -6,7 +6,8 @@
  *   PRETEND_CARD            nvidia, amd, intel: a card without Resizable BAR (the processor sees
  *                           only a window of its memory); nvidia-rebar, amd-rebar, intel-rebar: one
  *                           with it; integrated (Intel's processors), apu (AMD's): graphics that use
- *                           the computer's memory; software: what the driver says itself
+ *                           the computer's memory; plain: a card with the memory the driver has
+ *                           itself; software: all as the driver says it
  *   PRETEND_VRAM_MB         the card's memory (8192), PRETEND_BAR_MB: the window (256)
  *   PRETEND_VRAM_OTHERS_MB, PRETEND_BAR_OTHERS_MB, PRETEND_HOST_OTHERS_MB
  *                           what other programs have of the card, of the window and of what the
@@ -17,8 +18,11 @@
  *                           NVIDIA's driver), with "out of host memory", or move others' memory away
  *                           (as Linux does for AMD and Intel). Default: as the maker's driver
  *   PRETEND_LOSE=file       once the file is there every device is lost; the file goes away, and
- *                           devices made after that work
+ *                           devices made after that work, PRETEND_LOST_FOR seconds later (0): until
+ *                           then the driver is busy with the card and makes none
  *   PRETEND_LOG=1           each block of memory asked for, on the error output
+ *   PRETEND_PROGRAMS        with NVIDIA's cards: which programs have how much of it, as process:MiB,
+ *                           "812:900 4711:3000". It is libnvidia-ml.so.1 as well, which says that
  *
  * Build: cc -O1 -shared -fPIC -o libvulkan.so.1 card.c -ldl -lpthread */
 #define _GNU_SOURCE
@@ -28,6 +32,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <time.h>
 #include <unistd.h>
 #include <vulkan/vulkan.h>
 
@@ -46,7 +51,7 @@ struct card {
   const char *name, *shown;
   uint32_t vendor;
   VkPhysicalDeviceType is;
-  int heaps, heap[3]; /* what each heap is */
+  int heaps, heap[3]; /* what each heap is; none: the memory is as the driver has it */
   int types;
   struct { VkMemoryPropertyFlags flags; int heap; } type[8];
   uint32_t buffers, images; /* the types they may be in */
@@ -78,10 +83,11 @@ static const struct card cards[] = {
     {"apu", "Pretended Radeon graphics", 0x1002, INTEGRATED, 2, {COMPUTER, CARD}, 7,
      {{LOCAL, 1}, {LOCAL, 1}, {SEEN, 0}, {LOCAL | SEEN, 1}, {LOCAL | SEEN, 1}, {SEEN | CACHED, 0}, {SEEN | CACHED, 0}},
      0x2d, 0x2d, 0, 0},
+    {"plain", NULL, 0, DISCRETE, 0},
 };
 
 /* NULL: as the driver says. */
-static const struct card *card(void) {
+static const struct card *chosen_card(void) {
   static const struct card *chosen;
   static int asked;
   if (!asked) {
@@ -96,6 +102,12 @@ static const struct card *card(void) {
     asked = 1;
   }
   return chosen;
+}
+
+/* The card whose memory is pretended, too. */
+static const struct card *card(void) {
+  const struct card *c = chosen_card();
+  return c && c->heaps ? c : NULL;
 }
 
 /* The number a variable has, or the file it names. */
@@ -210,9 +222,10 @@ static VkResult VKAPI_CALL devices(VkInstance instance, uint32_t *count, VkPhysi
 }
 
 static void show(VkPhysicalDeviceProperties *p) {
-  const struct card *c = card();
+  const struct card *c = chosen_card();
   if (!c || p->deviceType != VK_PHYSICAL_DEVICE_TYPE_CPU) return;
   p->deviceType = c->is;
+  if (!c->shown) return;
   p->vendorID = c->vendor;
   snprintf(p->deviceName, sizeof p->deviceName, "%s (llvmpipe)", c->shown);
 }
@@ -370,10 +383,12 @@ static void VKAPI_CALL give_back(VkDevice d, VkDeviceMemory m, const VkAllocatio
 
 /* ---- losing it ---- */
 
+static time_t lost_at;
 static struct { VkDevice device; int lost; } made[64];
 static struct { VkQueue queue; VkDevice device; } queues[64];
 
 static VkResult VKAPI_CALL create(VkPhysicalDevice p, const VkDeviceCreateInfo *info, const VkAllocationCallbacks *c, VkDevice *out) {
+  if (lost_at && time(NULL) - lost_at < (time_t)number("PRETEND_LOST_FOR", 0)) return VK_ERROR_INITIALIZATION_FAILED;
   VkDeviceCreateInfo behind = *info;
   const char **names = calloc(info->enabledExtensionCount + 1, sizeof *names);
   if (!names) return VK_ERROR_OUT_OF_HOST_MEMORY;
@@ -437,6 +452,7 @@ static int lost(VkDevice d) {
   pthread_mutex_unlock(&lock);
   if (now) {
     fprintf(stderr, "pretend: %d device(s) lost\n", count);
+    lost_at = time(NULL);
     /* A lost card works on nothing any more. This one is the processor: let it finish. */
     for (int i = 0; i < count; i++) next_device_idle(gone[i]);
     pthread_mutex_lock(&lock);
@@ -520,4 +536,34 @@ static PFN_vkVoidFunction swap(const char *name, PFN_vkVoidFunction found) {
 __attribute__((visibility("default"))) PFN_vkVoidFunction VKAPI_CALL vkGetInstanceProcAddr(VkInstance instance, const char *name) {
   if (!strcmp(name, "vkGetInstanceProcAddr")) return (PFN_vkVoidFunction)vkGetInstanceProcAddr;
   return swap(name, real()(instance, name));
+}
+
+/* ---- NVIDIA's library, for who has how much of a card ---- */
+
+#define SHOWN __attribute__((visibility("default")))
+struct program { unsigned pid; unsigned long long bytes; unsigned instances[2]; };
+
+SHOWN int nvmlInit_v2(void) { return 0; }
+
+SHOWN int nvmlDeviceGetHandleByPciBusId_v2(const char *address, void **device) {
+  if (!card() || card()->vendor != 0x10de || strcmp(address, "0000:01:00.0")) return 6; /* not found */
+  *device = (void *)card();
+  return 0;
+}
+
+SHOWN int nvmlDeviceGetGraphicsRunningProcesses_v3(void *device, unsigned *count, struct program *out) {
+  const char *text = getenv("PRETEND_PROGRAMS");
+  unsigned n = 0, pid, mib;
+  int read;
+  (void)device;
+  for (; text && n < *count && sscanf(text, " %u:%u%n", &pid, &mib, &read) == 2; text += read)
+    out[n++] = (struct program){pid, mib * MB, {0, 0}};
+  *count = n;
+  return 0;
+}
+
+SHOWN int nvmlDeviceGetComputeRunningProcesses_v3(void *device, unsigned *count, struct program *out) {
+  (void)device, (void)out;
+  *count = 0;
+  return 0;
 }
