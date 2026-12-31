@@ -47,16 +47,28 @@ is what makes the next merge of a BetterEffects release easy.
 ## Work on it
 
 ```sh
+cargo build -p bae                     # target/debug/bae
 tools/linux/window.sh start some.aep   # opens it on a virtual screen, no graphics card needed
 tools/linux/window.sh shot /tmp/a.png  # look at it (then: key, click, type, drag, stop)
-cargo build -p bae                     # target/debug/bae
 cargo run -p bae -- render --help      # renders without a window
-cargo test -p <crate> [name]
+cargo test -p bae -p <crate> --lib [name]      # or --test <file in tests/>; see below why "-p bae"
+tools/linux/check.py                   # after every change: two minutes once it is built
+tools/linux/check.py effects text      # the areas you touched (--list names them)
+tools/linux/check.py full              # before a version goes to the owner
 ```
+
+Name the program (`-p bae`) with every crate you test: cargo gives the libraries the options that the named
+crates ask for, and builds half of them a second time when they are others than the program's.
+
+`check.py` compares with After Effects' own pictures, opens the program and works it, and knows which tests
+fail on a machine without a graphics card (`tools/linux/known-failures.txt`). Look at the program yourself as
+well: a passing test says little about how something feels.
 
 Ubuntu and Debian need `libasound2-dev libxkbcommon-dev libwayland-dev libfontconfig1-dev pkg-config
 mesa-vulkan-drivers xvfb xdotool openbox imagemagick ffmpeg`; `rustup` installs the right Rust by itself.
-Give every checkout its own `target` folder: cargo reuses the output of another checkout otherwise.
+Give every checkout its own `target` folder: cargo reuses the output of another checkout otherwise. A debug
+build takes about 10 GB of disk and the tests more; `~/.cargo/config.toml` with `[profile.dev]` and
+`debug = false` saves a third.
 
 ## Take in a newer BetterEffects release
 
