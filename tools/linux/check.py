@@ -42,7 +42,7 @@ AREAS = {
     "interface": [("interface", [("bae-ui", "*"), ("bae-ui-motion", "*"), ("bae-catalog", "*"), ("bae-prefs", "*"), ("bae-i18n", "*"), ("bae-actions", "*")])],
     "program": ["program", ("the program's own", [("bae-shell", "*"), ("bae", "*"), ("bae-host", "*"), ("bae-platform", "*"), ("bae-agent", "*"), ("bae-app", "*")]), "window"],
     "rest": [("model and tools", [(c, "*") for c in "bae-model bae-motion bae-anim bae-color bae-track bae-package bae-delta bae-ipc bae-gpu xtask".split()]),
-             ("plug-ins and sharing", [(c, "*") for c in "bae-sync bae-hub bae-market bae-update bae-plugin bae-plugin-sdk bae-aex bae-aex-host bae-cep bae-ui-collab bae-ui-market bae-vision".split()])],
+             ("plug-ins and sharing", [(c, "*") for c in "bae-sync bae-hub bae-market bae-update bae-plugin bae-plugin-sdk bae-aex bae-aex-host bae-wine bae-cep bae-ui-collab bae-ui-market bae-vision".split()])],
 }
 # Longer than this and something hangs, in seconds.
 LIMIT = 1500

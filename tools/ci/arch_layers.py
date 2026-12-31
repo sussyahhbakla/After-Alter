@@ -14,10 +14,11 @@ from collections import deque
 from pathlib import Path
 
 LAYER_GROUPS: dict[int, tuple[str, ...]] = {
-    0: ("bae-app", "bae-platform", "bae-i18n", "bae-ipc", "bae-plugin-sdk", "bae-catalog", "bae-delta"),
+    0: ("bae-app", "bae-platform", "bae-i18n", "bae-ipc", "bae-plugin-sdk", "bae-catalog", "bae-delta",
+        "bae-wine"),
     1: ("bae-model", "bae-anim", "bae-sync", "bae-update"),
     2: ("bae-prefs", "bae-actions", "bae-vision", "bae-package",
-        "bae-interop-psd", "bae-aex-host", "bae-aex-runner", "bae-agent", "bae-hub"),
+        "bae-interop-psd", "bae-aex-host", "bae-aex-runner", "bae-aex-samples", "bae-agent", "bae-hub"),
     3: ("bae-gpu", "bae-media", "bae-color", "bae-render", "bae-vector", "bae-text",
         "bae-effects", "bae-interop-ae", "bae-interop-ai", "bae-extendscript", "bae-script",
         "bae-plugin", "bae-aex", "bae-cep", "bae-host", "bae-import", "bae-track", "bae-market",
