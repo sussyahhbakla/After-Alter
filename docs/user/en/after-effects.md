@@ -1,6 +1,6 @@
 # Projects and settings from After Effects
 
-BetterEffects opens After Effects projects and saves your changes back into them. You can begin a project in After Effects, go on here, and open it in After Effects again. Your preferences, shortcuts and workspaces can come over, too.
+BetterEffects opens After Effects projects and saves your changes back into them. You can start a project in After Effects, go on here, and open it in After Effects again. You can bring your preferences, shortcuts and workspaces along, too.
 
 ## Open a project
 
@@ -16,18 +16,18 @@ Compositions, layers, keyframes, expressions, masks, shapes, text, effects, laye
 
 If a file is missing or something could not be read, a window tells you after opening. Its list names the composition and the layer. **Copy** puts the list on the clipboard.
 
-A project saved by an older After Effects (25 and before) opens as "(converted)". `File > Save` then asks for a new name. The old file stays as it is, so the older After Effects can still open it.
+A project saved by After Effects 2025 or older opens as "(converted)". `File > Save` then asks for a new name. The old file stays as it is, so the older After Effects can still open it.
 
-Projects from another computer: see also [BetterEffects on Linux](linux.md#projects-from-windows-or-a-mac).
+For projects from another computer, see also [BetterEffects on Linux](linux.md#projects-from-windows-or-a-mac).
 
 ## Missing footage
 
-Footage that is not found shows color bars.
+Footage that is not found is shown as color bars.
 
 1. Double-click it in the Project panel. Or right-click it and choose **Link Missing Footage...**.
 2. Choose the file.
 
-Other missing files that moved along with it are found by themselves.
+Other missing files that moved along with it are then found, too.
 
 `File > Dependencies > Find Missing Footage` shows only the missing files in the Project panel. Clear the search field to see everything again.
 
@@ -36,42 +36,44 @@ Other missing files that moved along with it are found by themselves.
 An effect that BetterEffects does not have stays on its layer, with all its settings and keyframes. The picture is drawn without it. When you save the project, After Effects finds the effect there again.
 
 - `File > Dependencies > Find Missing Effects` shows the compositions with such effects.
-- Which effects of After Effects are here: see [Effects](effect-reference.md#all-effects).
-- Effects of plug-ins that you installed in After Effects: see [Plug-ins](plug-ins.md#plug-ins-made-for-after-effects).
+- For the effects of After Effects itself, see [Effects](effect-reference.md#all-effects).
+- For effects of plug-ins that you installed in After Effects, see [Plug-ins](plug-ins.md#plug-ins-made-for-after-effects).
 
 ## Add a project to the open one
 
 `File > Import > After Effects Project...` puts another project into a folder in your Project panel. One `Ctrl+Z` takes it out again.
 
-You can also drag the file onto the window. On the Project panel it is added to the open project. Anywhere else it opens instead.
+You can also drag the file onto the window. If you drop it on the Project panel, it is added to the open project. If you drop it anywhere else, it opens instead.
+
+Only After Effects projects can be added in this way, not `.bae` files.
 
 ## Save as an After Effects project
 
-- A project that you opened from an `.aep` file: `File > Save` writes your changes into that file. What you did not change stays exactly as After Effects wrote it.
-- A project that you made here: choose `File > Save As > Save As...` and the kind **After Effects Project (.aep)**.
+- If you opened the project from an `.aep` file, `File > Save` writes your changes into that file. What you did not change stays exactly as After Effects wrote it.
+- If you made the project here, choose `File > Save As > Save As...` and the type **After Effects Project (.aep)**.
 
 The files are made for After Effects 2026 (version 26). For older versions, see [below](#a-copy-for-an-older-after-effects).
 
-Before anything is replaced, BetterEffects reads the new file back and compares it with your project. If something were missing, it does not save and tells you. It also does not replace a file that another program changed since you opened it.
+Before BetterEffects overwrites a file, it reads the new one back and compares it with your project. If something is missing, it does not save, and tells you. It also does not overwrite a file that another program changed after you opened it.
 
-Save an important project, then open it once in After Effects and look at it before you hand it on.
+Before you hand on an important project, open it once in After Effects and look at it.
 
-`.aep` or BetterEffects' own `.bae`? If you go back to After Effects, keep the `.aep`. If you only work here, `.bae` is better, because it keeps everything. See [Project files](project-files.md).
+If you go back to After Effects later, keep the `.aep`. If you work only here, BetterEffects' own `.bae` is better, because it keeps everything. See [Project files](project-files.md).
 
 ### Backups
 
 Each time you save over an `.aep`, the old file goes into the folder `BAE Backups` beside your project, with date and time in its name. The very first one and the last ten are kept. To go back, open the backup and save it somewhere else.
 
-In rare cases a change does not fit into the old file. Then the whole file is written anew, and what BetterEffects does not know of the old file is only in the backup. The status bar tells you when this happens, and the name of the backup.
+In rare cases BetterEffects cannot put a change into the old file and writes the whole file again. What it does not understand of the old file is then only in the backup. The status bar tells you when this happens, and what the backup is called.
 
 ### What an After Effects project cannot hold
 
-Sometimes a project has something for which After Effects has no place. Before saving, a list shows what it is and where. You can choose **Save Anyway**: the file is written without these things. They stay in your open project until you close it. To keep them, save a second copy as `.bae`.
+Sometimes a project has something for which After Effects has no place. Before saving, a list shows what it is and where. If you click **Save Anyway**, the file is written without these things. They stay in your open project until you close it. To keep them, save a second copy as `.bae`.
 
 These things are on the list most often:
 
-- the effects Apply Color LUT, Numbers and Object Matte, when you added them here
-- color spaces and displays that you picked from an OCIO file
+- the effects Apply Color LUT, Numbers and Object Matte (Roto Brush in older versions), when you added them here
+- color spaces and displays that you chose from an OCIO file
 - LUTs in the formats `.spi1d` and `.spi3d` in Lumetri Color
 
 Some things are in the file, but do not work at once in After Effects:
@@ -92,9 +94,9 @@ A `.cube` file that you chose in Lumetri Color is saved in a folder beside the p
 - `Save a Copy As 24.x... (Test)`
 - `Save a Copy As 23.x... (Test)`
 
-The open project does not change. If your project has something that the older version does not know, a list tells you first. In a copy for 23.x, 3D models and environment lights become empty layers with the same names.
+The open project does not change. If your project has something that the older version does not support, a list tells you first. In a copy for 23.x, 3D models, 3D shapes such as Cube and Sphere, and environment lights become empty layers with the same names.
 
-"Test" means: nobody has opened such copies in those old versions yet. So try the copy before you need it.
+"Test" means that nobody has opened such copies in these older versions yet. Try the copy there before you rely on it.
 
 `Save a Copy As XML...` writes an `.aepx` file.
 
@@ -109,7 +111,9 @@ More about the controls inside such templates: [Essential Graphics](essential-gr
 
 ## Bring your settings over
 
-BetterEffects can take your preferences, keyboard shortcuts, workspaces and templates from After Effects. It only reads After Effects' files and changes nothing in them.
+BetterEffects can import your preferences, keyboard shortcuts, workspaces and templates from After Effects. It only reads After Effects' files and changes nothing in them.
+
+If the Windows disk is in this computer, you do not need to copy anything: see [BetterEffects on Linux](linux.md#projects-from-windows-or-a-mac).
 
 On the computer with After Effects:
 
@@ -120,7 +124,7 @@ On the computer with After Effects:
 Here:
 
 1. Choose `File > Import from After Effects...`.
-2. Click **Choose Folder...** and choose the copied folder. If it has the settings of several versions, pick one at "Settings of:".
+2. Click **Choose Folder...** and choose the copied folder. If it has the settings of several versions, choose one at **Settings of:**.
 3. On the left, check what you want. On the right you see for each part how it is now and how it will be.
 4. Click **Import**.
 
@@ -131,33 +135,53 @@ Here:
 | Preferences | What you changed in After Effects is checked. What still has After Effects' default is listed below, unchecked. |
 | Keyboard Shortcuts | Your own set. It becomes a preset in `Edit > Keyboard Shortcuts` and is used at once. |
 | Workspaces | The one you used last and those you made. They are in `Window > Workspace`, beside the ones that were there. |
-| Where Script Panels Are | Script panels open in the same places. Install the scripts first, see [Scripts](scripting.md#install-a-script). |
+| Where Script Panels Are | Script panels open in the same places. Install the scripts first: see [Scripts](scripting.md#install-a-script). |
 | Render Templates | The Render Settings and Output Module templates that you made. |
 | Recent Projects | Unchecked at the beginning. Only projects whose files are on this computer. |
 
-Afterwards the window lists what was not imported, and why. Click **Done**, or click **Put Back** to undo the import. You can put it back later, too: open the window again. What you have changed yourself since then stays.
+Afterwards the window lists what was not imported, and why. Click **Done** to keep everything, or **Put Back** to undo the import. You can also undo it later: open the window again and click **Put Back**. What you have changed since then stays as it is.
 
-Two things do not come over: your favorite fonts, and what plug-ins and scripts keep for themselves, because licenses can be in it.
+Two things do not come over: your favorite fonts, and the data that plug-ins and scripts store for themselves, because it can contain licenses.
 
 The same window opens from `Edit > Preferences > Startup & Repair...`.
 
 ## What looks different
 
-- **`wiggle()` and `random()`** move as much and as fast as in After Effects, but the value of a single frame is another one. If a position matters, turn the expression into keyframes in After Effects first (`Animation > Keyframe Assistant > Convert Expression to Keyframes`).
-- **Rounding in 8 and 16 bits.** A project that was made with "Mercury Software Only" in After Effects keeps this setting. You find it in `File > Project Settings...`, tab "Video Rendering and Effects". BetterEffects draws with the graphics card either way; the setting only decides how the colors between two effects are rounded.
-- **Roto Brush.** The strokes that you drew in After Effects are kept for the file, but BetterEffects does not use them, and the list after opening says so. Draw new strokes here. Or render the clip with transparency in After Effects and use that movie here.
+- **`wiggle()` and `random()`** move as much and as fast as in After Effects, but the values of single frames differ. If a position matters, turn the expression into keyframes in After Effects first (`Animation > Keyframe Assistant > Convert Expression to Keyframes`).
+- **Mercury Software Only.** A project made with this setting in After Effects keeps it (`File > Project Settings...`, tab **Video Rendering and Effects**). BetterEffects uses the graphics card either way. The setting only changes how colors are rounded in 8 and 16 bits. Leave it as it is.
+- **Roto Brush** is called Object Matte now. The strokes that you drew in After Effects are kept for the file, but BetterEffects does not use them, and the list after opening says so. Draw new strokes here with the Object Matte Tool (`Alt+W`). Or render the clip with transparency in After Effects and use that movie here.
 - **Puppet.** If you add or delete pins here, After Effects makes a new mesh. The edges can differ a little.
-- **Fonts.** A font that is missing here is replaced on the screen. See [BetterEffects on Linux](linux.md#fonts).
+- **Fonts.** A font that is missing here is replaced on the screen: see [BetterEffects on Linux](linux.md#fonts).
 - **One person at a time.** Several people cannot work in one `.aep` together. They can in a `.bae` project: see [Working together](working-together.md).
 
 Some effects do not match After Effects to the last pixel: see [Effects](effect-reference.md#how-close-to-after-effects).
 
+## What BetterEffects does not have
+
+| In After Effects | In BetterEffects |
+| --- | --- |
+| Other programs and services of Adobe: Bridge, Media Encoder, Premiere Pro, Audition, Dynamic Link, Libraries, Adobe Fonts, Team Projects | Their commands are in the menus, but they stay gray. For movies, use the [Render Queue](formats.md#export-a-movie). To work with others, see [Working together](working-together.md) |
+| Plug-ins (`.aex`) and extension panels (`.zxp`) | See [BetterEffects on Linux](linux.md#what-does-not-work-yet) |
+| Export of `.mogrt` files | See [Motion Graphics templates](#motion-graphics-templates) |
+| Cinema 4D files | Import 3D models as `.glb`, `.gltf`, `.obj` or `.fbx` |
+| Mocha | The Tracker panel follows points, masks and the camera |
+| A few effects | They do nothing: see [Effects](effect-reference.md#effects-that-do-nothing-here) |
+| A few shortcuts | See [Shortcuts that do nothing here](shortcuts.md#shortcuts-that-do-nothing-here) |
+
+These commands are gray as well:
+
+- `File > Watch Folder...`
+- `Layer > New > Content-Aware Fill Layer...`. The panel `Window > Content-Aware Fill` works.
+- `Layer > Time > Align Video to Data`
+- the two looks of Kodak film in `View > Simulate Output`
+- **Face Tracking (Outline Only)** and **Face Tracking (Detailed Features)** at **Method:** in the Tracker panel
+
 ## Export a script or a web animation
 
-- `File > Export > AE Script (.jsx)...` writes the whole project as a script. Run it in After Effects, and it builds the project there. This is a second way for the rare case that an `.aep` file gives trouble. Paint strokes cannot come along.
-- `File > Export > Lottie (.json)...` writes the open composition as a Lottie animation for web pages and apps. Text becomes shapes, and expressions become keyframes. A list shows what Lottie cannot do.
+- `File > Export > AE Script (.jsx)...` writes the whole project as a script. Run it in After Effects, and it builds the project there. This is a second way for the rare case that an `.aep` file causes trouble. Paint strokes are not included.
+- `File > Export > Lottie (.json)...` writes the open composition as a Lottie animation for web pages and apps. Text becomes shapes, and expressions become keyframes. A list shows what Lottie does not support.
 
-## On the command line
+## From a terminal
 
 This makes an `.aep` file without opening a window:
 
